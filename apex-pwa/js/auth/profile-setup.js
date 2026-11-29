@@ -67,6 +67,7 @@ function renderWizard(container) {
   container.innerHTML = `
     <div class="modal-backdrop visible" id="profile-setup-backdrop"></div>
     <div class="modal-dialog visible" role="dialog" aria-modal="true" aria-labelledby="wizard-step-title">
+      ${is100 ? `<button class="sheet-close-btn wizard-close" id="btn-close-setup" type="button" aria-label="Close">${icons.close}</button>` : ''}
       
       <!-- Top Header & Progress Ring -->
       <div class="setup-header">
@@ -96,24 +97,21 @@ function renderWizard(container) {
           </p>
         </div>
 
-        <!-- 4 Step Checklist Pills -->
-        <div class="setup-checklist">
-          <div class="checklist-item ${userDraft.full_name && userDraft.full_name.trim().length >= 2 ? 'done' : ''}">
-            <span class="check-icon">${userDraft.full_name && userDraft.full_name.trim().length >= 2 ? icons.check : '1'}</span>
-            <span>Name</span>
-          </div>
-          <div class="checklist-item ${userDraft.age && Number(userDraft.age) >= MIN_AGE ? 'done' : ''}">
-            <span class="check-icon">${userDraft.age && Number(userDraft.age) >= MIN_AGE ? icons.check : '2'}</span>
-            <span>Age</span>
-          </div>
-          <div class="checklist-item ${Array.isArray(userDraft.sports_experience) && userDraft.sports_experience.length > 0 ? 'done' : ''}">
-            <span class="check-icon">${Array.isArray(userDraft.sports_experience) && userDraft.sports_experience.length > 0 ? icons.check : '3'}</span>
-            <span>Experience</span>
-          </div>
-          <div class="checklist-item ${userDraft.photo_url && userDraft.photo_url.trim().length > 0 ? 'done' : ''}">
-            <span class="check-icon">${userDraft.photo_url && userDraft.photo_url.trim().length > 0 ? icons.check : '4'}</span>
-            <span>Photo</span>
-          </div>
+        <!-- 4 Step Checklist (tap a completed step to edit it) -->
+        <div class="setup-checklist" role="tablist" aria-label="Profile steps">
+          ${[
+            ['Name', userDraft.full_name && userDraft.full_name.trim().length >= 2],
+            ['Age', userDraft.age && Number(userDraft.age) >= MIN_AGE],
+            ['Experience', Array.isArray(userDraft.sports_experience) && userDraft.sports_experience.length > 0],
+            ['Photo', userDraft.photo_url && userDraft.photo_url.trim().length > 0]
+          ].map(([label, done], i) => `
+            <button type="button" class="checklist-item ${done ? 'done' : ''} ${currentStep === i ? 'current' : ''}"
+              data-step="${i}" ${done || i === getNextIncompleteStep(userDraft) ? '' : 'disabled'}
+              aria-label="${label}${done ? ' (done, tap to edit)' : ''}">
+              <span class="check-icon">${done ? icons.check : i + 1}</span>
+              <span>${label}</span>
+            </button>
+          `).join('')}
         </div>
       </div>
 
@@ -124,7 +122,7 @@ function renderWizard(container) {
 
       <!-- Footer Buttons -->
       <div class="wizard-footer" id="wizard-footer">
-        ${is100 ? `
+        ${is100 && currentStep < 4 ? `
           <button id="btn-finish-setup" class="btn-pill btn-block" style="background-color: var(--accent); color: #111;">
             <span>Finish & Return</span>
             ${icons.check}
@@ -134,8 +132,21 @@ function renderWizard(container) {
     </div>
   `;
 
+  // Jump to a step from the checklist
+  container.querySelectorAll('.checklist-item[data-step]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (btn.disabled) return;
+      currentStep = Number(btn.getAttribute('data-step'));
+      renderWizard(container);
+    });
+  });
+  container.querySelector('#btn-close-setup')?.addEventListener('click', () => {
+    hideProfileSetup();
+    if (typeof pendingAction === 'function') pendingAction();
+  });
+
   // Attach finish handler if at 100%
-  if (is100) {
+  if (is100 && currentStep < 4) {
     container.querySelector('#btn-finish-setup')?.addEventListener('click', () => {
       hideProfileSetup();
       if (typeof pendingAction === 'function') {
@@ -205,7 +216,7 @@ function renderStepName(stepContainer, rootContainer) {
 
     try {
       userDraft = await saveProfileStep({ full_name: val });
-      currentStep = 1;
+      currentStep = getNextIncompleteStep(userDraft);
       renderWizard(rootContainer);
     } catch (err) {
       errorEl.textContent = 'Failed to save name. Please try again.';
@@ -258,15 +269,15 @@ function renderStepAge(stepContainer, rootContainer) {
   form?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const val = parseInt(input.value, 10);
-    if (isNaN(val) || val < MIN_AGE) {
-      errorEl.textContent = `You must be at least ${MIN_AGE} years old to join APEX.`;
+    if (isNaN(val) || val < MIN_AGE || val > 120) {
+      errorEl.textContent = val > 120 ? 'Please enter a valid age.' : `You must be at least ${MIN_AGE} years old to join APEX.`;
       input.focus();
       return;
     }
 
     try {
       userDraft = await saveProfileStep({ age: val });
-      currentStep = 2;
+      currentStep = getNextIncompleteStep(userDraft);
       renderWizard(rootContainer);
     } catch (err) {
       errorEl.textContent = 'Failed to save age. Please try again.';
@@ -431,7 +442,7 @@ function renderStepExperience(stepContainer, rootContainer) {
 
     try {
       userDraft = await saveProfileStep({ sports_experience: payload });
-      currentStep = 3;
+      currentStep = getNextIncompleteStep(userDraft);
       renderWizard(rootContainer);
     } catch (err) {
       errorEl.textContent = 'Failed to save sports experience. Please try again.';
@@ -504,6 +515,18 @@ function renderStepPhoto(stepContainer, rootContainer) {
   const progressText = stepContainer.querySelector('#upload-progress-text');
 
   let compressedBlob = null;
+
+  // Editing an existing photo: show it in the preview
+  if (userDraft.photo_url) {
+    const existing = new Image();
+    existing.onload = () => {
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(existing, 0, 0, canvas.width, canvas.height);
+      placeholder.style.display = 'none';
+      canvas.style.display = 'block';
+    };
+    existing.src = userDraft.photo_url;
+  }
 
   selectBtn?.addEventListener('click', () => fileInput?.click());
 
@@ -590,11 +613,12 @@ function renderStepSummary(stepContainer, rootContainer) {
         ${icons.check}
       </div>
 
-      <span class="label-upper" style="color: var(--accent-pressed);">PROFILE 100% COMPLETE</span>
+      <span class="label-upper" style="color: var(--accent-pressed); display: block;">PROFILE 100% COMPLETE</span>
       <h2 style="font-size: 1.35rem; margin-top: 4px;">Welcome to APEX!</h2>
       <p class="text-muted" style="font-size: 0.9rem; margin-top: 6px;">
-        Your profile is fully verified. You can now post games, challenge opponents, and chat in real-time.
+        Your profile is complete. You can now post games, challenge opponents, and chat in real-time.
       </p>
+      <p class="text-muted" style="font-size: 0.78rem; margin-top: 8px;">Tip: tap any step above to edit it.</p>
 
       <button id="btn-finish-all" class="btn-pill btn-block" style="margin-top: 24px; background-color: var(--accent); color: #111;">
         <span>Continue to Game</span>

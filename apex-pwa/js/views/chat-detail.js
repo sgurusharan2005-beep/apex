@@ -1,30 +1,36 @@
 /**
- * APEX 1-to-1 Match Chat Detail View
- * 
- * - Real-time 1v1 messaging (Supabase Realtime)
- * - Match Agreement Bar: agree venue & time
- * - Result Reporting & Confirmation workflow:
- *   1. One player reports winner
- *   2. Opponent confirms
- *   3. Elo rating automatically calculates & updates
- * - Auto-scroll, message bubbles & timestamps
+ * APEX 1-to-1 Match Chat & Match Hub
+ *
+ * - 1v1 messaging (Supabase Realtime in production, cross-tab sync in demo)
+ * - Match plan: agree / edit venue, date and time slot (inline form)
+ * - Result workflow (no browser dialogs):
+ *     1. Either player reports the winner
+ *     2. Opponent confirms (Elo updates for both players) or disputes
+ * - Safety menu: report, block, unmatch
+ * - Read-only archive once the match is completed or cancelled
  */
 
 import { icons } from '../icons.js';
-import { esc, renderAvatar, renderCheckMark } from '../components.js';
-import { getCurrentUser, getCurrentProfile } from '../auth.js';
-import { getMatches, agreeVenueAndTime, reportMatchResult, confirmMatchResult } from '../services/matches.js';
-import { getMatchMessages, sendChatMessage, subscribeToMatchMessages } from '../services/chat.js';
-import { renderSafetyBanner } from '../services/safety.js';
+import { esc, renderAvatar, renderCheckMark, localDateStr, formatDateLabel, formatSlotLabel } from '../components.js';
+import { getCurrentUser } from '../auth.js';
+import { TIME_SLOTS } from '../sports.js';
+import { getMatches, agreeVenueAndTime, reportMatchResult, confirmMatchResult, disputeMatchResult } from '../services/matches.js';
+import { getMatchMessages, sendChatMessage, subscribeToMatchMessages, markMatchMessagesRead } from '../services/chat.js';
+import { renderSafetyBanner, reportUser, blockUser, unmatch } from '../services/safety.js';
+import { showToast } from '../services/notifications.js';
+import { refreshBadges } from './notifications-panel.js';
 
 let activeChatCleanup = null;
 
-export async function renderChatDetailView(container, matchId) {
-  // Clean up previous subscription
+function cleanupActiveChat() {
   if (typeof activeChatCleanup === 'function') {
     activeChatCleanup();
     activeChatCleanup = null;
   }
+}
+
+export async function renderChatDetailView(container, matchId) {
+  cleanupActiveChat();
 
   const currentUser = await getCurrentUser();
   if (!currentUser) {
@@ -33,11 +39,11 @@ export async function renderChatDetailView(container, matchId) {
   }
 
   const matches = await getMatches({ status: 'all' });
-  const match = matches.find((m) => m.id === matchId);
+  let match = matches.find((m) => m.id === matchId);
 
   if (!match) {
     container.innerHTML = `
-      <div style="padding: 32px 16px; text-align: center;">
+      <div class="card" style="margin-top: 24px; padding: 32px 16px; text-align: center;">
         <h3>Match not found</h3>
         <p class="text-muted" style="margin: 8px 0 16px;">This match may have expired or was cancelled.</p>
         <a href="#/chat" class="btn-pill btn-sm">Back to Chats</a>
@@ -46,275 +52,486 @@ export async function renderChatDetailView(container, matchId) {
     return;
   }
 
-  const myProfile = await getCurrentProfile();
   const opponentName = match.opponent_name || 'Opponent';
   const sportName = match.sport.charAt(0).toUpperCase() + match.sport.slice(1);
+  let editingPlan = false;
+
+  const statusLabel = () =>
+    match.status === 'completed' ? 'COMPLETED' : match.status === 'cancelled' ? 'CANCELLED' : match.result_status === 'pending_confirmation' ? 'RESULT PENDING' : 'ACTIVE';
 
   container.innerHTML = `
     <section class="chat-detail-section">
-      
-      <!-- Top Bar -->
       <div class="chat-header-bar">
-        <div style="display: flex; align-items: center; gap: 10px;">
-          <a href="#/chat" class="btn-pill btn-outline btn-sm" style="padding: 6px 10px;" aria-label="Back">
+        <div style="display: flex; align-items: center; gap: 10px; min-width: 0;">
+          <a href="#/chat" class="btn-pill btn-outline btn-sm" style="padding: 6px 10px;" aria-label="Back to chats">
             ${icons.chevronLeft}
           </a>
           ${renderAvatar({ name: opponentName, photoUrl: match.opponent_photo, size: 40 })}
-          <div>
+          <div style="min-width: 0;">
             <div style="display: flex; align-items: center; gap: 6px;">
-              <strong style="font-size: 0.95rem;">${esc(opponentName)}</strong>
+              <strong class="truncate" style="font-size: 0.95rem;">${esc(opponentName)}</strong>
               ${match.status === 'completed' ? renderCheckMark(16) : ''}
             </div>
             <div style="font-size: 0.72rem; color: var(--muted); text-transform: uppercase;">
-              ${esc(sportName)} · Rating ${match.opponent_rating}
+              ${esc(sportName)} · Rating ${esc(match.opponent_rating)}
             </div>
           </div>
         </div>
 
-        <span class="skill-badge ${match.status === 'completed' ? 'beginner' : 'intermediate'}">
-          ${match.status.toUpperCase()}
-        </span>
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span class="skill-badge status-chip" id="match-status-chip">${statusLabel()}</span>
+          <div class="menu-wrap">
+            <button class="icon-btn" id="btn-match-menu" type="button" aria-label="Match options" aria-haspopup="true" aria-expanded="false">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>
+            </button>
+            <div class="popover-menu" id="match-menu" role="menu" hidden>
+              <button type="button" role="menuitem" data-action="report">Report player</button>
+              <button type="button" role="menuitem" data-action="block">Block player</button>
+              ${match.status === 'active' ? `<button type="button" role="menuitem" data-action="unmatch" class="danger">Cancel match</button>` : ''}
+            </div>
+          </div>
+        </div>
       </div>
 
-      <!-- X6: Safety Reminder Banner -->
       ${renderSafetyBanner()}
 
-      <!-- Match Agreement & Result Workflow Card -->
-      <div class="card match-hub-card" id="match-hub-box" style="margin: 12px 0; padding: 12px 14px;">
-        <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 1px dashed var(--outline-subtle); padding-bottom: 8px;">
-          <div style="display: flex; align-items: center; gap: 6px; font-size: 0.82rem;">
-            ${icons.pin}
-            <span>Venue: <strong id="hub-venue">${esc(match.venue)}</strong></span>
-          </div>
-          <div style="display: flex; align-items: center; gap: 6px; font-size: 0.82rem;">
-            ${icons.clock}
-            <span id="hub-time">${esc(match.scheduled_date)} · ${esc(match.time_slot)}</span>
-          </div>
-        </div>
-
-        <!-- Venue update quick button -->
-        ${match.status === 'active' && match.result_status === 'none' ? `
-          <div style="display: flex; justify-content: flex-end; margin-top: 6px;">
-            <button id="btn-edit-venue" class="link-btn" style="font-size: 0.75rem;">
-              Update Venue / Time
-            </button>
-          </div>
-        ` : ''}
-
-        <!-- Result Flow Box -->
-        <div id="result-workflow-panel" style="margin-top: 8px;">
-          ${renderResultWorkflow(match, currentUser.id, opponentName)}
-        </div>
+      <div class="card match-hub-card" id="match-hub-box">
+        <div id="match-plan-panel"></div>
+        <div id="result-workflow-panel" class="result-panel"></div>
       </div>
 
-      <!-- Chat Messages Scroll Container -->
-      <div class="chat-messages-container" id="chat-messages-scroll" role="log" aria-live="polite">
-        <!-- Message bubbles appended here -->
-      </div>
+      <div class="chat-messages-container" id="chat-messages-scroll" role="log" aria-live="polite" aria-label="Messages"></div>
 
-      <!-- Bottom Chat Input Bar -->
-      <form class="chat-input-bar" id="chat-input-form">
-        <input
-          type="text"
-          id="chat-message-input"
-          class="chat-input-field"
-          placeholder="Type a message..."
-          maxlength="500"
-          autocomplete="off"
-          required
-        />
-        <button type="submit" class="chat-send-btn" aria-label="Send message">
-          <svg class="icon-2px" viewBox="0 0 24 24" style="width: 18px; height: 18px;">
-            <line x1="22" y1="2" x2="11" y2="13"/>
-            <polygon points="22 2 15 22 11 13 2 9 22 2"/>
-          </svg>
-        </button>
-      </form>
+      <div id="chat-composer-mount"></div>
     </section>
   `;
 
-  const messagesScroll = container.querySelector('#chat-messages-scroll');
-  const inputForm = container.querySelector('#chat-input-form');
-  const inputField = container.querySelector('#chat-message-input');
+  const planPanel = container.querySelector('#match-plan-panel');
   const resultPanel = container.querySelector('#result-workflow-panel');
+  const messagesScroll = container.querySelector('#chat-messages-scroll');
+  const composerMount = container.querySelector('#chat-composer-mount');
+  const statusChip = container.querySelector('#match-status-chip');
 
-  // Load message history
-  async function loadHistory() {
-    const msgs = await getMatchMessages(match.id);
-    if (!msgs || msgs.length === 0) {
-      messagesScroll.innerHTML = `
-        <div style="text-align: center; padding: 24px 12px; color: var(--muted); font-size: 0.8rem;">
-          Match unlocked. Say hello, agree on your court venue, and play!
+  /* ---------------- Match plan (venue / date / time) ---------------- */
+  function renderPlan() {
+    const canEdit = match.status === 'active' && match.result_status === 'none';
+    if (editingPlan && canEdit) {
+      const dateVal = /^\d{4}-\d{2}-\d{2}$/.test(match.scheduled_date) ? match.scheduled_date : localDateStr();
+      planPanel.innerHTML = `
+        <form id="plan-form" class="plan-form" novalidate>
+          <span class="label-upper">Agree the plan</span>
+          <input id="plan-venue" class="text-input" maxlength="80" value="${esc(match.venue)}" placeholder="Court / venue" aria-label="Venue" />
+          <div class="plan-row">
+            <input id="plan-date" type="date" class="text-input" min="${localDateStr()}" value="${esc(dateVal)}" aria-label="Date" />
+            <select id="plan-slot" class="text-input" aria-label="Time slot">
+              ${TIME_SLOTS.map((t) => `<option value="${esc(t.id)}" ${t.id === match.time_slot ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}
+            </select>
+          </div>
+          <span class="inline-error" id="plan-error"></span>
+          <div class="plan-row">
+            <button type="button" class="btn-pill btn-outline btn-sm" id="btn-plan-cancel">Cancel</button>
+            <button type="submit" class="btn-pill btn-sm" id="btn-plan-save">Save plan ${icons.check}</button>
+          </div>
+        </form>
+      `;
+      planPanel.querySelector('#btn-plan-cancel').addEventListener('click', () => {
+        editingPlan = false;
+        renderPlan();
+      });
+      planPanel.querySelector('#plan-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const errEl = planPanel.querySelector('#plan-error');
+        try {
+          await agreeVenueAndTime(match.id, {
+            venue: planPanel.querySelector('#plan-venue').value,
+            scheduled_date: planPanel.querySelector('#plan-date').value,
+            time_slot: planPanel.querySelector('#plan-slot').value
+          });
+          match.venue = planPanel.querySelector('#plan-venue').value.trim();
+          match.scheduled_date = planPanel.querySelector('#plan-date').value;
+          match.time_slot = planPanel.querySelector('#plan-slot').value;
+          editingPlan = false;
+          renderPlan();
+          showToast('Match plan updated. Your opponent has been notified.');
+        } catch (err) {
+          errEl.textContent = err.message || 'Could not update the plan.';
+        }
+      });
+      planPanel.querySelector('#plan-venue').focus();
+      return;
+    }
+
+    planPanel.innerHTML = `
+      <div class="plan-summary">
+        <div class="plan-item">${icons.pin}<span>Venue: <strong id="hub-venue">${esc(match.venue)}</strong></span></div>
+        <div class="plan-item">${icons.clock}<span id="hub-time">${esc(formatDateLabel(match.scheduled_date))} · ${esc(formatSlotLabel(match.time_slot))}</span></div>
+        ${canEdit ? `<button id="btn-edit-venue" class="link-btn" type="button">Edit plan</button>` : ''}
+      </div>
+    `;
+    planPanel.querySelector('#btn-edit-venue')?.addEventListener('click', () => {
+      editingPlan = true;
+      renderPlan();
+    });
+  }
+
+  /* ---------------- Result workflow ---------------- */
+  function renderResult() {
+    statusChip.textContent = statusLabel();
+    const opponentId = match.opponent_id;
+
+    if (match.status === 'cancelled') {
+      resultPanel.innerHTML = `<div class="result-box muted">This match was cancelled. Chat is archived.</div>`;
+      return;
+    }
+
+    if (match.status === 'completed' || match.result_status === 'confirmed') {
+      const won = match.i_won;
+      const change = match.my_rating_change;
+      resultPanel.innerHTML = `
+        <div class="result-box ${won ? 'win' : 'loss'}">
+          <div style="display: flex; align-items: center; gap: 10px;">
+            ${renderCheckMark(22)}
+            <div>
+              <strong style="font-size: 0.9rem; display: block;">Match confirmed · ${won ? 'You won 🏆' : `${esc(opponentName)} won`}</strong>
+              <span style="font-size: 0.74rem; color: var(--muted);">Elo ratings updated for both players</span>
+            </div>
+          </div>
+          <span class="elo-delta ${won ? 'up' : 'down'}" style="font-size: 1rem;">
+            ${change !== null && change !== undefined ? `${change > 0 ? '+' : ''}${change}` : `${won ? '+' : '-'}${match.rating_delta || 0}`} Elo
+          </span>
         </div>
       `;
       return;
     }
 
-    messagesScroll.innerHTML = msgs.map((m) => renderMessageBubble(m, currentUser.id)).join('');
-    scrollToBottom();
+    if (match.result_status === 'pending_confirmation') {
+      const winnerLabel = match.reported_winner_id === currentUser.id ? 'You won' : `${esc(opponentName)} won`;
+      if (match.reported_by_id === currentUser.id) {
+        resultPanel.innerHTML = `
+          <div class="result-box pending">
+            <div>
+              <strong style="font-size: 0.86rem; display: block;">Result submitted: ${winnerLabel}</strong>
+              <span style="font-size: 0.75rem; color: var(--muted);">Waiting for ${esc(opponentName)} to confirm. Elo updates the moment they do.</span>
+            </div>
+          </div>
+        `;
+        return;
+      }
+      const theyWon = match.reported_winner_id === opponentId;
+      resultPanel.innerHTML = `
+        <div class="result-box action">
+          <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px;">
+            ${icons.alert}
+            <strong style="font-size: 0.88rem;">Confirm match result</strong>
+          </div>
+          <p style="font-size: 0.8rem; color: var(--muted); margin-bottom: 10px;">
+            ${esc(opponentName)} reported: <strong style="color: var(--text);">${theyWon ? `${esc(opponentName)} won` : 'You won'}</strong>. Is that right?
+          </p>
+          <div class="btn-row">
+            <button id="btn-dispute-result" class="btn-pill btn-outline btn-sm" type="button">No, dispute</button>
+            <button id="btn-confirm-result" class="btn-pill btn-sm btn-accent" type="button">Confirm & update Elo</button>
+          </div>
+        </div>
+      `;
+      resultPanel.querySelector('#btn-confirm-result').addEventListener('click', async (e) => {
+        e.currentTarget.disabled = true;
+        try {
+          await confirmMatchResult(match.id);
+          await reloadMatch();
+          showToast('Result confirmed. Ratings updated!');
+        } catch (err) {
+          e.currentTarget.disabled = false;
+          showToast(err.message || 'Error confirming result.', 'error');
+        }
+      });
+      resultPanel.querySelector('#btn-dispute-result').addEventListener('click', async () => {
+        try {
+          await disputeMatchResult(match.id);
+          await reloadMatch();
+          showToast('Result disputed. Agree in chat and report again.');
+        } catch (err) {
+          showToast(err.message || 'Could not dispute result.', 'error');
+        }
+      });
+      return;
+    }
+
+    // No result yet
+    resultPanel.innerHTML = `
+      <div class="result-box">
+        <div>
+          <strong style="font-size: 0.86rem; display: block;">Finished playing?</strong>
+          <span style="font-size: 0.75rem; color: var(--muted);">Report who won. ${esc(opponentName)} confirms, then Elo updates.</span>
+        </div>
+        <button id="btn-report-result" class="btn-pill btn-outline btn-sm" type="button">Report result</button>
+      </div>
+    `;
+    resultPanel.querySelector('#btn-report-result').addEventListener('click', () => renderWinnerPicker());
   }
 
-  function scrollToBottom() {
-    messagesScroll.scrollTop = messagesScroll.scrollHeight;
+  function renderWinnerPicker() {
+    resultPanel.innerHTML = `
+      <div class="result-box action">
+        <strong style="font-size: 0.88rem; display: block; margin-bottom: 8px;">Who won this ${esc(match.sport)} match?</strong>
+        <div class="winner-picker" role="radiogroup" aria-label="Winner">
+          <button type="button" class="winner-option" data-winner="${esc(currentUser.id)}" role="radio" aria-checked="false">🏆 I won</button>
+          <button type="button" class="winner-option" data-winner="${esc(match.opponent_id)}" role="radio" aria-checked="false">${esc(opponentName)} won</button>
+        </div>
+        <div class="btn-row" style="margin-top: 10px;">
+          <button type="button" class="btn-pill btn-outline btn-sm" id="btn-winner-cancel">Cancel</button>
+          <button type="button" class="btn-pill btn-sm btn-accent" id="btn-winner-submit" disabled>Submit result</button>
+        </div>
+      </div>
+    `;
+    let chosen = null;
+    const submit = resultPanel.querySelector('#btn-winner-submit');
+    resultPanel.querySelectorAll('.winner-option').forEach((opt) => {
+      opt.addEventListener('click', () => {
+        resultPanel.querySelectorAll('.winner-option').forEach((o) => {
+          o.classList.remove('active');
+          o.setAttribute('aria-checked', 'false');
+        });
+        opt.classList.add('active');
+        opt.setAttribute('aria-checked', 'true');
+        chosen = opt.getAttribute('data-winner');
+        submit.disabled = false;
+      });
+    });
+    resultPanel.querySelector('#btn-winner-cancel').addEventListener('click', renderResult);
+    submit.addEventListener('click', async () => {
+      if (!chosen) return;
+      submit.disabled = true;
+      try {
+        await reportMatchResult(match.id, { winnerId: chosen });
+        await reloadMatch();
+        showToast(`Result sent. Waiting for ${opponentName} to confirm.`);
+      } catch (err) {
+        submit.disabled = false;
+        showToast(err.message || 'Error reporting result.', 'error');
+      }
+    });
   }
 
-  function appendMessage(msg) {
-    const bubble = document.createElement('div');
-    bubble.innerHTML = renderMessageBubble(msg, currentUser.id);
-    messagesScroll.appendChild(bubble.firstElementChild);
-    scrollToBottom();
+  /* ---------------- Messages ---------------- */
+  function renderComposer() {
+    const readOnly = match.status !== 'active';
+    composerMount.innerHTML = readOnly
+      ? `<div class="chat-readonly-note">Chat archived · this match is ${esc(match.status)}.</div>`
+      : `
+        <form class="chat-input-bar" id="chat-input-form">
+          <input type="text" id="chat-message-input" class="chat-input-field" placeholder="Message ${esc(opponentName)}..." maxlength="500" autocomplete="off" aria-label="Type a message" />
+          <button type="submit" class="chat-send-btn" aria-label="Send message">
+            <svg class="icon-2px" viewBox="0 0 24 24" style="width: 18px; height: 18px;"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+          </button>
+        </form>
+      `;
+    const form = composerMount.querySelector('#chat-input-form');
+    const input = composerMount.querySelector('#chat-message-input');
+    form?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = '';
+      try {
+        await sendChatMessage(match.id, text);
+        await loadHistory();
+      } catch (err) {
+        input.value = text;
+        showToast(err.message || 'Message not sent.', 'error');
+      }
+      input.focus();
+    });
   }
 
-  // Send message handler
-  inputForm?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const text = inputField.value.trim();
-    if (!text) return;
-    inputField.value = '';
-
-    const sent = await sendChatMessage(match.id, text);
-    if (sent) {
-      appendMessage(sent);
+  let lastRenderedCount = -1;
+  async function loadHistory() {
+    let msgs = [];
+    try {
+      msgs = await getMatchMessages(match.id);
+    } catch (err) {
+      messagesScroll.innerHTML = `<div class="chat-empty-note">${esc(err.message || 'Could not load messages.')}</div>`;
+      return;
     }
-  });
-
-  // Venue update modal
-  container.querySelector('#btn-edit-venue')?.addEventListener('click', () => {
-    const newVenue = prompt('Enter court or venue name:', match.venue);
-    if (newVenue && newVenue.trim()) {
-      agreeVenueAndTime(match.id, { venue: newVenue.trim() });
-      container.querySelector('#hub-venue').textContent = newVenue.trim();
+    if (!msgs || msgs.length === 0) {
+      messagesScroll.innerHTML = `
+        <div class="chat-empty-note">
+          ${match.status === 'active' ? `Match unlocked 🎉 Say hello to ${esc(opponentName)} and lock in the court.` : 'No messages in this match.'}
+        </div>
+      `;
+      lastRenderedCount = 0;
+      return;
     }
-  });
-
-  // Attach Result Reporting handlers
-  attachResultHandlers(container, match, currentUser.id, opponentName, () => {
-    // re-render result panel
-    resultPanel.innerHTML = renderResultWorkflow(match, currentUser.id, opponentName);
-    attachResultHandlers(container, match, currentUser.id, opponentName);
-  });
-
-  // Realtime subscription
-  activeChatCleanup = subscribeToMatchMessages(match.id, (newMsg) => {
-    if (newMsg.sender_id !== currentUser.id) {
-      appendMessage(newMsg);
+    if (msgs.length !== lastRenderedCount) {
+      messagesScroll.innerHTML = renderMessagesWithDays(msgs, currentUser.id);
+      messagesScroll.scrollTop = messagesScroll.scrollHeight;
+      lastRenderedCount = msgs.length;
     }
+    await markMatchMessagesRead(match.id);
+    refreshBadges();
+  }
+
+  async function reloadMatch() {
+    const fresh = (await getMatches({ status: 'all' })).find((m) => m.id === match.id);
+    if (fresh) {
+      const statusChanged = fresh.status !== match.status;
+      match = fresh;
+      renderPlan();
+      renderResult();
+      if (statusChanged) renderComposer();
+    }
+  }
+
+  /* ---------------- Safety menu ---------------- */
+  const menuBtn = container.querySelector('#btn-match-menu');
+  const menu = container.querySelector('#match-menu');
+  const closeMenu = () => {
+    menu.hidden = true;
+    menuBtn.setAttribute('aria-expanded', 'false');
+  };
+  menuBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    menu.hidden = !menu.hidden;
+    menuBtn.setAttribute('aria-expanded', String(!menu.hidden));
+  });
+  const onDocClick = (e) => {
+    if (!menu.contains(e.target)) closeMenu();
+  };
+  document.addEventListener('click', onDocClick);
+
+  menu.querySelectorAll('[data-action]').forEach((item) => {
+    item.addEventListener('click', async () => {
+      closeMenu();
+      const action = item.getAttribute('data-action');
+      try {
+        if (action === 'report') {
+          showReportSheet(match.opponent_id, opponentName);
+        } else if (action === 'block') {
+          if (!confirm(`Block ${opponentName}? You won't see each other's posts.`)) return;
+          await blockUser(match.opponent_id);
+          showToast(`${opponentName} has been blocked.`);
+        } else if (action === 'unmatch') {
+          if (!confirm(`Cancel this match with ${opponentName}? The chat will be archived.`)) return;
+          await unmatch(match.id, 'Cancelled by player');
+          await reloadMatch();
+          showToast('Match cancelled.');
+        }
+      } catch (err) {
+        showToast(err.message || 'Action failed.', 'error');
+      }
+    });
   });
 
+  /* ---------------- Live updates ---------------- */
+  const onDataChanged = async (e) => {
+    const keys = e.detail?.keys || [];
+    if (keys.includes('apex_local_matches')) await reloadMatch();
+    if (keys.some((k) => k.startsWith('apex_local_messages'))) await loadHistory();
+  };
+  window.addEventListener('apex:data-changed', onDataChanged);
+
+  const unsubscribeRealtime = subscribeToMatchMessages(match.id, (newMsg) => {
+    if (newMsg.sender_id !== currentUser.id) loadHistory();
+  });
+
+  const onLeave = () => {
+    // Only tear down THIS chat's listeners, and only once we've navigated away
+    if (activeChatCleanup === myCleanup && !window.location.hash.includes(match.id)) cleanupActiveChat();
+  };
+  const myCleanup = () => {
+    window.removeEventListener('apex:data-changed', onDataChanged);
+    window.removeEventListener('hashchange', onLeave);
+    document.removeEventListener('click', onDocClick);
+    if (typeof unsubscribeRealtime === 'function') unsubscribeRealtime();
+  };
+  activeChatCleanup = myCleanup;
+  window.addEventListener('hashchange', onLeave);
+
+  renderPlan();
+  renderResult();
+  renderComposer();
   loadHistory();
 }
 
-/**
- * Render individual message bubble
- */
+function renderMessagesWithDays(msgs, currentUserId) {
+  let lastDay = '';
+  return msgs
+    .map((m) => {
+      const d = new Date(m.created_at);
+      const day = localDateStr(d);
+      const divider = day !== lastDay ? `<div class="chat-day-divider"><span>${esc(formatDateLabel(day))}</span></div>` : '';
+      lastDay = day;
+      return divider + renderMessageBubble(m, currentUserId);
+    })
+    .join('');
+}
+
 function renderMessageBubble(msg, currentUserId) {
   const isMine = msg.sender_id === currentUserId;
   const time = new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-
   return `
     <div class="message-row ${isMine ? 'mine' : 'theirs'}">
       <div class="message-bubble ${isMine ? 'mine' : 'theirs'}">
         <p class="message-text">${esc(msg.content)}</p>
-        <span class="message-time">${time}</span>
+        <span class="message-time">${esc(time)}${isMine && msg.is_read ? ' · Seen' : ''}</span>
       </div>
     </div>
   `;
 }
 
-/**
- * Render Result Reporting & Confirmation state
- */
-function renderResultWorkflow(match, currentUserId, opponentName) {
-  if (match.status === 'completed' || match.result_status === 'confirmed') {
-    return `
-      <div style="background-color: var(--accent-light); border: 1.5px solid var(--accent); border-radius: var(--radius-sm); padding: 8px 12px; display: flex; align-items: center; justify-content: space-between;">
-        <div style="display: flex; align-items: center; gap: 8px;">
-          ${renderCheckMark(20)}
-          <div>
-            <strong style="font-size: 0.85rem; display: block;">Match Confirmed</strong>
-            <span style="font-size: 0.72rem; color: var(--muted);">Elo ratings updated</span>
-          </div>
+function showReportSheet(targetUserId, name) {
+  let c = document.getElementById('report-sheet-container');
+  if (!c) {
+    c = document.createElement('div');
+    c.id = 'report-sheet-container';
+    document.body.appendChild(c);
+  }
+  const reasons = [
+    ['no_show', 'Did not show up'],
+    ['inappropriate_behavior', 'Inappropriate behaviour'],
+    ['harassment', 'Harassment'],
+    ['fake_profile', 'Fake profile'],
+    ['other', 'Something else']
+  ];
+  c.innerHTML = `
+    <div class="bottom-sheet-backdrop visible" id="report-backdrop"></div>
+    <div class="bottom-sheet visible" role="dialog" aria-modal="true" aria-labelledby="report-title">
+      <div class="bottom-sheet-handle"></div>
+      <div class="sheet-header">
+        <div>
+          <span class="label-upper">SAFETY</span>
+          <h2 id="report-title" style="font-size: 1.25rem; margin-top: 2px;">Report ${esc(name)}</h2>
+          <p class="text-muted" style="font-size: 0.82rem; margin-top: 4px;">Reports are confidential. Our team reviews every report.</p>
         </div>
-        <span style="font-family: var(--font-heading); font-weight: 700; color: var(--accent-pressed); font-size: 0.95rem;">
-          ${match.rating_delta ? `±${match.rating_delta} pts` : 'Recorded'}
-        </span>
+        <button class="sheet-close-btn" id="btn-report-close" aria-label="Close">${icons.close}</button>
       </div>
-    `;
-  }
-
-  if (match.result_status === 'pending_confirmation') {
-    const isReporter = match.reported_by_id === currentUserId;
-
-    if (isReporter) {
-      return `
-        <div style="background-color: #FEF9E7; border: 1.5px solid #F9E79F; border-radius: var(--radius-sm); padding: 8px 12px; text-align: center;">
-          <span style="font-size: 0.82rem; font-weight: 600;">Result submitted!</span>
-          <p class="text-muted" style="font-size: 0.75rem; margin-top: 2px;">
-            Waiting for ${esc(opponentName)} to confirm. Elo updates immediately upon confirmation.
-          </p>
+      <form id="report-form" style="display: flex; flex-direction: column; gap: 10px; margin-top: 12px;">
+        <div class="pill-radio-group">
+          ${reasons.map(([id, label], i) => `<button type="button" class="pill-radio ${i === 0 ? 'active' : ''}" data-reason="${id}">${label}</button>`).join('')}
         </div>
-      `;
-    } else {
-      // Opponent must confirm
-      return `
-        <div style="background-color: var(--accent-light); border: 2px solid var(--accent); border-radius: var(--radius-sm); padding: 10px 12px;">
-          <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px;">
-            ${icons.alert}
-            <strong style="font-size: 0.85rem;">Confirm Match Result</strong>
-          </div>
-          <p style="font-size: 0.78rem; color: var(--muted); margin-bottom: 8px;">
-            ${esc(opponentName)} reported the match result. Did you finish the game?
-          </p>
-          <div style="display: flex; gap: 8px;">
-            <button id="btn-confirm-result" class="btn-pill btn-sm" style="flex: 1; background-color: var(--accent); color: #111; padding: 6px 12px;">
-              <span>Confirm & Update Elo</span>
-            </button>
-          </div>
-        </div>
-      `;
-    }
-  }
-
-  // No result yet -> "Report Result" action button
-  return `
-    <div style="display: flex; align-items: center; justify-content: space-between;">
-      <span class="text-muted" style="font-size: 0.78rem;">Finished playing?</span>
-      <button id="btn-report-result" class="btn-pill btn-outline btn-sm" style="padding: 5px 12px; font-size: 0.76rem;">
-        <span>Report Result</span>
-      </button>
+        <textarea id="report-details" class="text-input" rows="3" maxlength="1000" placeholder="Add details (optional)"></textarea>
+        <button type="submit" class="btn-pill btn-block">Submit report</button>
+      </form>
     </div>
   `;
-}
-
-/**
- * Attach action handlers for Result Reporting & Confirmation
- */
-function attachResultHandlers(container, match, currentUserId, opponentName, onUpdate) {
-  // Report Result
-  container.querySelector('#btn-report-result')?.addEventListener('click', async () => {
-    const iWon = confirm(`Did you win this 1v1 ${match.sport} match?\n\nOK = I won\nCancel = ${opponentName} won`);
-    const winnerId = iWon ? currentUserId : (match.player1_id === currentUserId ? match.player2_id : match.player1_id);
-
+  const close = () => (c.innerHTML = '');
+  c.querySelector('#report-backdrop').addEventListener('click', close);
+  c.querySelector('#btn-report-close').addEventListener('click', close);
+  let reason = reasons[0][0];
+  c.querySelectorAll('[data-reason]').forEach((b) =>
+    b.addEventListener('click', () => {
+      c.querySelectorAll('[data-reason]').forEach((x) => x.classList.remove('active'));
+      b.classList.add('active');
+      reason = b.getAttribute('data-reason');
+    })
+  );
+  c.querySelector('#report-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
     try {
-      await reportMatchResult(match.id, { winnerId });
-      match.result_status = 'pending_confirmation';
-      match.reported_by_id = currentUserId;
-      match.reported_winner_id = winnerId;
-      if (typeof onUpdate === 'function') onUpdate();
-    } catch (e) {
-      alert(e.message || 'Error reporting result.');
-    }
-  });
-
-  // Confirm Result
-  container.querySelector('#btn-confirm-result')?.addEventListener('click', async () => {
-    try {
-      await confirmMatchResult(match.id);
-      match.result_status = 'confirmed';
-      match.status = 'completed';
-      if (typeof onUpdate === 'function') onUpdate();
-    } catch (e) {
-      alert(e.message || 'Error confirming result.');
+      await reportUser({ targetUserId, reason, details: c.querySelector('#report-details').value });
+      close();
+      showToast('Report submitted. Thank you for keeping APEX safe.');
+    } catch (err) {
+      showToast(err.message || 'Could not submit report.', 'error');
     }
   });
 }

@@ -14,6 +14,16 @@ export class AuthAdapter {
     return null;
   }
 
+  /** True only for the demo/QA adapter */
+  isDemo() {
+    return false;
+  }
+
+  /** Quick-pick demo accounts (demo adapter only) */
+  getDemoAccounts() {
+    return [];
+  }
+
   /**
    * Send verification code to the identifier (e.g. E.164 phone number)
    * @param {string} identifier

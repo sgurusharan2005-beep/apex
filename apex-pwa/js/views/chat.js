@@ -7,7 +7,7 @@
  */
 
 import { icons } from '../icons.js';
-import { esc, renderAvatar, renderEmptyState, renderSkeletonList } from '../components.js';
+import { esc, renderAvatar, renderEmptyState, renderSkeletonList, localDateStr, formatDateLabel } from '../components.js';
 import { getCurrentUser } from '../auth.js';
 import { showLoginSheet } from '../auth/login-sheet.js';
 import { getConversations } from '../services/chat.js';
@@ -87,7 +87,11 @@ export async function renderChatView(container) {
       <div style="display: flex; flex-direction: column; gap: 8px;">
         ${convos.map((c) => {
           const m = c.match;
-          const timeFormatted = new Date(c.lastTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          const last = new Date(c.lastTime);
+          const timeFormatted = localDateStr(last) === localDateStr()
+            ? last.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            : formatDateLabel(localDateStr(last));
+          const statusTag = m.status === 'completed' ? 'Completed' : m.status === 'cancelled' ? 'Cancelled' : m.result_status === 'pending_confirmation' ? 'Result pending' : '';
 
           return `
             <a href="#/chat/${esc(m.id)}" class="card convo-item" style="display: flex; align-items: center; gap: 12px; text-decoration: none; color: var(--text); padding: 14px;">
@@ -98,9 +102,9 @@ export async function renderChatView(container) {
                   <span style="font-size: 0.72rem; color: var(--muted);">${timeFormatted}</span>
                 </div>
                 <div style="font-size: 0.75rem; color: var(--muted); margin-bottom: 2px; text-transform: capitalize;">
-                  1v1 ${esc(m.sport)} · Rating ${m.opponent_rating}
+                  1v1 ${esc(m.sport)} · Rating ${esc(m.opponent_rating)}${statusTag ? ` · <span class="convo-status">${statusTag}</span>` : ''}
                 </div>
-                <p style="font-size: 0.82rem; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                <p class="${c.unreadCount > 0 ? 'convo-unread' : ''}" style="font-size: 0.82rem; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
                   ${esc(c.lastMessage)}
                 </p>
               </div>

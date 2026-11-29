@@ -1,7 +1,11 @@
 // APEX Service Worker
 // Cache-first for offline app shell, network-first for dynamic requests with fallback to offline.html
-const CACHE_NAME = 'apex-shell-v9';
+const CACHE_NAME = 'apex-shell-v10';
 
+// Every module the app imports at boot must be listed, otherwise an offline
+// cold start fails. Demo-only modules (auth/demo-adapter.js, demo-seed.js) are
+// NOT listed because they are stripped from production builds; they are cached
+// at runtime by the network-first handler below.
 const APP_SHELL = [
   './',
   './index.html',
@@ -24,10 +28,13 @@ const APP_SHELL = [
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
+  './js/env.js',
   './js/vendor/supabase.js',
   './js/config.js',
   './js/db.js',
   './js/auth.js',
+  './js/auth/adapter.js',
+  './js/auth/supabase-adapter.js',
   './js/auth/login-sheet.js',
   './js/auth/profile-setup.js',
   './js/services/posts.js',
@@ -35,6 +42,7 @@ const APP_SHELL = [
   './js/services/notifications.js',
   './js/services/matches.js',
   './js/services/chat.js',
+  './js/services/safety.js',
   './js/icons.js',
   './js/sports.js',
   './js/components.js',
@@ -45,7 +53,8 @@ const APP_SHELL = [
   './js/views/chat-detail.js',
   './js/views/profile.js',
   './js/views/sport-discovery.js',
-  './js/views/post-game.js'
+  './js/views/post-game.js',
+  './js/views/notifications-panel.js'
 ];
 
 self.addEventListener('install', (event) => {

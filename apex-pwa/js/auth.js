@@ -43,6 +43,14 @@ export function getAuthAdapter() {
 }
 
 /**
+ * True when running with the demo OTP adapter (no real SMS, data on this device)
+ */
+export function isDemoMode() {
+  const adapter = getAuthAdapter();
+  return typeof adapter.isDemo === 'function' && adapter.isDemo();
+}
+
+/**
  * Switch Auth Adapter (allows dropping in any real SMS or email provider)
  */
 export function setAuthAdapter(adapter) {
@@ -375,6 +383,64 @@ export async function saveProfileStep(updates) {
 }
 
 /**
+ * Read any player's locally cached public profile (name, photo, ratings).
+ * Used to show opponent details and to apply Elo to both players in demo mode.
+ */
+export function getLocalProfileById(userId) {
+  if (!userId) return null;
+  if (activeProfile && activeProfile.id === userId) return activeProfile;
+  try {
+    const raw = localStorage.getItem(`apex_profile_${userId}`);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+/**
+ * Internal (trusted) rating update applied after a CONFIRMED match result.
+ * Bypasses the saveProfileStep() anti-tamper guard, which intentionally blocks
+ * users from editing their own ratings directly.
+ *
+ * In production the opponent's rating must be written server-side
+ * (Supabase RPC / trigger) because RLS only lets users update their own row.
+ */
+export async function applyConfirmedRating(userId, sport, newRating) {
+  if (!userId || !sport || !Number.isFinite(Number(newRating))) return null;
+
+  const existing = getLocalProfileById(userId) || { id: userId };
+  const updated = {
+    ...existing,
+    sports_ratings: { ...(existing.sports_ratings || seedRatingsFromExperience([])), [sport]: Number(newRating) }
+  };
+  updated.completion_percentage = calculateProfileCompletion(updated);
+
+  try {
+    localStorage.setItem(`apex_profile_${userId}`, JSON.stringify(updated));
+  } catch (e) {}
+
+  const me = await getCurrentUser();
+  if (me && me.id === userId) {
+    activeProfile = updated;
+    const sb = getSupabase();
+    if (sb) {
+      try {
+        await mutateWithTimeout({
+          table: 'profiles',
+          mutationName: `applyConfirmedRating_${userId}`,
+          mutateFn: (client) =>
+            client.from('profiles').update({ sports_ratings: updated.sports_ratings, updated_at: new Date().toISOString() }).eq('id', userId)
+        });
+      } catch (e) {
+        console.warn('[APEX Auth] Remote rating update warning:', e);
+      }
+    }
+    notifyAuthChange(me, updated);
+  }
+  return updated;
+}
+
+/**
  * Upload profile photo blob to Supabase Storage bucket "avatars"
  */
 export async function uploadAvatarBlob(blob, onProgress) {
@@ -426,6 +492,20 @@ export async function uploadAvatarBlob(blob, onProgress) {
 }
 
 /**
+ * Demo mode only: turn this tab into a guest so it can sign in as another
+ * player, without signing the current player out of their other tabs.
+ */
+export async function switchPlayer() {
+  const adapter = getAuthAdapter();
+  if (typeof adapter.switchAccount !== 'function') return signOut();
+  await adapter.switchAccount();
+  activeUser = null;
+  activeProfile = null;
+  clearMemoryCache();
+  notifyAuthChange(null, null);
+}
+
+/**
  * Sign out
  */
 export async function signOut() {
@@ -434,7 +514,10 @@ export async function signOut() {
 
   activeUser = null;
   activeProfile = null;
+  // Clear per-tab data but remember that this tab is now a guest
+  const tabGuest = sessionStorage.getItem('apex_tab_guest');
   sessionStorage.clear();
+  if (tabGuest) sessionStorage.setItem('apex_tab_guest', tabGuest);
   resetSessionReady();
   clearMemoryCache();
   notifyAuthChange(null, null);

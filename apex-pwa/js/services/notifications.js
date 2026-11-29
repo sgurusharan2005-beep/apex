@@ -13,6 +13,7 @@
 
 import { queryWithRetry, mutateWithTimeout, subscribeToTable, getSupabase, clearMemoryCache } from '../db.js';
 import { getCurrentUser } from '../auth.js';
+import { esc } from '../components.js';
 
 const LOCAL_NOTIFS_KEY = 'apex_local_notifications';
 
@@ -35,13 +36,13 @@ function saveLocalNotifications(notifs) {
  * Quick toast alias
  */
 export function showToast(msg, type = 'info') {
-  return showNotificationToast({ title: msg, body: '' });
+  return showNotificationToast({ title: msg, body: '', type });
 }
 
 /**
  * Show a quick animated in-app notification toast
  */
-export function showNotificationToast({ title, body, actionHash = null }) {
+export function showNotificationToast({ title, body = '', actionHash = null, type = 'info' }) {
   let toastContainer = document.getElementById('toast-container');
   if (!toastContainer) {
     toastContainer = document.createElement('div');
@@ -51,11 +52,12 @@ export function showNotificationToast({ title, body, actionHash = null }) {
   }
 
   const toast = document.createElement('div');
-  toast.className = 'notification-toast';
+  toast.className = `notification-toast${type === 'error' ? ' toast-error' : ''}`;
+  toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
   toast.innerHTML = `
     <div style="flex: 1;">
-      <strong style="font-size: 0.88rem; display: block; font-family: var(--font-heading);">${title}</strong>
-      <p style="font-size: 0.78rem; color: var(--muted); margin-top: 2px;">${body}</p>
+      <strong style="font-size: 0.88rem; display: block; font-family: var(--font-heading);">${esc(title)}</strong>
+      ${body ? `<p style="font-size: 0.78rem; color: var(--muted); margin-top: 2px;">${esc(body)}</p>` : ''}
     </div>
   `;
 
@@ -68,12 +70,15 @@ export function showNotificationToast({ title, body, actionHash = null }) {
   }
 
   toastContainer.appendChild(toast);
+  while (toastContainer.children.length > 2) {
+    toastContainer.firstElementChild.remove();
+  }
 
   // Auto-remove after 4 seconds
   setTimeout(() => {
     toast.classList.add('hiding');
     setTimeout(() => toast.remove(), 300);
-  }, 4000);
+  }, 3500);
 }
 
 /**

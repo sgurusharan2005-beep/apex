@@ -1,15 +1,17 @@
 {
   "name": "apex-real",
   "version": "1.0.0",
-  "description": "",
+  "description": "APEX – 1v1 sports partner matching PWA",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "start": "node apex-pwa/server.js",
+    "test": "node apex-pwa/run-all-tests.js",
+    "test:e2e": "node apex-pwa/test-e2e-real-ui.js",
+    "build": "node apex-pwa/build-production.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "type": "commonjs",
   "dependencies": {
     "playwright": "^1.65.1"
   }

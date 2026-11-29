@@ -65,9 +65,9 @@ function isPostExpired(post) {
   return postDate < today;
 }
 
-const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-const todayStr = new Date().toISOString().split('T')[0];
+const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000 - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
+const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000 - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
+const todayStr = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
 
 if (!isPostExpired({ scheduled_date: yesterday })) throw new Error('Yesterday post should be expired');
 if (isPostExpired({ scheduled_date: todayStr })) throw new Error('Today post should NOT be expired');
@@ -154,12 +154,13 @@ server.listen(0, '127.0.0.1', async () => {
     }
   }
 
+  if (typeof server.closeAllConnections === "function") server.closeAllConnections();
   server.close(() => {
     if (passed) {
       console.log('\nALL PHASE 3 VERIFICATION TESTS PASSED! 🎉');
-      process.exit(0);
+      process.exitCode = 0;
     } else {
-      process.exit(1);
+      process.exitCode = 1;
     }
   });
 });

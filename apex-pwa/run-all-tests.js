@@ -14,7 +14,11 @@ const suites = [
   { name: 'Groups I & J (Matching, Double-Booking & Chat)', file: 'test-group-i-j.js' },
   { name: 'Groups K to N (Results, Elo, Notifs, Security, Reliability)', file: 'test-group-k-n.js' },
   { name: 'Groups O to Q (PWA, Responsive Viewports 360-1280px, Cleanup)', file: 'test-group-o-q.js' },
-  { name: 'Groups R to Z (Business Rules, Safety, Privacy, CSP & Production)', file: 'test-group-r-z.js' }
+  { name: 'Groups R to Z (Business Rules, Safety, Privacy, CSP & Production)', file: 'test-group-r-z.js' },
+  { name: 'Demo OTP flow', file: 'test-demo-otp-flow.js' },
+  { name: '10-account workflow', file: 'test-10-accounts-full-workflow.js' },
+  { name: 'Phase 1 reliability audit', file: 'test-phase1-fetch-audit.js' },
+  { name: 'REAL UI end-to-end (two players, phone/tablet/desktop)', file: 'test-e2e-real-ui.js' }
 ];
 
 console.log('====================================================');

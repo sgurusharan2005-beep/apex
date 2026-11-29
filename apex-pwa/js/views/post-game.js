@@ -11,8 +11,8 @@
  */
 
 import { icons } from '../icons.js';
-import { esc } from '../components.js';
-import { getAllSports } from '../sports.js';
+import { esc, localDateStr } from '../components.js';
+import { getAllSports, TIME_SLOTS } from '../sports.js';
 import { getCurrentUser, getCurrentProfile, calculateProfileCompletion } from '../auth.js';
 import { showLoginSheet } from '../auth/login-sheet.js';
 import { showProfileSetup } from '../auth/profile-setup.js';
@@ -50,7 +50,8 @@ export async function showPostGameModal({ initialSport = 'badminton', onComplete
     document.body.appendChild($container);
   }
 
-  renderModal($container, initialSport, onComplete);
+  const profileSports = Array.isArray(profile?.sports_experience) ? profile.sports_experience.map((e) => e.sport) : [];
+  renderModal($container, initialSport, onComplete, profileSports);
 }
 
 /**
@@ -66,21 +67,19 @@ export function hidePostGameModal() {
 /**
  * Render the modal dialog
  */
-function renderModal(container, initialSport, onComplete) {
+function renderModal(container, initialSport, onComplete, profileSports = []) {
   const sports = getAllSports();
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = localDateStr();
 
   const popularPlaces = ['Guindy', 'Adyar', 'T. Nagar', 'Velachery', 'Anna Nagar'];
-  const timeSlots = [
-    { id: 'Morning (6:00 – 9:00 AM)', label: 'Morning · 6–9 AM' },
-    { id: 'Evening (5:00 – 8:00 PM)', label: 'Evening · 5–8 PM' },
-    { id: 'Night (8:00 – 10:00 PM)', label: 'Night · 8–10 PM' },
-    { id: 'Afternoon (2:00 – 5:00 PM)', label: 'Afternoon · 2–5 PM' }
-  ];
+  const timeSlots = TIME_SLOTS;
 
   let selectedSport = initialSport || 'badminton';
+  if (profileSports.length && !profileSports.includes(selectedSport)) selectedSport = profileSports[0];
   let selectedSkill = 'intermediate';
-  let selectedSlot = timeSlots[0].id;
+  // Default to the next slot that hasn't started yet today
+  const hour = new Date().getHours();
+  let selectedSlot = (hour < 6 ? timeSlots[0] : hour < 14 ? timeSlots[1] : hour < 17 ? timeSlots[2] : timeSlots[3]).id;
 
   container.innerHTML = `
     <div class="modal-backdrop visible" id="post-modal-backdrop"></div>
@@ -148,12 +147,12 @@ function renderModal(container, initialSport, onComplete) {
         <!-- 4. TIME (Date + Time Slot) -->
         <div class="input-group">
           <label class="label-upper">4. TIME & DATE</label>
-          <div style="display: flex; gap: 8px;">
+          <div class="date-slot-row">
             <input
               type="date"
               id="input-post-date"
               class="text-input"
-              style="width: 140px; padding: 10px 12px; font-size: 0.9rem;"
+              style="padding: 10px 12px; font-size: 0.9rem;"
               min="${todayStr}"
               value="${todayStr}"
               required

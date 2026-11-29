@@ -1,29 +1,51 @@
 # APEX – 1v1 Sports Partner Matching PWA
 
-Find a 1v1 sports opponent by Sport, Skill, Place, and Time.
+Find a 1v1 sports opponent by **Sport · Skill · Place · Time**, chat, play, and climb an Elo rating.
 
-## Features
-- **3x2 Sports Grid**: Badminton, Tennis, Pickleball, Cricket, Table Tennis, Snooker.
-- **Neo-Brutalist Light Theme**: Crisp high-contrast palette (`#F3F6F1`, `#111512`, `#5BC87A`).
-- **Demo OTP Authentication**: Instant one-time password verification (`123456`) with automatic E.164 normalization.
-- **Mandatory 100% Profile Setup**: 4-step wizard (Name, Age, Experience, Photo) with animated completion progress ring.
-- **Real-Time 1v1 Chat**: Participant-isolated messaging with timestamps, HTML sanitization, and spam throttling.
-- **Automated Elo Progression**: Skill-based rating updates with equal and opposite deltas upon match result confirmation.
-- **Safety & Trust**: In-app user blocking, categorized reporting, unmatching, and safety reminder banner.
-- **PWA & Offline Resilience**: App shell caching with service worker and offline fallback view.
+## Quick start
 
-## Quick Start
 ```bash
-# Navigate to the PWA directory
-cd apex-pwa
-
-# Start the local server
-node server.js
+npm install            # once (installs Playwright for tests)
+npm start              # → http://localhost:8080
 ```
-Open [http://localhost:8080](http://localhost:8080) in your browser.
 
-## Running Tests
+No build step. Plain HTML/CSS/ES modules in `apex-pwa/`.
+
+## Demo mode (current)
+
+When `apex-pwa/js/env.js` has **empty** Supabase keys, the app runs in demo mode:
+
+- Sign in with **any 10-digit number**, OTP **123456** (no real SMS).
+- All data (players, posts, matches, chats) is stored in **this browser** (localStorage).
+- Each browser **tab has its own session**, so you can play both sides of a match on one laptop.
+
+### 2-minute demo walkthrough
+
+1. Tab 1 → **Post a game** → sign in as *Player 1* → complete the 4-step profile → post a Badminton game for today.
+2. Open a **second tab** → Profile → **Switch player (this tab)** → *Player 2* → open Badminton → **Request to play**.
+3. Tab 1 → bell / Matches badge lights up → **Accept** → Chat & Match Hub opens.
+4. Chat both ways (updates live across tabs) → **Edit plan** to set the court.
+5. Tab 2 → **Report result** → "I won". Tab 1 → **Confirm & update Elo** → both ratings update (equal and opposite).
+6. Profile → **Load sample games** fills the feed instantly. **Reset demo data** wipes everything.
+
+## Tests
+
 ```bash
-# Run full automated regression suite (Groups A through Z)
-node apex-pwa/run-all-tests.js
+npm test               # full suite: groups A–Z + real two-player UI end-to-end
+npm run test:e2e       # only the real UI test (screenshots → apex-pwa/test-screenshots/)
 ```
+
+## Deploy (demo)
+
+Any static host works. Configs included:
+
+- **Netlify**: connect the repo; `netlify.toml` publishes `apex-pwa/`.
+- **Vercel**: import the repo; `vercel.json` serves `apex-pwa/`.
+- **Anywhere else**: upload the contents of `apex-pwa/` (HTTPS required for the service worker / install).
+
+## Going live (real OTP + cloud data)
+
+1. Create a Supabase project, run `apex-pwa/sql/phase2_schema.sql`, `phase3_schema.sql`, `phase4_schema.sql`.
+2. Enable Phone auth with an SMS provider (Twilio / MSG91) in Supabase.
+3. Put the project URL + **anon** key in `apex-pwa/js/env.js` (never the secret/service-role key).
+4. `npm run build` → deploy `apex-pwa/dist/` (demo login and test numbers are stripped and verified).

@@ -22,3 +22,6 @@ apex-pwa/dist/
 # OS metadata
 .DS_Store
 Thumbs.db
+
+# E2E test screenshots
+apex-pwa/test-screenshots/

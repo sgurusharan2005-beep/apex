@@ -102,7 +102,7 @@ async function runTests() {
   });
 
   // Account A posts a badminton game
-  const tomorrow = new Date(Date.now() + 86400000).toISOString().split('T')[0];
+  const tomorrow = new Date(Date.now() + 86400000 - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
   const postA = await pageA.evaluate(async (date) => {
     const posts = await import('./js/services/posts.js');
     return await posts.createPost({

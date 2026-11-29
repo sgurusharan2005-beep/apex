@@ -25,6 +25,39 @@ export function esc(str) {
 }
 
 /**
+ * Today's date as YYYY-MM-DD in the user's LOCAL timezone
+ * (toISOString() is UTC and can be off by a day, e.g. early morning in IST)
+ */
+export function localDateStr(date = new Date()) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * Human-friendly date label: "Today", "Tomorrow", or "Sat, 30 Nov"
+ */
+export function formatDateLabel(dateStr) {
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr || '';
+  const today = localDateStr();
+  const tomorrow = localDateStr(new Date(Date.now() + 86400000));
+  if (dateStr === today) return 'Today';
+  if (dateStr === tomorrow) return 'Tomorrow';
+  const [y, m, d] = dateStr.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+/**
+ * Short, readable time-slot label: "Evening (5:00 – 8:00 PM)" -> "Evening · 5–8 PM"
+ */
+export function formatSlotLabel(slot) {
+  if (!slot) return '';
+  const m = String(slot).match(/^(\w+)\s*\((\d+):00\s*–\s*(\d+):00\s*(AM|PM)\)$/);
+  return m ? `${m[1]} · ${m[2]}–${m[3]} ${m[4]}` : String(slot);
+}
+
+/**
  * Render loading skeleton list
  */
 export function renderSkeletonList(count = 3, type = 'card') {

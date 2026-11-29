@@ -149,6 +149,43 @@ export async function sendChatMessage(matchId, content) {
 }
 
 /**
+ * Mark the opponent's messages in a match as read (clears unread badges)
+ */
+export async function markMatchMessagesRead(matchId) {
+  const user = await getCurrentUser();
+  if (!user) return;
+  const local = getLocalMessages(matchId);
+  let changed = false;
+  local.forEach((m) => {
+    if (m.sender_id !== user.id && !m.is_read) {
+      m.is_read = true;
+      changed = true;
+    }
+  });
+  if (changed) saveLocalMessages(matchId, local);
+
+  const sb = getSupabase();
+  if (sb && changed) {
+    try {
+      await mutateWithTimeout({
+        table: 'messages',
+        mutationName: `markRead_${matchId}`,
+        mutateFn: (client) =>
+          client.from('messages').update({ is_read: true }).eq('match_id', matchId).neq('sender_id', user.id)
+      });
+    } catch (e) {}
+  }
+}
+
+/**
+ * Total unread chat messages across all of the user's matches
+ */
+export async function getUnreadMessageCount() {
+  const convos = await getConversations();
+  return convos.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
+}
+
+/**
  * Subscribe to realtime messages for a match
  */
 export function subscribeToMatchMessages(matchId, onMessage) {

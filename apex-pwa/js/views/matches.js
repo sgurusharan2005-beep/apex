@@ -8,10 +8,12 @@
  */
 
 import { icons } from '../icons.js';
-import { esc, renderAvatar, renderCheckMark, renderEmptyState, renderSkeletonList } from '../components.js';
+import { esc, renderAvatar, renderCheckMark, renderEmptyState, renderSkeletonList, formatDateLabel, formatSlotLabel } from '../components.js';
 import { getCurrentUser } from '../auth.js';
 import { showLoginSheet } from '../auth/login-sheet.js';
-import { getMatches, getRequestsInbox, respondToRequest } from '../services/matches.js';
+import { getMatches, getRequestsInbox, respondToRequest, cancelMatchRequest } from '../services/matches.js';
+import { showToast, showNotificationToast } from '../services/notifications.js';
+import { refreshBadges } from './notifications-panel.js';
 
 export async function renderMatchesView(container) {
   const user = await getCurrentUser();
@@ -50,7 +52,8 @@ export async function renderMatchesView(container) {
   }
 
   // Active tab in matches view: 'active' | 'requests' | 'past'
-  let currentTab = 'active';
+  const hashQuery = new URLSearchParams(window.location.hash.split('?')[1] || '');
+  let currentTab = ['active', 'requests', 'past'].includes(hashQuery.get('tab')) ? hashQuery.get('tab') : 'active';
 
   container.innerHTML = `
     <section style="margin-top: var(--space-md);">
@@ -63,12 +66,12 @@ export async function renderMatchesView(container) {
 
       <!-- Segmented Navigation Tabs -->
       <div class="matches-tabs-bar" style="display: flex; gap: 8px; margin-bottom: var(--space-md); border-bottom: 2px solid var(--outline-subtle); padding-bottom: 8px;">
-        <button class="btn-pill btn-sm match-tab-btn active" data-tab="active" style="padding: 6px 14px;">Active</button>
-        <button class="btn-pill btn-outline btn-sm match-tab-btn" data-tab="requests" style="padding: 6px 14px;">
-          <span>Requests</span>
-          <span id="requests-badge" class="badge-mini" style="display: none;">0</span>
-        </button>
-        <button class="btn-pill btn-outline btn-sm match-tab-btn" data-tab="past" style="padding: 6px 14px;">Past</button>
+        ${['active', 'requests', 'past'].map((t) => `
+          <button class="btn-pill btn-sm match-tab-btn ${currentTab === t ? 'active' : 'btn-outline'}" data-tab="${t}" role="tab" aria-selected="${currentTab === t}" style="padding: 6px 14px;">
+            <span>${t === 'active' ? 'Active' : t === 'requests' ? 'Requests' : 'Past'}</span>
+            ${t === 'requests' ? `<span id="requests-badge" class="badge-mini" style="display: none;">0</span>` : ''}
+          </button>
+        `).join('')}
       </div>
 
       <!-- Tab Content Mount -->
@@ -97,9 +100,11 @@ export async function renderMatchesView(container) {
       tabButtons.forEach((b) => {
         b.classList.remove('active');
         b.classList.add('btn-outline');
+        b.setAttribute('aria-selected', 'false');
       });
       btn.classList.add('active');
       btn.classList.remove('btn-outline');
+      btn.setAttribute('aria-selected', 'true');
 
       currentTab = btn.getAttribute('data-tab');
       renderActiveTab();
@@ -175,13 +180,16 @@ async function renderActiveMatches(mount, preloadedMatches = null) {
                 </div>
               </div>
             </div>
-            <span class="skill-badge intermediate">ACTIVE</span>
+            <span class="skill-badge intermediate">${m.result_status === 'pending_confirmation' ? 'RESULT PENDING' : 'ACTIVE'}</span>
           </div>
 
-          <div style="margin: 10px 0; padding: 8px 0; border-top: 1px dashed var(--outline-subtle); border-bottom: 1px dashed var(--outline-subtle); display: flex; justify-content: space-between; font-size: 0.82rem;">
+          <div class="match-meta-row">
             <span>${icons.pin} ${esc(m.venue)}</span>
-            <span>${icons.clock} ${esc(m.scheduled_date)} · ${esc(m.time_slot)}</span>
+            <span>${icons.clock} ${esc(formatDateLabel(m.scheduled_date))} · ${esc(formatSlotLabel(m.time_slot))}</span>
           </div>
+          ${m.result_status === 'pending_confirmation' ? `
+            <div class="match-status-note">${m.reported_by_id === m.opponent_id ? 'Your opponent reported a result. Confirm it in the hub.' : 'Result reported. Waiting for your opponent to confirm.'}</div>
+          ` : ''}
 
           <a href="#/chat/${esc(m.id)}" class="btn-pill btn-block btn-sm">
             <span>Chat & Match Hub</span>
@@ -221,7 +229,10 @@ async function renderRequestsInbox(mount, reload, preloadedInbox = null) {
                   <div>
                     <strong style="font-size: 0.95rem;">${esc(req.requester_name)}</strong>
                     <div style="font-size: 0.75rem; color: var(--muted); text-transform: capitalize;">
-                      Wants to play 1v1 ${esc(req.sport)} · Rating ${req.requester_rating}
+                      Wants to play 1v1 ${esc(req.sport)} · Rating ${esc(req.requester_rating)}
+                    </div>
+                    <div style="font-size: 0.72rem; color: var(--muted);">
+                      ${esc(req.place)} · ${esc(formatDateLabel(req.scheduled_date))} · ${esc(formatSlotLabel(req.time_slot))}
                     </div>
                   </div>
                 </div>
@@ -254,11 +265,14 @@ async function renderRequestsInbox(mount, reload, preloadedInbox = null) {
             <div class="card" style="padding: 12px 14px; display: flex; align-items: center; justify-content: space-between;">
               <div>
                 <strong style="font-size: 0.88rem; text-transform: capitalize;">1v1 ${esc(req.sport)} · ${esc(req.place)}</strong>
-                <div style="font-size: 0.75rem; color: var(--muted);">To ${esc(req.poster_name)} · ${esc(req.time_slot)}</div>
+                <div style="font-size: 0.75rem; color: var(--muted);">To ${esc(req.poster_name || 'Player')} · ${esc(formatDateLabel(req.scheduled_date))} · ${esc(formatSlotLabel(req.time_slot))}</div>
               </div>
-              <span class="skill-badge ${req.status === 'accepted' ? 'intermediate' : (req.status === 'declined' ? 'beginner' : '')}">
-                ${req.status.toUpperCase()}
-              </span>
+              <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
+                <span class="skill-badge status-${esc(req.status)}">
+                  ${esc(req.status.toUpperCase())}
+                </span>
+                ${req.status === 'pending' ? `<button class="link-btn btn-cancel-req" data-req-id="${esc(req.id)}" type="button">Cancel</button>` : ''}
+              </div>
             </div>
           `).join('')}
         </div>
@@ -270,13 +284,22 @@ async function renderRequestsInbox(mount, reload, preloadedInbox = null) {
   mount.querySelectorAll('.btn-accept-req').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const id = btn.getAttribute('data-req-id');
+      const original = btn.innerHTML;
       btn.disabled = true;
       btn.innerHTML = `<span>Accepting...</span>`;
-      const match = await respondToRequest(id, true);
-      if (match) {
-        window.location.hash = `#/chat/${match.id}`;
-      } else {
-        reload();
+      try {
+        const match = await respondToRequest(id, true);
+        refreshBadges();
+        if (match) {
+          showNotificationToast({ title: 'Match on!', body: 'Chat is unlocked. Agree the court and time.' });
+          window.location.hash = `#/chat/${match.id}`;
+        } else {
+          reload();
+        }
+      } catch (err) {
+        btn.disabled = false;
+        btn.innerHTML = original;
+        showToast(err.message || 'Could not accept request.', 'error');
       }
     });
   });
@@ -285,7 +308,26 @@ async function renderRequestsInbox(mount, reload, preloadedInbox = null) {
     btn.addEventListener('click', async () => {
       const id = btn.getAttribute('data-req-id');
       btn.disabled = true;
-      await respondToRequest(id, false);
+      try {
+        await respondToRequest(id, false);
+        showToast('Request declined');
+      } catch (err) {
+        showToast(err.message || 'Could not decline request.', 'error');
+      }
+      refreshBadges();
+      reload();
+    });
+  });
+
+  mount.querySelectorAll('.btn-cancel-req').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      try {
+        await cancelMatchRequest(btn.getAttribute('data-req-id'));
+        showToast('Request cancelled');
+      } catch (err) {
+        showToast(err.message || 'Could not cancel request.', 'error');
+      }
       reload();
     });
   });
@@ -324,9 +366,9 @@ async function renderPastMatches(mount, preloadedMatches = null) {
               </div>
             </div>
             <div style="text-align: right;">
-              <span class="skill-badge intermediate">COMPLETED</span>
-              <div style="font-family: var(--font-heading); font-size: 0.85rem; font-weight: 700; color: var(--accent-pressed); margin-top: 4px;">
-                ±${m.rating_delta || 0} pts
+              <span class="skill-badge ${m.i_won ? 'result-win' : 'result-loss'}">${m.i_won ? 'WIN' : 'LOSS'}</span>
+              <div class="elo-delta ${m.i_won ? 'up' : 'down'}">
+                ${m.my_rating_change !== null ? `${m.my_rating_change > 0 ? '+' : ''}${m.my_rating_change}` : `${m.i_won ? '+' : '-'}${m.rating_delta || 0}`} Elo
               </div>
             </div>
           </div>

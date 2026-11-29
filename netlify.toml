@@ -1,0 +1,15 @@
+# Netlify: deploy the static PWA folder as-is (demo mode when js/env.js keys are empty)
+[build]
+  publish = "apex-pwa"
+  command = ""
+
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"

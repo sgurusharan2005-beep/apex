@@ -90,3 +90,13 @@ export const SKILL_LEVELS = [
 export function getSkillById(id) {
   return SKILL_LEVELS.find((s) => s.id === id) || SKILL_LEVELS[0];
 }
+
+/**
+ * Time slots used for posting games and agreeing match times
+ */
+export const TIME_SLOTS = [
+  { id: 'Morning (6:00 – 9:00 AM)', label: 'Morning · 6–9 AM' },
+  { id: 'Afternoon (2:00 – 5:00 PM)', label: 'Afternoon · 2–5 PM' },
+  { id: 'Evening (5:00 – 8:00 PM)', label: 'Evening · 5–8 PM' },
+  { id: 'Night (8:00 – 10:00 PM)', label: 'Night · 8–10 PM' }
+];

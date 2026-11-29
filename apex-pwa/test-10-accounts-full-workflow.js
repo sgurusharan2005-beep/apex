@@ -139,7 +139,7 @@ async function run10AccountsWorkflow() {
         sport: 'badminton',
         skill_level: 'advanced',
         place: 'Koramangala Indoor Arena',
-        scheduled_date: '2027-03-01',
+        scheduled_date: new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0],
         time_slot: '06:00 PM - 07:00 PM',
         note: 'Looking for a competitive rally!'
       });
@@ -156,7 +156,7 @@ async function run10AccountsWorkflow() {
         sport: 'tennis',
         skill_level: 'intermediate',
         place: 'Indiranagar Tennis Club',
-        scheduled_date: '2027-03-02',
+        scheduled_date: new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0],
         time_slot: '07:00 AM - 08:00 AM',
         note: 'Singles clay court play'
       });

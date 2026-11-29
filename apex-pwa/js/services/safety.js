@@ -12,6 +12,7 @@
 
 import { getSupabase, mutateWithTimeout } from '../db.js';
 import { getCurrentUser, signOut } from '../auth.js';
+import { createNotification } from './notifications.js';
 
 const LOCAL_BLOCKED_KEY = 'apex_local_blocked_users';
 const LOCAL_REPORTS_KEY = 'apex_local_reports';
@@ -150,6 +151,9 @@ export async function unmatch(matchId, reason = 'Unmatched by player') {
   if (match.player1_id !== user.id && match.player2_id !== user.id) {
     throw new Error('Unauthorized: You are not part of this match.');
   }
+  if (match.status !== 'active') {
+    throw new Error('Only active matches can be cancelled.');
+  }
 
   match.status = 'cancelled';
   match.cancelled_by_id = user.id;
@@ -173,6 +177,17 @@ export async function unmatch(matchId, reason = 'Unmatched by player') {
       });
     } catch (e) {}
   }
+
+  const opponentId = match.player1_id === user.id ? match.player2_id : match.player1_id;
+  try {
+    await createNotification({
+      userId: opponentId,
+      type: 'match_cancelled',
+      title: 'Match cancelled',
+      body: `Your ${match.sport} match was cancelled by your opponent.`,
+      data: { match_id: matchId }
+    });
+  } catch (e) {}
 
   return { success: true, matchId, status: 'cancelled' };
 }

@@ -137,7 +137,7 @@ async function runTests() {
         sport: 'badminton',
         skill_level: 'intermediate',
         place: 'Koramangala Indoor',
-        scheduled_date: '2027-02-15',
+        scheduled_date: new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0],
         time_slot: '06:00 PM - 07:00 PM'
       });
     });
@@ -395,12 +395,27 @@ async function runTests() {
     const safetyBanner = await pageA.$('.chat-safety-banner');
     assert(Boolean(safetyBanner), 'X6: Safety reminder banner ("Play Safely") is rendered in chat view');
 
-    // X3: Unmatch
-    const unmatchRes = await pageA.evaluate(async (mId) => {
+    // X3: Unmatch — a completed match (with Elo history) must NOT be cancellable
+    const completedUnmatchBlocked = await pageA.evaluate(async (mId) => {
       const safety = await import('./js/services/safety.js');
-      return await safety.unmatch(mId, 'Scheduling conflict');
+      try {
+        await safety.unmatch(mId, 'Scheduling conflict');
+        return false;
+      } catch (e) {
+        return e.message.includes('Only active matches');
+      }
     }, matchObj.id);
-    assert(unmatchRes && unmatchRes.status === 'cancelled', 'X3: Match successfully unmatched and moved to cancelled status');
+    assert(completedUnmatchBlocked, 'X3: Completed match cannot be unmatched (history protected)');
+
+    // X3: Unmatch an ACTIVE match
+    const unmatchRes = await pageA.evaluate(async (m) => {
+      const list = JSON.parse(localStorage.getItem('apex_local_matches') || '[]');
+      list.unshift({ ...m, id: 'match-x3-active', status: 'active', result_status: 'none', reported_winner_id: null, reported_by_id: null });
+      localStorage.setItem('apex_local_matches', JSON.stringify(list));
+      const safety = await import('./js/services/safety.js');
+      return await safety.unmatch('match-x3-active', 'Scheduling conflict');
+    }, matchObj);
+    assert(unmatchRes && unmatchRes.status === 'cancelled', 'X3: Active match successfully unmatched and moved to cancelled status');
 
     console.log('\n====================================================');
     console.log('   GROUP Y & Z: ACCESSIBILITY, PRIVACY & READY       ');

@@ -2476,3 +2476,589 @@ p {
     scroll-behavior: auto !important;
   }
 }
+
+/* ==========================================================================
+   v1.1 — LAYOUT FIXES, NOTIFICATIONS, MATCH HUB, DEMO MODE
+   ========================================================================== */
+
+/* Fix: 1fr tracks cannot shrink below content width, which clipped the 3rd
+   sport tile on phones. minmax(0, 1fr) keeps all 3 columns inside the screen. */
+.grid,
+.sports-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.tile b {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  line-height: 1.15;
+}
+
+@media (max-width: 380px) {
+  .grid { gap: 8px; }
+  .tile b { font-size: 10px; letter-spacing: 0.06em; }
+  .tile .ic { width: 42px; height: 42px; }
+}
+
+/* Desktop: shorter, landscape tiles so the grid + feed fit above the fold */
+@media (min-width: 768px) {
+  .tile { aspect-ratio: 4 / 3; }
+}
+
+@media (min-width: 1100px) {
+  .tile { aspect-ratio: 16 / 10; }
+}
+
+.truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: inline-block;
+  max-width: 100%;
+}
+
+/* Generic icon button (bell, overflow menu) */
+.icon-btn {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 2.5px solid var(--ink);
+  background: var(--card-bg);
+  color: var(--ink);
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: 3px 3px 0 var(--ink);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  flex-shrink: 0;
+}
+
+.icon-btn:hover { transform: translateY(-1px); box-shadow: 4px 4px 0 var(--ink); }
+.icon-btn:active { transform: translate(3px, 3px); box-shadow: 0 0 0 var(--ink); }
+.icon-btn[hidden] { display: none; }
+
+.chat-header-bar .icon-btn {
+  width: 36px;
+  height: 36px;
+  border-width: 2px;
+  box-shadow: 2px 2px 0 var(--ink);
+}
+
+/* Count badges (bell + nav tabs + dropdown) */
+.count-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--error);
+  color: #fff;
+  font-family: var(--font-heading);
+  font-size: 0.64rem;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+  border: 2px solid var(--bg);
+  letter-spacing: 0;
+}
+
+.count-badge[hidden] { display: none !important; }
+
+.notif-bell .count-badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+}
+
+.nav-tab .tab-badge {
+  position: absolute;
+  top: 8px;
+  left: calc(50% + 6px);
+}
+
+.dropdown-item .count-badge { margin-left: auto; }
+
+/* Notifications sheet */
+.notif-sheet {
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.notif-list {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+  padding-bottom: 8px;
+}
+
+.notif-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  background: var(--card-bg);
+  border: 1.5px solid var(--outline-subtle);
+  border-radius: var(--radius-md);
+  padding: 12px;
+  cursor: pointer;
+  font: inherit;
+  color: var(--text);
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.notif-item:hover { border-color: var(--outline); transform: translateY(-1px); }
+.notif-item.unread { border-color: var(--outline); box-shadow: 3px 3px 0 var(--accent); }
+
+.notif-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: transparent;
+  flex-shrink: 0;
+}
+
+.notif-item.unread .notif-dot { background: var(--accent); border: 1.5px solid var(--ink); }
+
+.notif-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.notif-body strong { font-family: var(--font-heading); font-size: 0.88rem; }
+.notif-body span { font-size: 0.8rem; color: var(--muted); line-height: 1.35; }
+.notif-body small { font-size: 0.7rem; color: var(--muted); }
+
+/* Toast variants */
+.notification-toast.toast-error {
+  border-color: var(--error);
+  background: var(--error-light);
+}
+
+/* Demo mode pill */
+.demo-mode-pill {
+  position: fixed;
+  left: 12px;
+  bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom) + 10px);
+  z-index: 45;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: var(--radius-pill);
+  background: var(--ink);
+  color: var(--accent);
+  border: 2px solid var(--ink);
+  font-family: var(--font-heading);
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  cursor: pointer;
+  opacity: 0.92;
+}
+
+.demo-mode-pill .demo-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: demo-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes demo-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+@media (min-width: 768px) {
+  .demo-mode-pill { bottom: 16px; left: 16px; }
+}
+
+.demo-seed-cta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+  font-size: 0.8rem;
+}
+
+.demo-accounts {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.demo-account-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.demo-tools-card {
+  margin-top: var(--space-md);
+  padding: 14px;
+  border-style: dashed;
+}
+
+.btn-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.btn-row > .btn-pill { flex: 1 1 0; justify-content: center; min-width: 120px; }
+
+.btn-accent {
+  background-color: var(--accent) !important;
+  color: #111 !important;
+}
+
+.danger-outline { color: var(--error) !important; border-color: var(--error) !important; }
+
+.btn-requested,
+.btn-pill.btn-requested {
+  background-color: var(--accent-light) !important;
+  border-color: var(--accent-pressed) !important;
+  color: var(--text) !important;
+  cursor: default;
+  opacity: 1;
+}
+
+/* Status + result badges */
+.skill-badge.result-win { background: var(--accent-light); border-color: var(--accent-pressed); color: #1E5128; }
+.skill-badge.result-loss { background: var(--error-light); border-color: var(--error); color: #8A1C26; }
+.skill-badge.status-pending { background: #FEF9E7; border-color: #E5C04B; color: #7D6608; }
+.skill-badge.status-accepted { background: var(--accent-light); border-color: var(--accent-pressed); color: #1E5128; }
+.skill-badge.status-declined,
+.skill-badge.status-cancelled { background: #F2F3F1; border-color: var(--outline-subtle); color: var(--muted); }
+.skill-badge.status-chip { white-space: nowrap; }
+
+.elo-delta {
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: 0.85rem;
+  margin-top: 4px;
+  white-space: nowrap;
+}
+
+.elo-delta.up { color: var(--accent-pressed); }
+.elo-delta.down { color: var(--error); }
+
+/* Matches list meta row */
+.match-meta-row {
+  margin: 10px 0;
+  padding: 8px 0;
+  border-top: 1px dashed var(--outline-subtle);
+  border-bottom: 1px dashed var(--outline-subtle);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 12px;
+  font-size: 0.82rem;
+}
+
+.match-meta-row span { display: inline-flex; align-items: center; gap: 4px; }
+.match-meta-row svg { width: 15px; height: 15px; }
+
+.match-status-note {
+  font-size: 0.76rem;
+  background: #FEF9E7;
+  border: 1.5px solid #F2D675;
+  border-radius: var(--radius-sm);
+  padding: 6px 10px;
+  margin-bottom: 10px;
+}
+
+.matches-tabs-bar { overflow-x: auto; scrollbar-width: none; }
+.matches-tabs-bar::-webkit-scrollbar { display: none; }
+.match-tab-btn { white-space: nowrap; }
+
+/* Profile stats strip */
+.stats-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: var(--space-lg);
+}
+
+.stats-strip .stat {
+  background: var(--card-bg);
+  border: 2px solid var(--outline);
+  border-radius: var(--radius-md);
+  padding: 10px 6px;
+  text-align: center;
+  box-shadow: 3px 3px 0 var(--outline);
+}
+
+.stats-strip .stat.accent { background: var(--accent); }
+.stats-strip b { display: block; font-family: var(--font-heading); font-size: 1.25rem; }
+.stats-strip span { font-size: 0.66rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+.stats-strip .stat.accent span { color: var(--ink); }
+
+/* Profile wizard: clickable steps + close button */
+.checklist-item {
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 700;
+  font-family: var(--font-heading);
+  cursor: pointer;
+}
+
+.checklist-item:disabled { cursor: not-allowed; opacity: 0.55; }
+.checklist-item.current { border-color: var(--outline); border-width: 2px; }
+
+.modal-dialog .wizard-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 2;
+}
+
+.date-slot-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  gap: 8px;
+}
+
+.date-slot-row > * { width: 100%; min-width: 0; }
+
+/* ---------- Match Hub (chat detail) ---------- */
+.chat-detail-section {
+  min-height: auto;
+  padding-bottom: 8px;
+}
+
+.chat-header-bar {
+  gap: 8px;
+  position: sticky;
+  top: 62px;
+  z-index: 5;
+  background: rgba(243, 246, 241, 0.97);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
+.match-hub-card {
+  margin: 4px 0 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.plan-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  font-size: 0.82rem;
+  padding-bottom: 10px;
+  border-bottom: 1px dashed var(--outline-subtle);
+}
+
+.plan-item { display: inline-flex; align-items: center; gap: 6px; }
+.plan-item svg { width: 16px; height: 16px; flex-shrink: 0; }
+.plan-summary .link-btn { margin-left: auto; font-size: 0.78rem; }
+
+.plan-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px dashed var(--outline-subtle);
+}
+
+.plan-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.plan-row > * { width: 100%; min-width: 0; }
+
+.result-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  border-radius: var(--radius-sm);
+}
+
+.result-box.action,
+.result-box.pending,
+.result-box.win,
+.result-box.loss,
+.result-box.muted {
+  padding: 10px 12px;
+  border: 2px solid var(--outline);
+}
+
+.result-box.action { display: block; background: var(--accent-light); border-color: var(--accent-pressed); }
+.result-box.pending { background: #FEF9E7; border-color: #F2D675; }
+.result-box.win { background: var(--accent-light); border-color: var(--accent-pressed); }
+.result-box.loss { background: #FFF6F6; border-color: #E8A0A7; }
+.result-box.muted { background: #F2F3F1; border-color: var(--outline-subtle); color: var(--muted); font-size: 0.82rem; }
+
+.winner-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.winner-option {
+  font: inherit;
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: 0.86rem;
+  padding: 12px 8px;
+  border-radius: var(--radius-md);
+  border: 2px solid var(--outline);
+  background: var(--card-bg);
+  color: var(--text);
+  cursor: pointer;
+  box-shadow: 3px 3px 0 var(--outline);
+  transition: transform 0.12s ease, box-shadow 0.12s ease, background 0.12s ease;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.winner-option:hover { transform: translateY(-1px); }
+.winner-option.active { background: var(--ink); color: var(--accent); box-shadow: 3px 3px 0 var(--accent); }
+
+.chat-messages-container {
+  max-height: none;
+  min-height: 160px;
+  padding: 8px 0 16px;
+  overflow: visible;
+}
+
+.chat-input-bar { z-index: 6; }
+
+@media (min-width: 768px) {
+  .chat-input-bar { bottom: 16px; }
+  .chat-detail-section { max-width: 760px; margin: 0 auto; }
+}
+
+.chat-empty-note {
+  text-align: center;
+  padding: 24px 12px;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.chat-day-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  margin: 6px 0;
+}
+
+.chat-day-divider::before,
+.chat-day-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--outline-subtle);
+}
+
+.chat-readonly-note {
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--muted);
+  border: 1.5px dashed var(--outline-subtle);
+  border-radius: var(--radius-pill);
+  padding: 10px 14px;
+  margin-bottom: 12px;
+}
+
+/* Overflow menu (report / block / unmatch) */
+.menu-wrap { position: relative; }
+
+.popover-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  min-width: 180px;
+  background: var(--card-bg);
+  border: 2px solid var(--outline);
+  border-radius: var(--radius-md);
+  box-shadow: 4px 4px 0 var(--outline);
+  padding: 6px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+}
+
+.popover-menu[hidden] { display: none; }
+
+.popover-menu button {
+  font: inherit;
+  font-size: 0.86rem;
+  text-align: left;
+  padding: 10px 12px;
+  border: 0;
+  background: transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  color: var(--text);
+}
+
+.popover-menu button:hover { background: var(--accent-light); }
+.popover-menu button.danger { color: var(--error); }
+
+/* Chat list */
+.convo-status { color: var(--text); font-weight: 600; }
+.convo-unread { font-weight: 700; }
+
+/* Keep last content clear of the mobile bottom nav */
+@media (max-width: 767px) {
+  .app-container { padding-bottom: calc(var(--bottom-nav-height) + 40px); }
+  .chat-header-bar { top: 60px; }
+}
+
+/* Keyboard focus visibility everywhere */
+:focus-visible {
+  outline: 3px solid var(--accent-pressed);
+  outline-offset: 2px;
+}
+
+@media (min-width: 768px) {
+  .bottom-sheet { max-width: 540px; }
+}
+
+/* The demo pill would overlap the chat composer */
+body:has(.chat-input-bar) .demo-mode-pill,
+body:has(.modal-dialog.visible) .demo-mode-pill { display: none; }
+
+/* Fix: own chat bubble text was inheriting dark text colour (invisible on black) */
+.message-bubble.mine .message-text { color: #FFFFFF; }
+.message-bubble.mine .message-time { color: rgba(255, 255, 255, 0.75); }
+
+/* Demo indicator: in-flow strip (never overlaps content) */
+.demo-strip {
+  display: flex;
+  justify-content: center;
+  padding: 8px 16px 0;
+  position: relative;
+  z-index: 2;
+}
+
+.demo-strip .demo-mode-pill {
+  position: static;
+}

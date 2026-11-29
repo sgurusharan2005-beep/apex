@@ -15,6 +15,8 @@
 import { queryWithRetry, mutateWithTimeout, subscribeToTable, getPaginationRange, getSupabase } from '../db.js';
 import { getCurrentUser, getCurrentProfile } from '../auth.js';
 import { getAllSports } from '../sports.js';
+import { localDateStr } from '../components.js';
+import { getBlockedUsers } from './safety.js';
 
 const LOCAL_POSTS_KEY = 'apex_local_posts';
 
@@ -44,12 +46,16 @@ function saveLocalPosts(posts) {
  */
 export function isPostExpired(post) {
   if (!post || !post.scheduled_date) return false;
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  // Compare YYYY-MM-DD strings in the user's local timezone
+  return String(post.scheduled_date).slice(0, 10) < localDateStr();
+}
 
-  const postDate = new Date(post.scheduled_date);
-  postDate.setHours(0, 0, 0, 0);
-  return postDate < today;
+/**
+ * Look up a post (local cache) by id
+ */
+export function getPostById(postId) {
+  if (!postId) return null;
+  return getLocalPosts().find((p) => p.id === postId) || null;
 }
 
 /**
@@ -67,7 +73,7 @@ export async function getOpenPostsCountBySport() {
       queryName: 'getOpenPostsCount',
       cacheKey: 'posts:open_counts',
       queryFn: async (client) => {
-        const todayStr = new Date().toISOString().split('T')[0];
+        const todayStr = localDateStr();
         return client
           .from('posts')
           .select('sport')
@@ -102,7 +108,7 @@ export async function getOpenPostsCountBySport() {
  */
 export async function getRecentPosts(limit = 10) {
   const sb = getSupabase();
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = localDateStr();
 
   if (sb) {
     const { data, fromCache, cachedAt, error } = await queryWithRetry({
@@ -140,8 +146,9 @@ export async function getRecentPosts(limit = 10) {
   }
 
   // Local/Test fallback
+  const blocked = new Set(getBlockedUsers());
   const local = getLocalPosts()
-    .filter((p) => p.status === 'open' && !isPostExpired(p))
+    .filter((p) => p.status === 'open' && !isPostExpired(p) && !blocked.has(p.user_id))
     .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
     .slice(0, limit);
 
@@ -161,7 +168,7 @@ export async function getPostsBySport({
 }) {
   const sb = getSupabase();
   const today = new Date();
-  const todayStr = today.toISOString().split('T')[0];
+  const todayStr = localDateStr(today);
   const { from, to } = getPaginationRange(page, pageSize);
 
   if (sb) {
@@ -199,7 +206,7 @@ export async function getPostsBySport({
         if (timeframe === 'today') {
           q = q.eq('scheduled_date', todayStr);
         } else if (timeframe === 'week') {
-          const weekLater = new Date(today.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+          const weekLater = localDateStr(new Date(today.getTime() + 7 * 24 * 60 * 60 * 1000));
           q = q.lte('scheduled_date', weekLater);
         }
 
@@ -223,16 +230,25 @@ export async function getPostsBySport({
   }
 
   // Fallback to local posts
-  let filtered = getLocalPosts().filter((p) => p.sport === sport && (p.status === 'open' || !p.status) && !isPostExpired(p));
+  const blocked = new Set(getBlockedUsers());
+  let filtered = getLocalPosts().filter(
+    (p) => p.sport === sport && (p.status === 'open' || !p.status) && !isPostExpired(p) && !blocked.has(p.user_id)
+  );
   if (skill && skill !== 'all') filtered = filtered.filter((p) => p.skill_level === skill);
   if (place && place !== 'all') filtered = filtered.filter((p) => (p.place || '').toLowerCase().includes(place.toLowerCase()));
   if (timeframe === 'today') filtered = filtered.filter((p) => p.scheduled_date === todayStr);
+  if (timeframe === 'week') {
+    const weekLater = localDateStr(new Date(today.getTime() + 7 * 24 * 60 * 60 * 1000));
+    filtered = filtered.filter((p) => p.scheduled_date <= weekLater);
+  }
+  filtered.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
 
   const paginated = filtered.slice(from, to + 1).map((p) => formatPostData(p));
   return {
     posts: paginated,
     hasMore: filtered.length > to + 1,
-    fromCache: true,
+    // Only a "cached" fallback when a real backend was configured but failed
+    fromCache: Boolean(sb),
     cachedAt: Date.now(),
     error: null
   };
@@ -289,11 +305,7 @@ export async function createPost({
   if (!time_slot) throw new Error('Please select a time slot.');
 
   // R11: Cannot post for a time in the past
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const scheduled = new Date(scheduled_date);
-  scheduled.setHours(0, 0, 0, 0);
-  if (scheduled < today) {
+  if (String(scheduled_date).slice(0, 10) < localDateStr()) {
     throw new Error('Cannot schedule a game for a past date.');
   }
 

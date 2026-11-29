@@ -20,7 +20,9 @@ const DIST_DIR = path.join(__dirname, 'dist');
 // Whitelist of production directories & files to copy into dist/
 const PROD_ENTRIES = [
   'index.html',
+  'offline.html',
   'manifest.json',
+  'manifest.webmanifest',
   'sw.js',
   'favicon.ico',
   'assets',
@@ -67,7 +69,7 @@ function buildProduction() {
     const stat = fs.statSync(srcPath);
     if (stat.isDirectory()) {
       // Exclude demo adapter and test fixtures from JS build
-      copyDirRecursive(srcPath, destPath, ['demo-adapter.js']);
+      copyDirRecursive(srcPath, destPath, ['demo-adapter.js', 'demo-seed.js']);
     } else {
       fs.copyFileSync(srcPath, destPath);
     }

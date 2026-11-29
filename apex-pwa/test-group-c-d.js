@@ -129,9 +129,10 @@ async function runTests() {
   await otpBoxes.nth(3).fill('9');
   await otpBoxes.nth(4).fill('9');
   await otpBoxes.nth(5).fill('9');
+  // Wait for the wrong-code verdict (D2 above leaves a different error in the box)
   await pageD.waitForFunction(() => {
     const el = document.querySelector('#otp-error');
-    return el && el.textContent.trim().length > 0;
+    return el && /invalid|incorrect|expired|used/i.test(el.textContent);
   }, { timeout: 3000 });
   const otpErrMsg = await pageD.locator('#otp-error').textContent();
   assert(otpErrMsg.includes('Invalid') || otpErrMsg.includes('Incorrect'),

@@ -16,8 +16,11 @@ import {
   getCurrentUser,
   getCurrentProfile,
   calculateProfileCompletion,
-  signOut
+  signOut,
+  switchPlayer,
+  isDemoMode
 } from '../auth.js';
+import { showToast } from '../services/notifications.js';
 import { showLoginSheet } from '../auth/login-sheet.js';
 import { showProfileSetup } from '../auth/profile-setup.js';
 import { getMatches } from '../services/matches.js';
@@ -46,6 +49,11 @@ export async function renderProfileView(container) {
     if (iWon) recordMap[sId].wins++;
     else recordMap[sId].losses++;
   });
+
+  const totalWins = Object.values(recordMap).reduce((a, r) => a + r.wins, 0);
+  const totalLosses = Object.values(recordMap).reduce((a, r) => a + r.losses, 0);
+  const ratingsList = sports.map((s) => Number(profile?.sports_ratings?.[s.id]) || s.defaultRating);
+  const bestRating = ratingsList.length ? Math.max(...ratingsList) : 1000;
 
   // Masked phone display
   let maskedPhone = '';
@@ -144,6 +152,15 @@ export async function renderProfileView(container) {
         </div>
       </div>
 
+      ${!isGuest ? `
+        <div class="stats-strip" aria-label="Your record">
+          <div class="stat"><b>${completedMatches.length}</b><span>Games</span></div>
+          <div class="stat"><b>${totalWins}</b><span>Wins</span></div>
+          <div class="stat"><b>${totalLosses}</b><span>Losses</span></div>
+          <div class="stat accent"><b>${bestRating}</b><span>Best Elo</span></div>
+        </div>
+      ` : ''}
+
       <!-- Sports & Separate Elo Ratings -->
       <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--space-xs);">
         <span class="label-upper">SPORT RATINGS · 1V1 ELO</span>
@@ -190,12 +207,15 @@ export async function renderProfileView(container) {
           <div style="display: flex; flex-direction: column; gap: 8px;">
             ${completedMatches.map((m) => {
               const iWon = m.reported_winner_id === user?.id;
-              const deltaStr = m.rating_delta ? `${iWon ? '+' : '-'}${m.rating_delta} pts` : 'Recorded';
+              const change = m.my_rating_change;
+              const deltaStr = change !== null && change !== undefined
+                ? `${change > 0 ? '+' : ''}${change} Elo`
+                : (m.rating_delta ? `${iWon ? '+' : '-'}${m.rating_delta} Elo` : 'Recorded');
 
               return `
                 <div style="display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; background-color: var(--bg); border-radius: var(--radius-sm); border: 1px solid var(--outline-subtle);">
                   <div style="display: flex; align-items: center; gap: 8px;">
-                    <span class="skill-badge ${iWon ? 'intermediate' : 'beginner'}" style="font-size: 0.65rem;">
+                    <span class="skill-badge ${iWon ? 'result-win' : 'result-loss'}" style="font-size: 0.65rem;">
                       ${iWon ? 'WIN' : 'LOSS'}
                     </span>
                     <div>
@@ -205,7 +225,7 @@ export async function renderProfileView(container) {
                       </div>
                     </div>
                   </div>
-                  <div style="font-family: var(--font-heading); font-size: 0.85rem; font-weight: 700; color: ${iWon ? 'var(--accent-pressed)' : 'var(--error)'};">
+                  <div style="font-family: var(--font-heading); font-size: 0.85rem; font-weight: 700; white-space: nowrap; flex-shrink: 0; margin-left: 8px; color: ${iWon ? 'var(--accent-pressed)' : 'var(--error)'};">
                     ${deltaStr}
                   </div>
                 </div>
@@ -219,9 +239,27 @@ export async function renderProfileView(container) {
       <div class="card" style="margin-top: var(--space-lg); border-style: dashed; padding: 14px;">
         <span class="label-upper">SESSION & SECURITY</span>
         <p class="text-muted" style="font-size: 0.8rem; margin-top: 4px; line-height: 1.4;">
-          ${isGuest ? 'Guests browse safe public listings without contact details.' : 'Logged in with secure single-use phone OTP. RLS enabled.'}
+          ${isGuest
+            ? 'Guests can browse open games. Phone numbers are never shown to other players.'
+            : isDemoMode()
+              ? 'Demo session: signed in with demo OTP. Your data is stored only in this browser.'
+              : 'Signed in with single-use phone OTP. Your phone number is never shown to other players.'}
         </p>
       </div>
+
+      ${isDemoMode() ? `
+        <div class="card demo-tools-card">
+          <span class="label-upper">DEMO TOOLS</span>
+          <p class="text-muted" style="font-size: 0.8rem; margin: 4px 0 12px; line-height: 1.4;">
+            Tip: open APEX in a second browser tab and sign in as another number to play both sides of a match.
+          </p>
+          <div class="btn-row">
+            ${!isGuest ? `<button id="btn-demo-switch" class="btn-pill btn-sm" type="button">Switch player (this tab)</button>` : ''}
+            <button id="btn-demo-seed" class="btn-pill btn-outline btn-sm" type="button">Load sample games</button>
+            <button id="btn-demo-reset" class="btn-pill btn-outline btn-sm danger-outline" type="button">Reset demo data</button>
+          </div>
+        </div>
+      ` : ''}
     </section>
   `;
 
@@ -243,6 +281,30 @@ export async function renderProfileView(container) {
     showProfileSetup({
       onComplete: () => renderProfileView(container)
     });
+  });
+
+  container.querySelector('#btn-demo-switch')?.addEventListener('click', async () => {
+    await switchPlayer();
+    renderProfileView(container);
+    showLoginSheet({
+      onComplete: () => renderProfileView(container),
+      pendingActionDesc: 'play as another player in this tab'
+    });
+  });
+
+  container.querySelector('#btn-demo-seed')?.addEventListener('click', async () => {
+    const { loadSampleGames } = await import('../demo-seed.js');
+    const added = loadSampleGames();
+    showToast(added ? `Loaded ${added} sample games. Check Home!` : 'Sample games already loaded');
+  });
+
+  container.querySelector('#btn-demo-reset')?.addEventListener('click', async () => {
+    if (!confirm('Erase all demo data in this browser (players, posts, matches, chats)?')) return;
+    const { resetDemoData } = await import('../demo-seed.js');
+    await signOut();
+    resetDemoData();
+    showToast('Demo data reset');
+    window.location.hash = '#/';
   });
 
   container.querySelector('#btn-signout')?.addEventListener('click', async () => {

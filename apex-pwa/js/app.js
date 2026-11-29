@@ -19,7 +19,9 @@ import { renderChatDetailView } from './views/chat-detail.js';
 import { renderProfileView } from './views/profile.js';
 import { renderSportDiscoveryView } from './views/sport-discovery.js';
 import { showPostGameModal } from './views/post-game.js';
-import { subscribeToUserNotifications } from './services/notifications.js';
+import { subscribeToUserNotifications, showNotificationToast } from './services/notifications.js';
+import { showNotificationsPanel, refreshBadges } from './views/notifications-panel.js';
+import { isDemoMode, onAuthStateChange, getAuthAdapter } from './auth.js';
 
 // DOM Elements
 const $appContent = document.getElementById('app-content');
@@ -46,7 +48,7 @@ const routes = {
  * Router dispatcher
  */
 function handleRoute() {
-  const hash = window.location.hash.replace('#/', '').replace('#', '').trim();
+  const hash = window.location.hash.replace('#/', '').replace('#', '').split('?')[0].trim();
   const segments = hash.split('/');
   const baseRoute = segments[0];
   const container = document.getElementById('app-content') || $appContent;
@@ -101,6 +103,98 @@ function handleRoute() {
   if (baseRoute !== 'recent-posts') {
     window.scrollTo(0, 0);
   }
+
+  refreshBadges();
+}
+
+/**
+ * Demo mode: keep tabs in sync. When another tab (signed in as the other
+ * player) writes data, refresh badges, toast new notifications and re-render
+ * the current view if the user is not mid-interaction.
+ */
+function initCrossTabSync() {
+  let timer = null;
+  let lastNotifIds = null;
+  const changedKeys = new Set();
+
+  async function currentNotifIds() {
+    const user = await getCurrentUser();
+    if (!user) return new Set();
+    try {
+      const list = JSON.parse(localStorage.getItem('apex_local_notifications') || '[]');
+      return new Set(list.filter((n) => n.user_id === user.id).map((n) => n.id));
+    } catch (e) {
+      return new Set();
+    }
+  }
+  currentNotifIds().then((ids) => (lastNotifIds = ids));
+
+  window.addEventListener('storage', (e) => {
+    if (!e.key || !e.key.startsWith('apex_')) return;
+    changedKeys.add(e.key);
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const keys = [...changedKeys];
+      changedKeys.clear();
+      // Toast notifications addressed to this tab's user
+      const user = await getCurrentUser();
+      if (user && keys.includes('apex_local_notifications')) {
+        try {
+          const list = JSON.parse(localStorage.getItem('apex_local_notifications') || '[]');
+          const fresh = list.filter((n) => n.user_id === user.id && lastNotifIds && !lastNotifIds.has(n.id));
+          fresh.slice(0, 2).forEach((n) =>
+            showNotificationToast({
+              title: n.title,
+              body: n.body,
+              actionHash: n.data?.match_id ? `#/chat/${n.data.match_id}` : '#/matches?tab=requests'
+            })
+          );
+        } catch (err) {}
+      }
+      lastNotifIds = await currentNotifIds();
+      refreshBadges();
+
+      // Live refresh of the chat thread is handled by the chat view itself
+      window.dispatchEvent(new CustomEvent('apex:data-changed', { detail: { keys } }));
+
+      const route = window.location.hash.replace('#/', '').split('?')[0];
+      const isChatThread = /^(chat|messages)\/./.test(route);
+      const busy =
+        document.querySelector('.modal-dialog.visible, .bottom-sheet.visible') ||
+        (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
+      if (!isChatThread && !busy) {
+        const y = window.scrollY;
+        handleRoute();
+        window.scrollTo(0, y);
+      }
+    }, 250);
+  });
+}
+
+/**
+ * Small floating "Demo mode" pill so testers know data is local + OTP code
+ */
+function initDemoBadge() {
+  if (!isDemoMode() || document.getElementById('demo-mode-pill')) return;
+  const pill = document.createElement('button');
+  pill.id = 'demo-mode-pill';
+  pill.type = 'button';
+  pill.className = 'demo-mode-pill';
+  pill.setAttribute('aria-label', 'Demo mode information');
+  const code = getAuthAdapter().getDemoCode?.() || '';
+  pill.innerHTML = `<span class="demo-dot"></span><span>DEMO · OTP ${code}</span>`;
+  pill.addEventListener('click', () => {
+    showNotificationToast({
+      title: 'Demo mode',
+      body: `No real SMS is sent. Sign in with any 10-digit number and OTP ${code}. Data stays in this browser. Open a second tab to play as another player.`
+    });
+  });
+  const main = document.getElementById('app-content');
+  const strip = document.createElement('div');
+  strip.className = 'demo-strip';
+  strip.appendChild(pill);
+  if (main && main.parentNode) main.parentNode.insertBefore(strip, main);
+  else document.body.appendChild(strip);
 }
 
 /**
@@ -276,6 +370,15 @@ async function initApp() {
       }
     });
   }
+
+  // Notifications bell
+  document.getElementById('btn-notifications')?.addEventListener('click', () => showNotificationsPanel());
+
+  // Badges follow auth changes (login / logout / profile save)
+  onAuthStateChange(() => refreshBadges());
+
+  initCrossTabSync();
+  initDemoBadge();
 
   // Listen to hash changes for routing
   window.addEventListener('hashchange', handleRoute);

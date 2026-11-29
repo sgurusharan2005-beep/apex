@@ -26,7 +26,17 @@ function onKeyDownEscape(e) {
   }
 }
 
-function onPopStateDismiss(e) {
+// history.back() fires popstate asynchronously. Count the back-navigations we
+// trigger ourselves so a late popstate can't close a freshly re-opened sheet.
+let selfTriggeredPops = 0;
+let hideCleanupTimer = null;
+let popListenerAttached = false;
+
+function onPopStateDismiss() {
+  if (selfTriggeredPops > 0) {
+    selfTriggeredPops--;
+    return;
+  }
   const $container = document.getElementById('login-sheet-container');
   if ($container && $container.querySelector('.bottom-sheet.visible')) {
     hideLoginSheet(false);
@@ -37,6 +47,8 @@ function onPopStateDismiss(e) {
  * Open the login sheet
  */
 export function showLoginSheet({ onComplete = null, pendingActionDesc = 'continue' } = {}) {
+  // Cancel a pending close-animation cleanup so it can't wipe this new sheet
+  clearTimeout(hideCleanupTimer);
   pendingAction = onComplete;
   let $container = document.getElementById('login-sheet-container');
   if (!$container) {
@@ -48,7 +60,10 @@ export function showLoginSheet({ onComplete = null, pendingActionDesc = 'continu
   // Push modal state for Android/browser back button dismiss (Y1)
   try {
     history.pushState({ apexSheet: 'login' }, '');
-    window.addEventListener('popstate', onPopStateDismiss, { once: true });
+    if (!popListenerAttached) {
+      window.addEventListener('popstate', onPopStateDismiss);
+      popListenerAttached = true;
+    }
   } catch (e) {}
 
   document.addEventListener('keydown', onKeyDownEscape);
@@ -66,11 +81,15 @@ export function showLoginSheet({ onComplete = null, pendingActionDesc = 'continu
  */
 export function hideLoginSheet(navigateBack = true) {
   document.removeEventListener('keydown', onKeyDownEscape);
-  window.removeEventListener('popstate', onPopStateDismiss);
   clearInterval(resendTimerInterval);
 
   if (navigateBack && history.state?.apexSheet === 'login') {
-    try { history.back(); } catch (e) {}
+    try {
+      selfTriggeredPops++;
+      history.back();
+    } catch (e) {
+      selfTriggeredPops = Math.max(0, selfTriggeredPops - 1);
+    }
   }
   const $container = document.getElementById('login-sheet-container');
   if (!$container) return;
@@ -81,7 +100,8 @@ export function hideLoginSheet(navigateBack = true) {
   if (backdrop && sheet) {
     backdrop.classList.remove('visible');
     sheet.classList.remove('visible');
-    setTimeout(() => {
+    clearTimeout(hideCleanupTimer);
+    hideCleanupTimer = setTimeout(() => {
       $container.innerHTML = '';
     }, 300);
   } else {
@@ -121,6 +141,16 @@ function renderStep1(container, pendingActionDesc) {
           <span class="check-circle" style="width: 16px; height: 16px;">${icons.check}</span>
           <span>${esc(getAuthAdapter().getDemoHint())}</span>
         </button>
+        ${(getAuthAdapter().getDemoAccounts?.() || []).length ? `
+          <div class="demo-accounts" aria-label="Demo accounts">
+            <span class="label-upper" style="font-size: 0.62rem;">Quick demo accounts</span>
+            <div class="demo-account-chips">
+              ${getAuthAdapter().getDemoAccounts().map((a) => `
+                <button type="button" class="place-chip demo-account-chip" data-phone="${esc(a.phone)}">${esc(a.label)}</button>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
       </div>
       ` : ''}
 
@@ -163,6 +193,12 @@ function renderStep1(container, pendingActionDesc) {
       const demoNum = Object.keys(TEST_PHONE_NUMBERS || {})[0] || '';
       phoneInput.value = demoNum.replace(/^\+91/, '');
       phoneInput.focus();
+    });
+    container.querySelectorAll('.demo-account-chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        phoneInput.value = chip.getAttribute('data-phone');
+        container.querySelector('#phone-form')?.requestSubmit();
+      });
     });
   }
 

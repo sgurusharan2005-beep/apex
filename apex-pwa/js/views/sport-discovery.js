@@ -13,12 +13,13 @@
 
 import { getSportById } from '../sports.js';
 import { icons } from '../icons.js';
-import { esc, renderAvatar, renderSkeletonList, renderEmptyState, renderErrorState } from '../components.js';
+import { esc, renderAvatar, renderSkeletonList, renderEmptyState, renderErrorState, formatDateLabel, formatSlotLabel } from '../components.js';
 import { getCurrentUser } from '../auth.js';
 import { showLoginSheet } from '../auth/login-sheet.js';
-import { getPostsBySport, cancelPost, subscribeToSportPosts } from '../services/posts.js';
+import { getPostsBySport, cancelPost, subscribeToSportPosts, getPostById } from '../services/posts.js';
 import { sendMatchRequest } from '../services/matches.js';
-import { showNotificationToast } from '../services/notifications.js';
+import { showNotificationToast, showToast } from '../services/notifications.js';
+import { getRequestsInbox } from '../services/matches.js';
 import { showPostGameModal } from './post-game.js';
 
 let activeRealtimeCleanup = null;
@@ -46,7 +47,18 @@ export async function renderSportDiscoveryView(container, sportId) {
     return;
   }
 
-  const currentUser = await getCurrentUser();
+  let currentUser = await getCurrentUser();
+  // Posts I already requested (pending) -> show "Requested" state
+  let myPendingPostIds = new Set();
+  async function refreshMyRequests() {
+    currentUser = await getCurrentUser();
+    if (!currentUser) {
+      myPendingPostIds = new Set();
+      return;
+    }
+    const { sent } = await getRequestsInbox();
+    myPendingPostIds = new Set(sent.filter((r) => r.status === 'pending').map((r) => r.post_id));
+  }
 
   // Active filter state
   let currentFilters = {
@@ -111,6 +123,7 @@ export async function renderSportDiscoveryView(container, sportId) {
     feedEl.innerHTML = renderSkeletonList(3, 'card');
 
     try {
+      await refreshMyRequests();
       const { posts, fromCache, cachedAt, error } = await getPostsBySport(currentFilters);
       if (thisRequestId !== currentRequestId) return; // Discard stale response
 
@@ -196,7 +209,7 @@ export async function renderSportDiscoveryView(container, sportId) {
           </div>
           <div style="display: flex; align-items: center; gap: 6px; font-size: 0.85rem; margin-top: 4px;">
             ${icons.clock}
-            <span>${esc(post.scheduled_date)} · ${esc(post.time_slot)}</span>
+            <span>${esc(formatDateLabel(post.scheduled_date))} · ${esc(formatSlotLabel(post.time_slot))}</span>
           </div>
         </div>
 
@@ -214,6 +227,11 @@ export async function renderSportDiscoveryView(container, sportId) {
                 <span>Cancel Post</span>
               </button>
             </div>
+          ` : myPendingPostIds.has(post.id) ? `
+            <button class="btn-pill btn-block btn-sm btn-requested" disabled>
+              <span>Requested · waiting for reply</span>
+              ${icons.check}
+            </button>
           ` : `
             <button class="btn-pill btn-block btn-sm btn-request-play" data-post-id="${esc(post.id)}" data-sport="${esc(post.sport)}">
               <span>Request to play</span>
@@ -234,10 +252,30 @@ export async function renderSportDiscoveryView(container, sportId) {
         const sportKey = btn.getAttribute('data-sport');
         const card = btn.closest('.post-discovery-card');
 
+        const send = async () => {
+          const post = getPostById(postId);
+          await sendMatchRequest({
+            postId,
+            posterId: post?.user_id,
+            sport: sportKey,
+            postDetails: post ? { place: post.place, scheduled_date: post.scheduled_date, time_slot: post.time_slot } : {}
+          });
+        };
+
         if (!user) {
           showLoginSheet({
             pendingActionDesc: 'request to play this match',
-            onComplete: () => {
+            onComplete: async () => {
+              const me = await getCurrentUser();
+              const post = getPostById(postId);
+              if (me && post && post.user_id !== me.id) {
+                try {
+                  await send();
+                  showNotificationToast({ title: 'Match request sent! 🏸', body: 'The poster has been notified.', actionHash: '#/matches?tab=requests' });
+                } catch (err) {
+                  showToast(err.message || 'Could not send request.', 'error');
+                }
+              }
               loadPosts();
             }
           });
@@ -248,30 +286,19 @@ export async function renderSportDiscoveryView(container, sportId) {
         btn.innerHTML = `<span>Sending request...</span>`;
 
         try {
-          // Poster ID is stored on post card or fetched from posts
-          await sendMatchRequest({
-            postId,
-            posterId: 'poster-id-placeholder',
-            sport: sportKey,
-            postDetails: {
-              place: card?.querySelector('.post-meta-row span')?.textContent || 'Local Venue'
-            }
-          });
-
-          btn.innerHTML = `<span>Requested</span> ${icons.check}`;
-          btn.style.backgroundColor = 'var(--accent-light)';
-          btn.style.borderColor = 'var(--accent-pressed)';
-          btn.style.color = 'var(--text)';
+          await send();
+          btn.classList.add('btn-requested');
+          btn.innerHTML = `<span>Requested · waiting for reply</span> ${icons.check}`;
 
           showNotificationToast({
-            title: 'Match Request Sent! 🏸',
-            body: 'The poster has been notified. Check Matches > Requests for updates.',
-            actionHash: '#/matches'
+            title: 'Match request sent! 🏸',
+            body: 'The poster has been notified. Track it in Matches → Requests.',
+            actionHash: '#/matches?tab=requests'
           });
         } catch (err) {
           btn.disabled = false;
           btn.innerHTML = `<span>Request to play</span> ${icons.chevronRight}`;
-          alert(err.message || 'Error sending request.');
+          showToast(err.message || 'Error sending request.', 'error');
         }
       });
     });
@@ -280,7 +307,12 @@ export async function renderSportDiscoveryView(container, sportId) {
       btn.addEventListener('click', async () => {
         const postId = btn.getAttribute('data-post-id');
         if (confirm('Are you sure you want to cancel this post?')) {
-          await cancelPost(postId);
+          try {
+            await cancelPost(postId);
+            showToast('Post cancelled');
+          } catch (err) {
+            showToast(err.message || 'Could not cancel post.', 'error');
+          }
           reload();
         }
       });

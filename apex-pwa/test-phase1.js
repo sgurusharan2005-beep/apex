@@ -169,13 +169,14 @@ server.listen(0, '127.0.0.1', async () => {
     }
   }
 
+  if (typeof server.closeAllConnections === "function") server.closeAllConnections();
   server.close(() => {
     if (passed) {
       console.log('\nALL PHASE 1 VERIFICATION TESTS PASSED SUCCESSFULLY! 🎉');
-      process.exit(0);
+      process.exitCode = 0;
     } else {
       console.error('\nHTTP verification failed.');
-      process.exit(1);
+      process.exitCode = 1;
     }
   });
 });

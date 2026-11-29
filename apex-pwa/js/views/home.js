@@ -13,11 +13,11 @@
 
 import { getAllSports } from '../sports.js';
 import { icons } from '../icons.js';
-import { esc, renderAvatar, renderEmptyState } from '../components.js';
-import { getCurrentUser } from '../auth.js';
+import { esc, renderAvatar, renderEmptyState, formatDateLabel, formatSlotLabel } from '../components.js';
+import { getCurrentUser, isDemoMode } from '../auth.js';
 import { showLoginSheet } from '../auth/login-sheet.js';
 import { getOpenPostsCountBySport, getRecentPosts } from '../services/posts.js';
-import { sendMatchRequest, requestMatch } from '../services/matches.js';
+import { requestMatch, getRequestsInbox } from '../services/matches.js';
 import { showToast, showNotificationToast } from '../services/notifications.js';
 import { showPostGameModal } from './post-game.js';
 
@@ -80,7 +80,7 @@ export async function renderHomeView(container) {
         <span class="chip">FIND YOUR MATCH</span>
         <button id="btn-post-game" class="btn-pill btn-sm" aria-label="Post a game">
           ${icons.plus}
-          <span>+ Post a game</span>
+          <span>Post a game</span>
         </button>
       </div>
       <h1>Pick a sport,<br>find <span>your player.</span></h1>
@@ -123,7 +123,7 @@ export async function renderHomeView(container) {
           <span class="label-upper">Discovery</span>
           <h2 style="font-size: 1.3rem; margin-top: 2px;">Recent Open Posts</h2>
         </div>
-        <span class="text-muted" style="font-size: 0.82rem;">Scroll horizontally →</span>
+        <span class="text-muted scroll-hint" style="font-size: 0.82rem;">Swipe for more →</span>
       </div>
 
       <div class="h-scroll-row" id="recent-posts-row" role="region" aria-label="Recent open posts">
@@ -135,6 +135,12 @@ export async function renderHomeView(container) {
             actionId: 'empty-post-cta',
             icon: icons.matches
           })}
+          ${isDemoMode() ? `
+            <div class="demo-seed-cta">
+              <span class="text-muted">Demo mode · want to see it in action?</span>
+              <button id="btn-load-sample" class="btn-pill btn-outline btn-sm" type="button">Load sample games</button>
+            </div>
+          ` : ''}
         </div>
       </div>
     </section>
@@ -196,6 +202,13 @@ export async function renderHomeView(container) {
     showPostGameModal({ onComplete: () => renderHomeView(container) });
   });
 
+  container.querySelector('#btn-load-sample')?.addEventListener('click', async () => {
+    const { loadSampleGames } = await import('../demo-seed.js');
+    const added = loadSampleGames();
+    showToast(added ? `Loaded ${added} sample games` : 'Sample games already loaded');
+    renderHomeView(container);
+  });
+
   // Load real counts asynchronously
   loadSportCounts(container);
 
@@ -229,8 +242,13 @@ async function loadRecentPostsRow(container) {
   if (!row) return;
 
   try {
-    const { posts } = await getRecentPosts(10);
+    const [{ posts }, me] = await Promise.all([getRecentPosts(10), getCurrentUser()]);
     if (!posts || posts.length === 0) return; // leave empty state
+    const pendingIds = new Set();
+    if (me) {
+      const { sent } = await getRequestsInbox();
+      sent.filter((r) => r.status === 'pending').forEach((r) => pendingIds.add(r.post_id));
+    }
 
     row.innerHTML = posts.map((post) => `
       <div class="post-card">
@@ -253,8 +271,8 @@ async function loadRecentPostsRow(container) {
             <span class="value" style="font-size: 0.82rem;">${esc(post.place)}</span>
           </div>
           <div class="meta-item">
-            <span class="label-upper" style="font-size: 0.65rem;">TIME</span>
-            <span class="value" style="font-size: 0.82rem;">${esc(post.scheduled_date)}</span>
+            <span class="label-upper" style="font-size: 0.65rem;">WHEN</span>
+            <span class="value" style="font-size: 0.82rem;">${esc(formatDateLabel(post.scheduled_date))} · ${esc(formatSlotLabel(post.time_slot).split(' · ')[0])}</span>
           </div>
         </div>
 
@@ -264,10 +282,21 @@ async function loadRecentPostsRow(container) {
           </p>
         ` : ''}
 
-        <button class="btn-pill btn-block btn-sm btn-request-recent" data-sport="${esc(post.sport)}" data-post-id="${esc(post.id)}">
-          <span>Request to play</span>
-          ${icons.chevronRight}
-        </button>
+        ${me && me.id === post.user_id ? `
+          <a href="#/sport/${esc(post.sport)}" class="btn-pill btn-outline btn-block btn-sm">
+            <span>Your post · manage</span>
+          </a>
+        ` : pendingIds.has(post.id) ? `
+          <button class="btn-pill btn-block btn-sm btn-requested" disabled>
+            <span>Requested</span>
+            ${icons.check}
+          </button>
+        ` : `
+          <button class="btn-pill btn-block btn-sm btn-request-recent" data-sport="${esc(post.sport)}" data-post-id="${esc(post.id)}">
+            <span>Request to play</span>
+            ${icons.chevronRight}
+          </button>
+        `}
       </div>
     `).join('');
 
@@ -288,6 +317,7 @@ async function loadRecentPostsRow(container) {
               } catch (err) {
                 showToast(err.message || 'Request failed', 'error');
               }
+              loadRecentPostsRow(container);
             }
           });
           return;
@@ -297,7 +327,8 @@ async function loadRecentPostsRow(container) {
           btn.disabled = true;
           await requestMatch(postId, sport);
           showToast('Match request sent!');
-          btn.textContent = 'Requested ✓';
+          btn.classList.add('btn-requested');
+          btn.innerHTML = `<span>Requested</span> ${icons.check}`;
         } catch (err) {
           btn.disabled = false;
           showToast(err.message || 'Request failed', 'error');

@@ -299,7 +299,7 @@ async function runTests() {
         user_id: 'bad-user',
         sport: 'padel',
         status: 'open',
-        scheduled_date: new Date().toISOString().split('T')[0]
+        scheduled_date: new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0]
       }
     ];
     localStorage.setItem('apex_local_posts', JSON.stringify(corrupted));

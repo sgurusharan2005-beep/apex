@@ -120,7 +120,7 @@ async function runCustomerTestRun() {
   // STEP 3: USER A POSTS A GAME
   // --------------------------------------------------------------------------
   console.log('\n▶ STEP 3: User A Posts a Game');
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
   const post1 = {
     id: 'post-test-101',
     user_id: userA_id,

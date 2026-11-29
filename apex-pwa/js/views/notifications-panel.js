@@ -1,0 +1,148 @@
+/**
+ * APEX Notifications Panel + Live Badges
+ *
+ * - Bell button in the top bar with unread count
+ * - Slide-up sheet listing notifications (tap to jump to the match / requests)
+ * - Badges on the Matches (pending requests) and Messages (unread chats) tabs
+ */
+
+import { icons } from '../icons.js';
+import { esc, renderEmptyState } from '../components.js';
+import { getCurrentUser } from '../auth.js';
+import { getUserNotifications, markAllNotificationsAsRead, markNotificationAsRead } from '../services/notifications.js';
+import { getRequestsInbox } from '../services/matches.js';
+import { getUnreadMessageCount } from '../services/chat.js';
+
+function timeAgo(iso) {
+  const diff = Math.max(0, Date.now() - new Date(iso).getTime());
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  return `${Math.floor(hrs / 24)}d ago`;
+}
+
+function targetHashFor(n) {
+  if (n.data?.match_id) return `#/chat/${n.data.match_id}`;
+  if (n.type === 'new_request' || n.type === 'request_declined') return '#/matches?tab=requests';
+  return '#/matches';
+}
+
+function setBadge(el, count) {
+  if (!el) return;
+  if (count > 0) {
+    el.textContent = count > 9 ? '9+' : String(count);
+    el.hidden = false;
+  } else {
+    el.hidden = true;
+  }
+}
+
+/**
+ * Refresh bell + tab badges for the signed-in user
+ */
+export async function refreshBadges() {
+  const bellWrap = document.getElementById('btn-notifications');
+  const user = await getCurrentUser();
+
+  if (bellWrap) bellWrap.hidden = !user;
+  const tabBadges = document.querySelectorAll('[data-badge]');
+
+  if (!user) {
+    tabBadges.forEach((b) => (b.hidden = true));
+    setBadge(document.getElementById('notif-badge'), 0);
+    return;
+  }
+
+  try {
+    const [notifs, inbox, unreadMsgs] = await Promise.all([
+      getUserNotifications(50),
+      getRequestsInbox(),
+      getUnreadMessageCount()
+    ]);
+    const unreadNotifs = notifs.filter((n) => !n.is_read).length;
+    const pendingReqs = (inbox.incoming || []).filter((r) => r.status === 'pending').length;
+
+    setBadge(document.getElementById('notif-badge'), unreadNotifs);
+    document.querySelectorAll('[data-badge="matches"]').forEach((b) => setBadge(b, pendingReqs));
+    document.querySelectorAll('[data-badge="chat"]').forEach((b) => setBadge(b, unreadMsgs));
+  } catch (e) {
+    console.warn('[APEX Badges] refresh failed:', e);
+  }
+}
+
+let panelCleanupTimer = null;
+
+export function hideNotificationsPanel() {
+  const c = document.getElementById('notif-panel-container');
+  if (!c) return;
+  c.querySelector('.bottom-sheet')?.classList.remove('visible');
+  c.querySelector('.bottom-sheet-backdrop')?.classList.remove('visible');
+  clearTimeout(panelCleanupTimer);
+  panelCleanupTimer = setTimeout(() => (c.innerHTML = ''), 250);
+}
+
+export async function showNotificationsPanel() {
+  clearTimeout(panelCleanupTimer);
+  let c = document.getElementById('notif-panel-container');
+  if (!c) {
+    c = document.createElement('div');
+    c.id = 'notif-panel-container';
+    document.body.appendChild(c);
+  }
+
+  const notifs = await getUserNotifications(30);
+
+  c.innerHTML = `
+    <div class="bottom-sheet-backdrop visible" id="notif-backdrop" aria-hidden="true"></div>
+    <div class="bottom-sheet visible notif-sheet" role="dialog" aria-modal="true" aria-labelledby="notif-title">
+      <div class="bottom-sheet-handle"></div>
+      <div class="sheet-header">
+        <div>
+          <span class="label-upper">INBOX</span>
+          <h2 id="notif-title" style="font-size: 1.3rem; margin-top: 2px;">Notifications</h2>
+        </div>
+        <div style="display: flex; gap: 8px; align-items: center;">
+          ${notifs.some((n) => !n.is_read) ? `<button class="link-btn" id="btn-notif-read-all" type="button">Mark all read</button>` : ''}
+          <button class="sheet-close-btn" id="btn-notif-close" aria-label="Close notifications">${icons.close}</button>
+        </div>
+      </div>
+      <div class="notif-list">
+        ${notifs.length === 0
+          ? renderEmptyState({
+              title: 'You are all caught up',
+              message: 'Match requests, accepted games and result updates will show up here.',
+              icon: icons.alert
+            })
+          : notifs.map((n) => `
+            <button type="button" class="notif-item ${n.is_read ? '' : 'unread'}" data-id="${esc(n.id)}" data-hash="${esc(targetHashFor(n))}">
+              <span class="notif-dot" aria-hidden="true"></span>
+              <span class="notif-body">
+                <strong>${esc(n.title)}</strong>
+                <span>${esc(n.body)}</span>
+                <small>${esc(timeAgo(n.created_at))}</small>
+              </span>
+              ${icons.chevronRight}
+            </button>
+          `).join('')}
+      </div>
+    </div>
+  `;
+
+  c.querySelector('#notif-backdrop')?.addEventListener('click', hideNotificationsPanel);
+  c.querySelector('#btn-notif-close')?.addEventListener('click', hideNotificationsPanel);
+  c.querySelector('#btn-notif-read-all')?.addEventListener('click', async () => {
+    await markAllNotificationsAsRead();
+    await refreshBadges();
+    showNotificationsPanel();
+  });
+  c.querySelectorAll('.notif-item').forEach((item) => {
+    item.addEventListener('click', async () => {
+      await markNotificationAsRead(item.getAttribute('data-id'));
+      hideNotificationsPanel();
+      refreshBadges();
+      window.location.hash = item.getAttribute('data-hash');
+    });
+  });
+}

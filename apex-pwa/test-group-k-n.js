@@ -119,7 +119,7 @@ async function runTests() {
   });
 
   // Seed an active match between User A (player1) and User B (player2)
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
   const testMatch = {
     id: `match-k-test-${Date.now()}`,
     post_id: 'post-k-1',

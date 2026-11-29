@@ -128,6 +128,7 @@
                 </svg>
               </span>
               <span class="dropdown-text">Matches</span>
+              <span class="count-badge" data-badge="matches" hidden>0</span>
             </a>
             <a href="#/chat" class="dropdown-item" role="menuitem" data-route="chat" onclick="window.closeDesktopDropdown()">
               <span class="dropdown-icon-box">
@@ -139,6 +140,7 @@
                 </svg>
               </span>
               <span class="dropdown-text">Messages</span>
+              <span class="count-badge" data-badge="chat" hidden>0</span>
             </a>
             <a href="#/profile" class="dropdown-item" role="menuitem" data-route="profile" onclick="window.closeDesktopDropdown()">
               <span class="dropdown-icon-box">
@@ -169,6 +171,11 @@
             <line x1="5" y1="12" x2="19" y2="12" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
           </svg>
           <span class="header-post-text">Post a game</span>
+        </button>
+
+        <button id="btn-notifications" class="icon-btn notif-bell" type="button" aria-label="Notifications" hidden>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+          <span class="count-badge" id="notif-badge" hidden>0</span>
         </button>
 
         <a href="#/profile" class="avatar header-avatar-btn" id="topbar-profile" aria-label="Profile">
@@ -207,6 +214,7 @@
           <path d="M7 3.5l1.5 2M17 3.5l-1.5 2"/>
         </svg>
         <span>Matches</span>
+        <span class="count-badge tab-badge" data-badge="matches" hidden>0</span>
       </a>
 
       <a href="#/chat" class="nav-tab" data-route="chat" aria-label="Messages tab">
@@ -217,6 +225,7 @@
           <circle cx="15.5" cy="12" r="1" fill="currentColor"/>
         </svg>
         <span>Messages</span>
+        <span class="count-badge tab-badge" data-badge="chat" hidden>0</span>
       </a>
 
       <a href="#/profile" class="nav-tab" data-route="profile" aria-label="Profile tab">
@@ -235,6 +244,9 @@
       <p>Please enable JavaScript in your browser settings to run this app.</p>
     </div>
   </noscript>
+
+  <!-- Deployment config (Supabase keys). Empty keys = demo mode. -->
+  <script src="js/env.js"></script>
 
   <!-- Supabase Client (Vendor Bundle) -->
   <script src="js/vendor/supabase.js"></script>

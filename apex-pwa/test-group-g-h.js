@@ -167,7 +167,7 @@ async function runTests() {
   try {
     await pageA.evaluate(async () => {
       const posts = await import('./js/services/posts.js');
-      const tomorrow = new Date(Date.now() + 86400000).toISOString().split('T')[0];
+      const tomorrow = new Date(Date.now() + 86400000 - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
       await posts.createPost({
         sport: 'badminton',
         skill_level: 'intermediate',
@@ -182,7 +182,7 @@ async function runTests() {
   assert(emptyPlaceBlocked, 'H2: Post with whitespace-only place is rejected');
 
   // H1: Create valid post
-  const tomorrowStr = new Date(Date.now() + 86400000).toISOString().split('T')[0];
+  const tomorrowStr = new Date(Date.now() + 86400000 - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
   const createdPost = await pageA.evaluate(async (date) => {
     const posts = await import('./js/services/posts.js');
     return await posts.createPost({
