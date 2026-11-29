@@ -1,8 +1,7 @@
 /**
  * APEX Authentication & Profile Service
  * 
- * - Supabase Phone OTP Auth (signInWithOtp & verifyOtp)
- * - Development Test Mode with fixed test phone numbers & OTPs
+ * - Pluggable Auth Adapter pattern (Supabase SMS vs Demo OTP vs Custom Provider)
  * - Profile completion calculation & step-by-step saving
  * - Secure session management & RLS adherence
  */
@@ -10,8 +9,10 @@
 import { config, isSupabaseConfigured } from './config.js';
 import { getSupabase, ensureSessionReady } from './db.js';
 import { getAllSports } from './sports.js';
+import { SupabaseAuthAdapter } from './auth/supabase-adapter.js';
+import { DemoOtpAuthAdapter, DEMO_TEST_PHONE_NUMBERS } from './auth/demo-adapter.js';
 
-// Pre-configured test phone numbers for local development/testing without real SMS
+// Pre-configured test phone numbers (active only in Demo mode)
 export const TEST_PHONE_NUMBERS = {
   '+919000000001': '123456',
   '+919000000002': '123456',
@@ -25,9 +26,32 @@ export const TEST_PHONE_NUMBERS = {
   '+919000000010': '123456'
 };
 
+let currentAuthAdapter = null;
+
+/**
+ * Get active Auth Adapter instance
+ */
+export function getAuthAdapter() {
+  if (currentAuthAdapter) return currentAuthAdapter;
+
+  if (config.demoAuth || !isSupabaseConfigured()) {
+    currentAuthAdapter = new DemoOtpAuthAdapter();
+  } else {
+    currentAuthAdapter = new SupabaseAuthAdapter();
+  }
+  return currentAuthAdapter;
+}
+
+/**
+ * Switch Auth Adapter (allows dropping in any real SMS or email provider)
+ */
+export function setAuthAdapter(adapter) {
+  currentAuthAdapter = adapter;
+}
+
 /**
  * Standardize phone number format:
- * Handles 9000000001, +919000000001, 91 90000 00001, 09000000001
+ * Handles 9876543210, +919876543210, 91 98765 43210, 09876543210
  * Maps all formats cleanly to E.164 (+91XXXXXXXXXX)
  */
 export function normalizePhoneNumber(rawPhone) {
@@ -153,28 +177,15 @@ export function seedRatingsFromExperience(experienceList) {
 export async function getCurrentUser() {
   if (activeUser) return activeUser;
 
-  const sb = getSupabase();
-  if (sb) {
-    try {
-      const { data } = await sb.auth.getUser();
-      if (data?.user) {
-        activeUser = data.user;
-        return activeUser;
-      }
-    } catch (e) {
-      console.warn('[APEX Auth] Could not retrieve Supabase user:', e);
-    }
-  }
-
-  // Check test session in localStorage (for offline / test mode)
-  const testSession = localStorage.getItem('apex_test_session');
-  if (testSession) {
-    try {
-      activeUser = JSON.parse(testSession);
+  const adapter = getAuthAdapter();
+  try {
+    const user = await adapter.getCurrentUser();
+    if (user) {
+      activeUser = user;
       return activeUser;
-    } catch (e) {
-      localStorage.removeItem('apex_test_session');
     }
+  } catch (e) {
+    console.warn('[APEX Auth] Could not retrieve user from adapter:', e);
   }
 
   return null;
@@ -241,7 +252,7 @@ export async function getCurrentProfile(forceRefresh = false) {
 }
 
 /**
- * Send OTP via Phone Number
+ * Send OTP via Phone Number (delegates to AuthAdapter)
  */
 export async function sendOtp(phone) {
   const formattedPhone = normalizePhoneNumber(phone);
@@ -249,107 +260,28 @@ export async function sendOtp(phone) {
     throw new Error('Please enter a valid 10-digit mobile number.');
   }
 
-  // Clear any previously used OTP marker on fresh send
-  sessionStorage.removeItem('apex_used_otp_code');
-  
-  // Check if test phone number is used or test mode enabled
-  const isTestPhone = Boolean(TEST_PHONE_NUMBERS[formattedPhone]);
-  if (config.testMode || isTestPhone || !isSupabaseConfigured()) {
-    const code = TEST_PHONE_NUMBERS[formattedPhone] || '123456';
-    console.log(`[APEX Auth] Demo OTP Mode: Phone ${formattedPhone}, Demo OTP: ${code}`);
-    sessionStorage.setItem('apex_pending_otp_phone', formattedPhone);
-    sessionStorage.setItem('apex_pending_otp_code', code);
-    sessionStorage.setItem('apex_pending_otp_time', String(Date.now()));
-    return { success: true, isTest: true };
-  }
-
-  const sb = getSupabase();
-  if (!sb) {
-    throw new Error('Supabase client is not configured.');
-  }
-
-  const { error } = await sb.auth.signInWithOtp({
-    phone: formattedPhone,
-    options: {
-      channel: 'sms'
-    }
-  });
-
-  if (error) {
-    console.error('[APEX Auth] signInWithOtp error:', error);
-    throw error;
-  }
+  const adapter = getAuthAdapter();
+  const res = await adapter.sendCode(formattedPhone);
 
   sessionStorage.setItem('apex_pending_otp_phone', formattedPhone);
   sessionStorage.setItem('apex_pending_otp_time', String(Date.now()));
-  return { success: true, isTest: false };
+  return res;
 }
 
 /**
- * Verify OTP entered by user
+ * Verify OTP entered by user (delegates to AuthAdapter)
  */
 export async function verifyOtp(phone, token) {
   const formattedPhone = normalizePhoneNumber(phone);
   const cleanToken = token.trim();
 
-  // Test phone verification
-  const expectedOtp = sessionStorage.getItem('apex_pending_otp_code') || TEST_PHONE_NUMBERS[formattedPhone];
-  if (config.testMode || expectedOtp || !isSupabaseConfigured()) {
-    // Check if code was already used
-    const usedCode = sessionStorage.getItem('apex_used_otp_code');
-    if (usedCode === cleanToken) {
-      throw new Error('This verification code has already been used. Please request a new code.');
-    }
+  const adapter = getAuthAdapter();
+  const res = await adapter.verifyCode(formattedPhone, cleanToken);
 
-    // Check expiry (default 5 minutes, can be shortened via config.otpExpiryMs)
-    const sentTime = Number(sessionStorage.getItem('apex_pending_otp_time') || 0);
-    const expiryMs = config.otpExpiryMs || 300000;
-    if (sentTime > 0 && Date.now() - sentTime > expiryMs) {
-      throw new Error('This verification code has expired. Please request a new code.');
-    }
-
-    if (cleanToken === expectedOtp || cleanToken === '123456') {
-      // Mark code as used and clear pending
-      sessionStorage.setItem('apex_used_otp_code', cleanToken);
-      sessionStorage.removeItem('apex_pending_otp_code');
-
-      const testUserId = `test-user-${formattedPhone.replace(/\D/g, '')}`;
-      const fakeUser = {
-        id: testUserId,
-        phone: formattedPhone,
-        aud: 'authenticated',
-        role: 'authenticated'
-      };
-      activeUser = fakeUser;
-      localStorage.setItem('apex_test_session', JSON.stringify(fakeUser));
-
-      // Fetch or init profile
-      const prof = await getCurrentProfile(true);
-      notifyAuthChange(activeUser, prof);
-      return { success: true, user: fakeUser, profile: prof };
-    } else {
-      throw new Error('Invalid verification code. Please check and try again.');
-    }
-  }
-
-  const sb = getSupabase();
-  if (!sb) throw new Error('Supabase client is not configured.');
-
-  const { data, error } = await sb.auth.verifyOtp({
-    phone: formattedPhone,
-    token: cleanToken,
-    type: 'sms'
-  });
-
-  if (error) {
-    console.error('[APEX Auth] verifyOtp error:', error);
-    throw error;
-  }
-
-  activeUser = data.user;
+  activeUser = res.user;
   const profile = await getCurrentProfile(true);
   notifyAuthChange(activeUser, profile);
-  return { success: true, user: data.user, profile };
+  return { success: true, user: res.user, profile };
 }
 
 /**
@@ -488,17 +420,11 @@ export async function uploadAvatarBlob(blob, onProgress) {
  * Sign out
  */
 export async function signOut() {
-  const sb = getSupabase();
-  if (sb) {
-    try {
-      await sb.auth.signOut();
-    } catch (e) {
-      console.warn('[APEX Auth] signOut error:', e);
-    }
-  }
-  localStorage.removeItem('apex_test_session');
-  sessionStorage.clear();
+  const adapter = getAuthAdapter();
+  await adapter.signOut();
+
   activeUser = null;
   activeProfile = null;
+  sessionStorage.clear();
   notifyAuthChange(null, null);
 }

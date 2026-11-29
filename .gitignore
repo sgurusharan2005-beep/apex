@@ -15,6 +15,10 @@ yarn-error.log*
 pnpm-debug.log*
 apex-pwa/demo-otp-screen.png
 
+# Build output
+dist/
+apex-pwa/dist/
+
 # OS metadata
 .DS_Store
 Thumbs.db

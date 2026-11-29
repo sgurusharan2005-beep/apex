@@ -4,13 +4,14 @@
  * - Bottom sheet sliding up from bottom with blur backdrop-filter
  * - Step 1: Phone number (+91 default) & "Send OTP"
  * - Step 2: 6 separate OTP boxes with autofocus, auto-advance, auto-submit, 30s resend timer
- * - Development test mode (+919999999999 with fixed OTP 123456)
+ * - Pluggable Auth Adapter integration (SMS vs Demo OTP)
  * - Post-login routing to Profile Setup (if incomplete) or direct action resumption
  */
 
+import { config } from '../config.js';
 import { icons } from '../icons.js';
 import { esc } from '../components.js';
-import { sendOtp, verifyOtp, getCurrentProfile, calculateProfileCompletion, normalizePhoneNumber, TEST_PHONE_NUMBERS } from '../auth.js';
+import { sendOtp, verifyOtp, getCurrentProfile, calculateProfileCompletion, normalizePhoneNumber, getAuthAdapter, TEST_PHONE_NUMBERS } from '../auth.js';
 import { showProfileSetup } from './profile-setup.js';
 
 let pendingAction = null;
@@ -93,6 +94,7 @@ export function hideLoginSheet(navigateBack = true) {
  */
 function renderStep1(container, pendingActionDesc) {
   clearInterval(resendTimerInterval);
+  isSendingOtp = false;
 
   container.innerHTML = `
     <div class="bottom-sheet-backdrop visible" id="sheet-backdrop" aria-hidden="true"></div>
@@ -112,13 +114,15 @@ function renderStep1(container, pendingActionDesc) {
         </button>
       </div>
 
+      ${getAuthAdapter().getDemoHint() ? `
       <!-- Quick Test Mode Helper Pill -->
       <div style="margin: 12px 0 16px;">
         <button id="btn-quick-test" class="quick-test-pill" type="button">
           <span class="check-circle" style="width: 16px; height: 16px;">${icons.check}</span>
-          <span>Demo OTP Mode: Enter any number (Demo OTP: <strong>123456</strong>)</span>
+          <span>${esc(getAuthAdapter().getDemoHint())}</span>
         </button>
       </div>
+      ` : ''}
 
       <form id="phone-form" class="sheet-form" novalidate>
         <div class="input-group">
@@ -152,12 +156,15 @@ function renderStep1(container, pendingActionDesc) {
   container.querySelector('#sheet-backdrop')?.addEventListener('click', hideLoginSheet);
   container.querySelector('#btn-close-sheet')?.addEventListener('click', hideLoginSheet);
 
-  // Quick test button
+  // Quick test button (active only when demoAuth is enabled)
   const phoneInput = container.querySelector('#phone-input');
-  container.querySelector('#btn-quick-test')?.addEventListener('click', () => {
-    phoneInput.value = '9000000001';
-    phoneInput.focus();
-  });
+  if (getAuthAdapter().getDemoHint()) {
+    container.querySelector('#btn-quick-test')?.addEventListener('click', () => {
+      const demoNum = Object.keys(TEST_PHONE_NUMBERS || {})[0] || '';
+      phoneInput.value = demoNum.replace(/^\+91/, '');
+      phoneInput.focus();
+    });
+  }
 
   // Submit phone form
   const form = container.querySelector('#phone-form');
@@ -211,7 +218,7 @@ function renderStep2(container) {
           <span class="label-upper">VERIFICATION</span>
           <h2 id="otp-sheet-title" style="font-size: 1.35rem; margin-top: 2px;">Enter 6-digit Code</h2>
           <p class="text-muted" style="font-size: 0.85rem; margin-top: 4px;">
-            Sent to <strong>${esc(currentPhone)}</strong> · (Demo OTP: <strong>123456</strong>) · 
+            Sent to <strong>${esc(currentPhone)}</strong>${getAuthAdapter().getDemoHint() ? ` · (${esc(getAuthAdapter().getDemoHint())})` : ''} · 
             <button id="btn-change-number" class="link-btn" type="button">Change</button>
           </p>
         </div>
