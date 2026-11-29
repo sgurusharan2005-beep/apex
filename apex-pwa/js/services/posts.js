@@ -12,7 +12,7 @@
  * - Strict RLS adherence (only anon key on frontend)
  */
 
-import { queryWithRetry, subscribeToTable, getPaginationRange, getSupabase } from '../db.js';
+import { queryWithRetry, mutateWithTimeout, subscribeToTable, getPaginationRange, getSupabase } from '../db.js';
 import { getCurrentUser, getCurrentProfile } from '../auth.js';
 import { getAllSports } from '../sports.js';
 
@@ -128,6 +128,7 @@ export async function getRecentPosts(limit = 10) {
           .eq('status', 'open')
           .gte('scheduled_date', todayStr)
           .order('created_at', { ascending: false })
+          .order('id', { ascending: false })
           .limit(limit);
       }
     });
@@ -202,7 +203,10 @@ export async function getPostsBySport({
           q = q.lte('scheduled_date', weekLater);
         }
 
-        return q.order('created_at', { ascending: false }).range(from, to);
+        return q
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: false })
+          .range(from, to);
       }
     });
 
@@ -219,12 +223,12 @@ export async function getPostsBySport({
   }
 
   // Fallback to local posts
-  let filtered = getLocalPosts().filter((p) => p.sport === sport && p.status === 'open' && !isPostExpired(p));
+  let filtered = getLocalPosts().filter((p) => p.sport === sport && (p.status === 'open' || !p.status) && !isPostExpired(p));
   if (skill && skill !== 'all') filtered = filtered.filter((p) => p.skill_level === skill);
-  if (place && place !== 'all') filtered = filtered.filter((p) => p.place.toLowerCase().includes(place.toLowerCase()));
+  if (place && place !== 'all') filtered = filtered.filter((p) => (p.place || '').toLowerCase().includes(place.toLowerCase()));
   if (timeframe === 'today') filtered = filtered.filter((p) => p.scheduled_date === todayStr);
 
-  const paginated = filtered.slice(from, to + 1);
+  const paginated = filtered.slice(from, to + 1).map((p) => formatPostData(p));
   return {
     posts: paginated,
     hasMore: filtered.length > to + 1,
@@ -238,6 +242,7 @@ export async function getPostsBySport({
  * Format post record safely
  */
 function formatPostData(raw) {
+  if (!raw) return null;
   const poster = raw.poster || {};
   const ratings = poster.sports_ratings || {};
   const sportRating = ratings[raw.sport] || 1000;
@@ -246,16 +251,16 @@ function formatPostData(raw) {
     id: raw.id,
     user_id: raw.user_id,
     sport: raw.sport,
-    skill_level: raw.skill_level,
+    skill_level: raw.skill_level || 'all',
     place: raw.place || 'Local Venue',
     scheduled_date: raw.scheduled_date,
     time_slot: raw.time_slot || 'Anytime',
     note: raw.note || '',
     status: raw.status || 'open',
-    created_at: raw.created_at,
-    poster_name: poster.full_name || 'Player',
-    poster_photo: poster.photo_url || null,
-    poster_rating: sportRating
+    created_at: raw.created_at || new Date().toISOString(),
+    poster_name: poster.full_name || raw.poster_name || 'Player',
+    poster_photo: poster.photo_url || raw.poster_photo || null,
+    poster_rating: raw.poster_rating || sportRating
   };
 }
 
@@ -339,20 +344,25 @@ export async function createPost({
   const sb = getSupabase();
   if (sb) {
     try {
-      const { data, error } = await sb
-        .from('posts')
-        .insert({
-          user_id: user.id,
-          sport,
-          skill_level,
-          place: postRecord.place,
-          scheduled_date,
-          time_slot,
-          note: postRecord.note,
-          status: 'open'
-        })
-        .select()
-        .single();
+      const { data, error } = await mutateWithTimeout({
+        table: 'posts',
+        mutationName: 'createPost',
+        mutateFn: (client) =>
+          client
+            .from('posts')
+            .insert({
+              user_id: user.id,
+              sport,
+              skill_level,
+              place: postRecord.place,
+              scheduled_date,
+              time_slot,
+              note: postRecord.note,
+              status: 'open'
+            })
+            .select()
+            .single()
+      });
 
       if (error) throw error;
       if (data) {
@@ -393,14 +403,19 @@ export async function updatePost(postId, updates) {
   const sb = getSupabase();
   if (sb) {
     try {
-      await sb
-        .from('posts')
-        .update({
-          ...updates,
-          updated_at: new Date().toISOString()
-        })
-        .eq('id', postId)
-        .eq('user_id', user.id);
+      await mutateWithTimeout({
+        table: 'posts',
+        mutationName: `updatePost_${postId}`,
+        mutateFn: (client) =>
+          client
+            .from('posts')
+            .update({
+              ...updates,
+              updated_at: new Date().toISOString()
+            })
+            .eq('id', postId)
+            .eq('user_id', user.id)
+      });
     } catch (e) {
       console.warn('[APEX Posts] updatePost error:', e);
     }
@@ -425,11 +440,16 @@ export async function cancelPost(postId) {
   const sb = getSupabase();
   if (sb) {
     try {
-      await sb
-        .from('posts')
-        .update({ status: 'cancelled', updated_at: new Date().toISOString() })
-        .eq('id', postId)
-        .eq('user_id', user.id);
+      await mutateWithTimeout({
+        table: 'posts',
+        mutationName: `cancelPost_${postId}`,
+        mutateFn: (client) =>
+          client
+            .from('posts')
+            .update({ status: 'cancelled', updated_at: new Date().toISOString() })
+            .eq('id', postId)
+            .eq('user_id', user.id)
+      });
     } catch (e) {
       console.warn('[APEX Posts] cancelPost error:', e);
     }

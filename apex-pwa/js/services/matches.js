@@ -9,7 +9,7 @@
  * - In-app notification triggers
  */
 
-import { queryWithRetry, getSupabase } from '../db.js';
+import { queryWithRetry, mutateWithTimeout, getSupabase } from '../db.js';
 import { getCurrentUser, getCurrentProfile, saveProfileStep } from '../auth.js';
 import { calculateEloChange } from './elo.js';
 import { createNotification } from './notifications.js';
@@ -110,17 +110,23 @@ export async function sendMatchRequest({ postId, posterId, sport, postDetails = 
   const sb = getSupabase();
   if (sb) {
     try {
-      const { data, error } = await sb
-        .from('requests')
-        .insert({
-          post_id: postId,
-          requester_id: user.id,
-          poster_id: posterId,
-          sport,
-          status: 'pending'
-        })
-        .select()
-        .single();
+      const { data, error } = await mutateWithTimeout({
+        table: 'requests',
+        mutationName: 'sendMatchRequest',
+        cacheKeyToInvalidate: `requests:${user.id}`,
+        mutateFn: (client) =>
+          client
+            .from('requests')
+            .insert({
+              post_id: postId,
+              requester_id: user.id,
+              poster_id: posterId,
+              sport,
+              status: 'pending'
+            })
+            .select('id, post_id, requester_id, poster_id, sport, status, created_at')
+            .single()
+      });
 
       if (error) throw error;
       if (data) reqRecord.id = data.id;
@@ -310,29 +316,47 @@ export async function respondToRequest(requestId, accept = true) {
 
   if (sb) {
     try {
-      await sb
-        .from('requests')
-        .update({ status: newStatus, updated_at: new Date().toISOString() })
-        .eq('id', requestId);
+      await mutateWithTimeout({
+        table: 'requests',
+        mutationName: `respondToRequest_${requestId}`,
+        cacheKeyToInvalidate: `requests:`,
+        mutateFn: (client) =>
+          client
+            .from('requests')
+            .update({ status: newStatus, updated_at: new Date().toISOString() })
+            .eq('id', requestId)
+      });
 
       if (accept && req) {
         // Mark post as matched
-        await sb.from('posts').update({ status: 'matched' }).eq('id', req.post_id);
+        await mutateWithTimeout({
+          table: 'posts',
+          mutationName: `markPostMatched_${req.post_id}`,
+          cacheKeyToInvalidate: `posts:`,
+          mutateFn: (client) =>
+            client.from('posts').update({ status: 'matched', updated_at: new Date().toISOString() }).eq('id', req.post_id)
+        });
 
         // Create match record
-        const { data: matchData } = await sb
-          .from('matches')
-          .insert({
-            post_id: req.post_id,
-            player1_id: req.poster_id,
-            player2_id: req.requester_id,
-            sport: req.sport,
-            venue: req.place || 'Agreed Court',
-            status: 'active',
-            result_status: 'none'
-          })
-          .select()
-          .single();
+        const { data: matchData } = await mutateWithTimeout({
+          table: 'matches',
+          mutationName: `createMatch_${req.post_id}`,
+          cacheKeyToInvalidate: `matches:`,
+          mutateFn: (client) =>
+            client
+              .from('matches')
+              .insert({
+                post_id: req.post_id,
+                player1_id: req.poster_id,
+                player2_id: req.requester_id,
+                sport: req.sport,
+                venue: req.place || 'Agreed Court',
+                status: 'active',
+                result_status: 'none'
+              })
+              .select('id, post_id, player1_id, player2_id, sport, venue, status, result_status, created_at')
+              .single()
+        });
 
         createdMatch = matchData;
       }
@@ -403,12 +427,32 @@ export async function getMatches({ status = 'active' } = {}) {
         let q = client
           .from('matches')
           .select(`
-            *,
+            id,
+            post_id,
+            player1_id,
+            player2_id,
+            sport,
+            venue,
+            scheduled_date,
+            time_slot,
+            status,
+            result_status,
+            reported_winner_id,
+            reported_by_id,
+            confirmed_by_id,
+            rating_delta,
+            player1_rating_before,
+            player1_rating_after,
+            player2_rating_before,
+            player2_rating_after,
+            created_at,
+            completed_at,
             p1:profiles!matches_player1_id_fkey(full_name, photo_url, sports_ratings),
             p2:profiles!matches_player2_id_fkey(full_name, photo_url, sports_ratings)
           `)
           .or(`player1_id.eq.${user.id},player2_id.eq.${user.id}`)
-          .order('created_at', { ascending: false });
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: false });
 
         if (status === 'active') {
           q = q.eq('status', 'active');
@@ -472,16 +516,24 @@ export async function agreeVenueAndTime(matchId, { venue, scheduled_date, time_s
   const sb = getSupabase();
   if (sb) {
     try {
-      await sb
-        .from('matches')
-        .update({
-          venue,
-          scheduled_date,
-          time_slot,
-          updated_at: new Date().toISOString()
-        })
-        .eq('id', matchId);
-    } catch (e) {}
+      await mutateWithTimeout({
+        table: 'matches',
+        mutationName: `agreeVenueAndTime_${matchId}`,
+        cacheKeyToInvalidate: `matches:`,
+        mutateFn: (client) =>
+          client
+            .from('matches')
+            .update({
+              venue,
+              scheduled_date,
+              time_slot,
+              updated_at: new Date().toISOString()
+            })
+            .eq('id', matchId)
+      });
+    } catch (e) {
+      console.warn('[APEX Matches] agreeVenueAndTime error:', e);
+    }
   }
 
   const local = getLocal(LOCAL_MATCHES_KEY);
@@ -524,15 +576,21 @@ export async function reportMatchResult(matchId, { winnerId }) {
   const sb = getSupabase();
   if (sb) {
     try {
-      await sb
-        .from('matches')
-        .update({
-          reported_winner_id: winnerId,
-          reported_by_id: user.id,
-          result_status: 'pending_confirmation',
-          updated_at: new Date().toISOString()
-        })
-        .eq('id', matchId);
+      await mutateWithTimeout({
+        table: 'matches',
+        mutationName: `reportMatchResult_${matchId}`,
+        cacheKeyToInvalidate: `matches:`,
+        mutateFn: (client) =>
+          client
+            .from('matches')
+            .update({
+              reported_winner_id: winnerId,
+              reported_by_id: user.id,
+              result_status: 'pending_confirmation',
+              updated_at: new Date().toISOString()
+            })
+            .eq('id', matchId)
+      });
     } catch (e) {
       console.warn('[APEX Matches] reportMatchResult error:', e);
     }
@@ -618,20 +676,26 @@ export async function confirmMatchResult(matchId) {
   const sb = getSupabase();
   if (sb) {
     try {
-      await sb
-        .from('matches')
-        .update({
-          result_status: 'confirmed',
-          status: 'completed',
-          confirmed_by_id: user.id,
-          player1_rating_before: r1,
-          player1_rating_after: eloResult.newRatingA,
-          player2_rating_before: r2,
-          player2_rating_after: eloResult.newRatingB,
-          rating_delta: Math.abs(eloResult.deltaA),
-          completed_at: new Date().toISOString()
-        })
-        .eq('id', matchId);
+      await mutateWithTimeout({
+        table: 'matches',
+        mutationName: `confirmMatchResult_${matchId}`,
+        cacheKeyToInvalidate: `matches:`,
+        mutateFn: (client) =>
+          client
+            .from('matches')
+            .update({
+              result_status: 'confirmed',
+              status: 'completed',
+              confirmed_by_id: user.id,
+              player1_rating_before: r1,
+              player1_rating_after: eloResult.newRatingA,
+              player2_rating_before: r2,
+              player2_rating_after: eloResult.newRatingB,
+              rating_delta: Math.abs(eloResult.deltaA),
+              completed_at: new Date().toISOString()
+            })
+            .eq('id', matchId)
+      });
     } catch (e) {
       console.warn('[APEX Matches] confirmMatchResult supabase error:', e);
     }
@@ -675,10 +739,16 @@ export async function cancelMatchRequest(requestId) {
   const sb = getSupabase();
   if (sb) {
     try {
-      await sb
-        .from('requests')
-        .update({ status: 'cancelled', updated_at: new Date().toISOString() })
-        .eq('id', requestId);
+      await mutateWithTimeout({
+        table: 'requests',
+        mutationName: `cancelMatchRequest_${requestId}`,
+        cacheKeyToInvalidate: `requests:`,
+        mutateFn: (client) =>
+          client
+            .from('requests')
+            .update({ status: 'cancelled', updated_at: new Date().toISOString() })
+            .eq('id', requestId)
+      });
     } catch (e) {
       console.warn('[APEX Matches] cancelMatchRequest error:', e);
     }

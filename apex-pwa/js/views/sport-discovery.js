@@ -103,13 +103,16 @@ export async function renderSportDiscoveryView(container, sportId) {
   `;
 
   const feedEl = container.querySelector('#posts-feed');
+  let currentRequestId = 0;
 
   // Load and render posts
   async function loadPosts() {
+    const thisRequestId = ++currentRequestId;
     feedEl.innerHTML = renderSkeletonList(3, 'card');
 
     try {
       const { posts, fromCache, cachedAt, error } = await getPostsBySport(currentFilters);
+      if (thisRequestId !== currentRequestId) return; // Discard stale response
 
       if (error) {
         feedEl.innerHTML = renderErrorState({

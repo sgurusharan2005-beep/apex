@@ -11,7 +11,7 @@
  * - Realtime push & in-memory caching
  */
 
-import { queryWithRetry, subscribeToTable, getSupabase, clearMemoryCache } from '../db.js';
+import { queryWithRetry, mutateWithTimeout, subscribeToTable, getSupabase, clearMemoryCache } from '../db.js';
 import { getCurrentUser } from '../auth.js';
 
 const LOCAL_NOTIFS_KEY = 'apex_local_notifications';
@@ -94,13 +94,19 @@ export async function createNotification({ userId, type, title, body, data = {} 
   const sb = getSupabase();
   if (sb) {
     try {
-      await sb.from('notifications').insert({
-        user_id: userId,
-        type,
-        title,
-        body,
-        data,
-        is_read: false
+      await mutateWithTimeout({
+        table: 'notifications',
+        mutationName: 'createNotification',
+        cacheKeyToInvalidate: `notifs:${userId}`,
+        mutateFn: (client) =>
+          client.from('notifications').insert({
+            user_id: userId,
+            type,
+            title,
+            body,
+            data,
+            is_read: false
+          })
       });
     } catch (e) {
       console.warn('[APEX Notifications] Supabase insert warning:', e);
@@ -131,9 +137,10 @@ export async function getUserNotifications(limit = 20) {
       queryFn: async (client) => {
         return client
           .from('notifications')
-          .select('*')
+          .select('id, user_id, type, title, body, data, is_read, created_at')
           .eq('user_id', user.id)
           .order('created_at', { ascending: false })
+          .order('id', { ascending: false })
           .limit(limit);
       }
     });
@@ -156,7 +163,13 @@ export async function markNotificationAsRead(id) {
   const sb = getSupabase();
   if (sb) {
     try {
-      await sb.from('notifications').update({ is_read: true }).eq('id', id).eq('user_id', user.id);
+      await mutateWithTimeout({
+        table: 'notifications',
+        mutationName: `markNotificationAsRead_${id}`,
+        cacheKeyToInvalidate: `notifs:${user.id}`,
+        mutateFn: (client) =>
+          client.from('notifications').update({ is_read: true }).eq('id', id).eq('user_id', user.id)
+      });
     } catch (e) {}
   }
 
@@ -181,7 +194,13 @@ export async function markAllNotificationsAsRead() {
   const sb = getSupabase();
   if (sb) {
     try {
-      await sb.from('notifications').update({ is_read: true }).eq('user_id', user.id);
+      await mutateWithTimeout({
+        table: 'notifications',
+        mutationName: 'markAllNotificationsAsRead',
+        cacheKeyToInvalidate: `notifs:${user.id}`,
+        mutateFn: (client) =>
+          client.from('notifications').update({ is_read: true }).eq('user_id', user.id)
+      });
     } catch (e) {}
   }
 

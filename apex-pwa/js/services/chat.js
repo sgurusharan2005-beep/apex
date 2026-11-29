@@ -6,7 +6,7 @@
  * - In-memory and local cache fallback
  */
 
-import { queryWithRetry, subscribeToTable, getSupabase } from '../db.js';
+import { queryWithRetry, mutateWithTimeout, subscribeToTable, getSupabase } from '../db.js';
 import { getCurrentUser } from '../auth.js';
 import { getMatches } from './matches.js';
 
@@ -50,9 +50,11 @@ export async function getMatchMessages(matchId) {
       queryFn: async (client) => {
         return client
           .from('messages')
-          .select('*')
+          .select('id, match_id, sender_id, content, is_read, created_at')
           .eq('match_id', matchId)
-          .order('created_at', { ascending: true });
+          .order('created_at', { ascending: true })
+          .order('id', { ascending: true })
+          .limit(100);
       }
     });
 
@@ -115,16 +117,22 @@ export async function sendChatMessage(matchId, content) {
   const sb = getSupabase();
   if (sb) {
     try {
-      const { data, error } = await sb
-        .from('messages')
-        .insert({
-          match_id: matchId,
-          sender_id: user.id,
-          content: cleanContent,
-          is_read: false
-        })
-        .select()
-        .single();
+      const { data, error } = await mutateWithTimeout({
+        table: 'messages',
+        mutationName: `sendChatMessage_${matchId}`,
+        cacheKeyToInvalidate: `messages:${matchId}`,
+        mutateFn: (client) =>
+          client
+            .from('messages')
+            .insert({
+              match_id: matchId,
+              sender_id: user.id,
+              content: cleanContent,
+              is_read: false
+            })
+            .select('id, match_id, sender_id, content, is_read, created_at')
+            .single()
+      });
 
       if (error) throw error;
       if (data) msgRecord.id = data.id;
@@ -164,23 +172,75 @@ export function subscribeToMatchMessages(matchId, onMessage) {
 }
 
 /**
- * Get all conversations for Chat tab
+ * Get all conversations for Chat tab (Batch-optimized: eliminates N+1 queries)
  */
 export async function getConversations() {
   const matches = await getMatches({ status: 'all' });
-  const conversations = [];
+  if (!matches || matches.length === 0) return [];
 
-  for (const m of matches) {
-    const msgs = await getMatchMessages(m.id);
+  const user = await getCurrentUser();
+  const currentUserId = user?.id;
+  const matchIds = matches.map((m) => m.id);
+
+  // Group messages map
+  const messagesByMatch = new Map();
+  matchIds.forEach((id) => messagesByMatch.set(id, []));
+
+  // Populate from local storage first for instant rendering
+  matchIds.forEach((id) => {
+    const local = getLocalMessages(id);
+    if (local && local.length > 0) {
+      messagesByMatch.set(id, local);
+    }
+  });
+
+  const sb = getSupabase();
+  if (sb && matchIds.length > 0) {
+    try {
+      const { data } = await queryWithRetry({
+        table: 'messages',
+        queryName: 'getConversationsMessagesBatch',
+        cacheKey: `messages:batch:${matchIds.slice().sort().join(',')}`,
+        queryFn: async (client) => {
+          return client
+            .from('messages')
+            .select('id, match_id, sender_id, content, is_read, created_at')
+            .in('match_id', matchIds)
+            .order('created_at', { ascending: true })
+            .order('id', { ascending: true });
+        }
+      });
+
+      if (Array.isArray(data)) {
+        data.forEach((msg) => {
+          const list = messagesByMatch.get(msg.match_id) || [];
+          if (!list.some((existing) => existing.id === msg.id)) {
+            list.push(msg);
+          }
+          messagesByMatch.set(msg.match_id, list);
+        });
+
+        // Persist batch to local cache
+        messagesByMatch.forEach((msgs, mId) => {
+          if (msgs.length > 0) saveLocalMessages(mId, msgs);
+        });
+      }
+    } catch (e) {
+      console.warn('[APEX Chat] Batch conversations messages fetch error:', e);
+    }
+  }
+
+  const conversations = matches.map((m) => {
+    const msgs = messagesByMatch.get(m.id) || [];
     const lastMsg = msgs.length > 0 ? msgs[msgs.length - 1] : null;
 
-    conversations.push({
+    return {
       match: m,
       lastMessage: lastMsg ? lastMsg.content : 'Chat unlocked. Agree venue and time!',
       lastTime: lastMsg ? lastMsg.created_at : m.created_at,
-      unreadCount: msgs.filter((msg) => !msg.is_read && msg.sender_id !== m.currentUserId).length
-    });
-  }
+      unreadCount: msgs.filter((msg) => !msg.is_read && msg.sender_id !== currentUserId).length
+    };
+  });
 
   return conversations.sort((a, b) => new Date(b.lastTime) - new Date(a.lastTime));
 }

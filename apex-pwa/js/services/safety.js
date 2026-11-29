@@ -10,7 +10,7 @@
  * - X6: Safety Reminder Component
  */
 
-import { getSupabase } from '../db.js';
+import { getSupabase, mutateWithTimeout } from '../db.js';
 import { getCurrentUser, signOut } from '../auth.js';
 
 const LOCAL_BLOCKED_KEY = 'apex_local_blocked_users';
@@ -48,10 +48,15 @@ export async function blockUser(targetUserId) {
   const sb = getSupabase();
   if (sb) {
     try {
-      await sb.from('blocked_users').insert({
-        user_id: user.id,
-        blocked_user_id: targetUserId,
-        created_at: new Date().toISOString()
+      await mutateWithTimeout({
+        table: 'blocked_users',
+        mutationName: 'blockUser',
+        mutateFn: (client) =>
+          client.from('blocked_users').insert({
+            user_id: user.id,
+            blocked_user_id: targetUserId,
+            created_at: new Date().toISOString()
+          })
       });
     } catch (e) {}
   }
@@ -114,11 +119,16 @@ export async function reportUser({ targetUserId, reason, details = '' }) {
   const sb = getSupabase();
   if (sb) {
     try {
-      await sb.from('reports').insert({
-        reporter_id: user.id,
-        reported_user_id: targetUserId,
-        reason,
-        details: report.details
+      await mutateWithTimeout({
+        table: 'reports',
+        mutationName: 'reportUser',
+        mutateFn: (client) =>
+          client.from('reports').insert({
+            reporter_id: user.id,
+            reported_user_id: targetUserId,
+            reason,
+            details: report.details
+          })
       });
     } catch (e) {}
   }
@@ -149,10 +159,18 @@ export async function unmatch(matchId, reason = 'Unmatched by player') {
   const sb = getSupabase();
   if (sb) {
     try {
-      await sb.from('matches').update({
-        status: 'cancelled',
-        cancelled_by_id: user.id
-      }).eq('id', matchId);
+      await mutateWithTimeout({
+        table: 'matches',
+        mutationName: `unmatch_${matchId}`,
+        mutateFn: (client) =>
+          client
+            .from('matches')
+            .update({
+              status: 'cancelled',
+              cancelled_by_id: user.id
+            })
+            .eq('id', matchId)
+      });
     } catch (e) {}
   }
 
@@ -170,11 +188,19 @@ export async function deleteAccount() {
   if (sb) {
     try {
       // Anonymize profile data
-      await sb.from('profiles').update({
-        full_name: 'Deleted Player',
-        photo_url: '',
-        is_deleted: true
-      }).eq('id', user.id);
+      await mutateWithTimeout({
+        table: 'profiles',
+        mutationName: `deleteAccount_${user.id}`,
+        mutateFn: (client) =>
+          client
+            .from('profiles')
+            .update({
+              full_name: 'Deleted Player',
+              photo_url: '',
+              is_deleted: true
+            })
+            .eq('id', user.id)
+      });
     } catch (e) {}
   }
 

@@ -106,15 +106,35 @@ export async function renderMatchesView(container) {
     });
   });
 
+  let activeTabRequestId = 0;
+
   async function renderActiveTab() {
+    const thisReqId = ++activeTabRequestId;
     mountEl.innerHTML = renderSkeletonList(2, 'card');
 
-    if (currentTab === 'active') {
-      await renderActiveMatches(mountEl);
-    } else if (currentTab === 'requests') {
-      await renderRequestsInbox(mountEl, () => renderActiveTab());
-    } else if (currentTab === 'past') {
-      await renderPastMatches(mountEl);
+    try {
+      if (currentTab === 'active') {
+        const matches = await getMatches({ status: 'active' });
+        if (thisReqId !== activeTabRequestId) return;
+        renderActiveMatches(mountEl, matches);
+      } else if (currentTab === 'requests') {
+        const inbox = await getRequestsInbox();
+        if (thisReqId !== activeTabRequestId) return;
+        renderRequestsInbox(mountEl, () => renderActiveTab(), inbox);
+      } else if (currentTab === 'past') {
+        const matches = await getMatches({ status: 'completed' });
+        if (thisReqId !== activeTabRequestId) return;
+        renderPastMatches(mountEl, matches);
+      }
+    } catch (err) {
+      if (thisReqId !== activeTabRequestId) return;
+      mountEl.innerHTML = `
+        <div class="card" style="text-align: center; padding: 24px 16px;">
+          <p style="color: var(--danger); font-size: 0.88rem; margin-bottom: 12px;">Failed to load matches. Please check your connection.</p>
+          <button id="btn-retry-tab" class="btn-pill btn-sm">Try again</button>
+        </div>
+      `;
+      mountEl.querySelector('#btn-retry-tab')?.addEventListener('click', () => renderActiveTab());
     }
   }
 
@@ -124,8 +144,8 @@ export async function renderMatchesView(container) {
 /**
  * Render Active ongoing matches
  */
-async function renderActiveMatches(mount) {
-  const matches = await getMatches({ status: 'active' });
+async function renderActiveMatches(mount, preloadedMatches = null) {
+  const matches = preloadedMatches || await getMatches({ status: 'active' });
 
   if (!matches || matches.length === 0) {
     mount.innerHTML = renderEmptyState({
@@ -176,8 +196,8 @@ async function renderActiveMatches(mount) {
 /**
  * Render Requests Inbox (Incoming & Sent)
  */
-async function renderRequestsInbox(mount, reload) {
-  const { incoming, sent } = await getRequestsInbox();
+async function renderRequestsInbox(mount, reload, preloadedInbox = null) {
+  const { incoming, sent } = preloadedInbox || await getRequestsInbox();
 
   const pendingIncoming = incoming.filter((r) => r.status === 'pending');
   const pastIncoming = incoming.filter((r) => r.status !== 'pending');
@@ -274,8 +294,8 @@ async function renderRequestsInbox(mount, reload) {
 /**
  * Render Past completed matches
  */
-async function renderPastMatches(mount) {
-  const matches = await getMatches({ status: 'completed' });
+async function renderPastMatches(mount, preloadedMatches = null) {
+  const matches = preloadedMatches || await getMatches({ status: 'completed' });
 
   if (!matches || matches.length === 0) {
     mount.innerHTML = renderEmptyState({

@@ -7,7 +7,7 @@
  */
 
 import { config, isSupabaseConfigured } from './config.js';
-import { getSupabase, ensureSessionReady } from './db.js';
+import { getSupabase, ensureSessionReady, queryWithRetry, mutateWithTimeout, resetSessionReady, clearMemoryCache } from './db.js';
 import { getAllSports } from './sports.js';
 import { SupabaseAuthAdapter } from './auth/supabase-adapter.js';
 import { DemoOtpAuthAdapter, DEMO_TEST_PHONE_NUMBERS } from './auth/demo-adapter.js';
@@ -206,13 +206,19 @@ export async function getCurrentProfile(forceRefresh = false) {
   const sb = getSupabase();
   if (sb) {
     try {
-      const { data, error } = await sb
-        .from('profiles')
-        .select('*')
-        .eq('id', user.id)
-        .maybeSingle();
+      const { data } = await queryWithRetry({
+        table: 'profiles',
+        queryName: `getProfile_${user.id}`,
+        cacheKey: `profile:${user.id}`,
+        queryFn: (client) =>
+          client
+            .from('profiles')
+            .select('id, phone, full_name, age, photo_url, sports_experience, sports_ratings, completion_percentage, created_at, updated_at')
+            .eq('id', user.id)
+            .maybeSingle()
+      });
 
-      if (data) {
+      if (data && data.id) {
         activeProfile = {
           ...data,
           completion_percentage: calculateProfileCompletion(data)
@@ -336,19 +342,22 @@ export async function saveProfileStep(updates) {
   const sb = getSupabase();
   if (sb) {
     try {
-      const { error } = await sb
-        .from('profiles')
-        .upsert({
-          id: user.id,
-          phone: merged.phone,
-          full_name: merged.full_name,
-          age: merged.age,
-          photo_url: merged.photo_url,
-          sports_experience: merged.sports_experience,
-          sports_ratings: merged.sports_ratings,
-          completion_percentage: merged.completion_percentage,
-          updated_at: new Date().toISOString()
-        });
+      const { error } = await mutateWithTimeout({
+        table: 'profiles',
+        mutationName: `saveProfileStep_${user.id}`,
+        mutateFn: (client) =>
+          client.from('profiles').upsert({
+            id: user.id,
+            phone: merged.phone,
+            full_name: merged.full_name,
+            age: merged.age,
+            photo_url: merged.photo_url,
+            sports_experience: merged.sports_experience,
+            sports_ratings: merged.sports_ratings,
+            completion_percentage: merged.completion_percentage,
+            updated_at: new Date().toISOString()
+          })
+      });
 
       if (error) {
         console.warn('[APEX Auth] Remote profile upsert error, persisting locally:', error);
@@ -426,5 +435,7 @@ export async function signOut() {
   activeUser = null;
   activeProfile = null;
   sessionStorage.clear();
+  resetSessionReady();
+  clearMemoryCache();
   notifyAuthChange(null, null);
 }
