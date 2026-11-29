@@ -1,0 +1,229 @@
+/**
+ * APEX In-App Notifications Service
+ * 
+ * - Delivers in-app alerts for:
+ *   1. New match requests
+ *   2. Accepted matches
+ *   3. Declined requests
+ *   4. New chat messages
+ *   5. Result reported
+ *   6. Result confirmed & Elo updated
+ * - Realtime push & in-memory caching
+ */
+
+import { queryWithRetry, subscribeToTable, getSupabase, clearMemoryCache } from '../db.js';
+import { getCurrentUser } from '../auth.js';
+
+const LOCAL_NOTIFS_KEY = 'apex_local_notifications';
+
+function getLocalNotifications() {
+  try {
+    const raw = localStorage.getItem(LOCAL_NOTIFS_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveLocalNotifications(notifs) {
+  try {
+    localStorage.setItem(LOCAL_NOTIFS_KEY, JSON.stringify(notifs));
+  } catch (e) {}
+}
+
+/**
+ * Quick toast alias
+ */
+export function showToast(msg, type = 'info') {
+  return showNotificationToast({ title: msg, body: '' });
+}
+
+/**
+ * Show a quick animated in-app notification toast
+ */
+export function showNotificationToast({ title, body, actionHash = null }) {
+  let toastContainer = document.getElementById('toast-container');
+  if (!toastContainer) {
+    toastContainer = document.createElement('div');
+    toastContainer.id = 'toast-container';
+    toastContainer.className = 'toast-container';
+    document.body.appendChild(toastContainer);
+  }
+
+  const toast = document.createElement('div');
+  toast.className = 'notification-toast';
+  toast.innerHTML = `
+    <div style="flex: 1;">
+      <strong style="font-size: 0.88rem; display: block; font-family: var(--font-heading);">${title}</strong>
+      <p style="font-size: 0.78rem; color: var(--muted); margin-top: 2px;">${body}</p>
+    </div>
+  `;
+
+  if (actionHash) {
+    toast.style.cursor = 'pointer';
+    toast.addEventListener('click', () => {
+      window.location.hash = actionHash;
+      toast.remove();
+    });
+  }
+
+  toastContainer.appendChild(toast);
+
+  // Auto-remove after 4 seconds
+  setTimeout(() => {
+    toast.classList.add('hiding');
+    setTimeout(() => toast.remove(), 300);
+  }, 4000);
+}
+
+/**
+ * Create a new notification
+ */
+export async function createNotification({ userId, type, title, body, data = {} }) {
+  const notif = {
+    id: `notif-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+    user_id: userId,
+    type,
+    title,
+    body,
+    data,
+    is_read: false,
+    created_at: new Date().toISOString()
+  };
+
+  const sb = getSupabase();
+  if (sb) {
+    try {
+      await sb.from('notifications').insert({
+        user_id: userId,
+        type,
+        title,
+        body,
+        data,
+        is_read: false
+      });
+    } catch (e) {
+      console.warn('[APEX Notifications] Supabase insert warning:', e);
+    }
+  }
+
+  // Local sync
+  const local = getLocalNotifications();
+  local.unshift(notif);
+  saveLocalNotifications(local);
+
+  return notif;
+}
+
+/**
+ * Get user's notifications
+ */
+export async function getUserNotifications(limit = 20) {
+  const user = await getCurrentUser();
+  if (!user) return [];
+
+  const sb = getSupabase();
+  if (sb) {
+    const { data } = await queryWithRetry({
+      table: 'notifications',
+      queryName: 'getUserNotifications',
+      cacheKey: `notifs:${user.id}:${limit}`,
+      queryFn: async (client) => {
+        return client
+          .from('notifications')
+          .select('*')
+          .eq('user_id', user.id)
+          .order('created_at', { ascending: false })
+          .limit(limit);
+      }
+    });
+
+    if (Array.isArray(data)) return data;
+  }
+
+  return getLocalNotifications().filter((n) => n.user_id === user.id).slice(0, limit);
+}
+
+export const getNotifications = getUserNotifications;
+
+/**
+ * Mark notification as read
+ */
+export async function markNotificationAsRead(id) {
+  const user = await getCurrentUser();
+  if (!user) return;
+
+  const sb = getSupabase();
+  if (sb) {
+    try {
+      await sb.from('notifications').update({ is_read: true }).eq('id', id).eq('user_id', user.id);
+    } catch (e) {}
+  }
+
+  const local = getLocalNotifications();
+  const idx = local.findIndex((n) => n.id === id);
+  if (idx !== -1) {
+    local[idx].is_read = true;
+    saveLocalNotifications(local);
+  }
+  clearMemoryCache('notifs:');
+}
+
+export const markNotificationRead = markNotificationAsRead;
+
+/**
+ * Mark all notifications as read for current user
+ */
+export async function markAllNotificationsAsRead() {
+  const user = await getCurrentUser();
+  if (!user) return;
+
+  const sb = getSupabase();
+  if (sb) {
+    try {
+      await sb.from('notifications').update({ is_read: true }).eq('user_id', user.id);
+    } catch (e) {}
+  }
+
+  const local = getLocalNotifications();
+  local.forEach((n) => {
+    if (n.user_id === user.id) n.is_read = true;
+  });
+  saveLocalNotifications(local);
+  clearMemoryCache('notifs:');
+}
+
+export const markAllRead = markAllNotificationsAsRead;
+
+/**
+ * Get count of unread notifications for current user
+ */
+export async function getUnreadNotificationCount() {
+  const user = await getCurrentUser();
+  if (!user) return 0;
+  const notifs = await getUserNotifications(50);
+  return notifs.filter((n) => !n.is_read).length;
+}
+
+/**
+ * Subscribe to realtime notifications for active user
+ */
+export function subscribeToUserNotifications(userId, onNotification) {
+  return subscribeToTable({
+    table: 'notifications',
+    filter: `user_id=eq.${userId}`,
+    onEvent: (payload) => {
+      if (payload.eventType === 'INSERT') {
+        const notif = payload.new;
+        showNotificationToast({
+          title: notif.title,
+          body: notif.body,
+          actionHash: notif.data?.match_id ? `#/chat/${notif.data.match_id}` : `#/matches`
+        });
+        if (typeof onNotification === 'function') {
+          onNotification(notif);
+        }
+      }
+    }
+  });
+}

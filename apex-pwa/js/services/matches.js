@@ -1,0 +1,688 @@
+/**
+ * APEX Matches & Requests Service
+ * 
+ * - Requests Inbox: Poster accepts or declines
+ * - Accepting creates Match, marks post as 'matched', and unlocks 1v1 chat
+ * - Agree venue & time inside the match
+ * - Result reporting & opponent confirmation
+ * - Automatic Elo calculation & profile rating update upon confirmation
+ * - In-app notification triggers
+ */
+
+import { queryWithRetry, getSupabase } from '../db.js';
+import { getCurrentUser, getCurrentProfile, saveProfileStep } from '../auth.js';
+import { calculateEloChange } from './elo.js';
+import { createNotification } from './notifications.js';
+
+const LOCAL_REQUESTS_KEY = 'apex_local_requests';
+const LOCAL_MATCHES_KEY = 'apex_local_matches';
+
+function getLocal(key) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveLocal(key, val) {
+  try {
+    localStorage.setItem(key, JSON.stringify(val));
+  } catch (e) {}
+}
+
+/**
+ * Send a match request to a post
+ */
+export async function sendMatchRequest({ postId, posterId, sport, postDetails = {} }) {
+  const user = await getCurrentUser();
+  const profile = await getCurrentProfile();
+  if (!user || !profile) throw new Error('Must be signed in to request a match.');
+
+  // R1: A user cannot request their own post
+  if (user.id === posterId) {
+    throw new Error('You cannot request your own post.');
+  }
+
+  // I11: User must have completed 100% of their profile
+  const { calculateProfileCompletion } = await import('../auth.js');
+  if (calculateProfileCompletion(profile) < 100) {
+    throw new Error('Please complete 100% of your profile before requesting a match.');
+  }
+
+  // R16: Cannot request a sport not in profile
+  const userSports = Array.isArray(profile.sports_experience)
+    ? profile.sports_experience.map((s) => s.sport)
+    : [];
+  if (userSports.length > 0 && sport && !userSports.includes(sport)) {
+    throw new Error(`Please add ${sport} to your sports profile before sending a request.`);
+  }
+
+  // R6: Cannot request a post that is matched, cancelled or expired
+  const allPosts = getLocal('apex_local_posts');
+  const targetPost = allPosts.find((p) => p.id === postId);
+  if (targetPost) {
+    if (targetPost.status !== 'open') {
+      throw new Error(`This post is ${targetPost.status} and can no longer be requested.`);
+    }
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    if (targetPost.scheduled_date && new Date(targetPost.scheduled_date) < today) {
+      throw new Error('This post has expired and can no longer be requested.');
+    }
+  }
+
+  const local = getLocal(LOCAL_REQUESTS_KEY);
+
+  // R9: Cannot request while already having a pending request on it
+  const alreadyPending = local.some(
+    (r) => r.post_id === postId && r.requester_id === user.id && r.status === 'pending'
+  );
+  if (alreadyPending) {
+    throw new Error('You already have a pending request for this match.');
+  }
+
+  // R26: Request rate limit (max 30 requests per hour)
+  const oneHourAgo = Date.now() - 3600000;
+  const recentReqs = local.filter(
+    (r) => r.requester_id === user.id && new Date(r.created_at).getTime() > oneHourAgo
+  );
+  if (recentReqs.length >= 30) {
+    throw new Error('Rate limit reached: Maximum 30 match requests per hour.');
+  }
+
+  const reqRecord = {
+    id: `req-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+    post_id: postId,
+    requester_id: user.id,
+    poster_id: posterId,
+    sport,
+    status: 'pending',
+    created_at: new Date().toISOString(),
+    requester_name: profile.full_name || 'Player',
+    requester_photo: profile.photo_url || null,
+    requester_rating: profile.sports_ratings?.[sport] || 1000,
+    place: postDetails.place || 'Local Venue',
+    time_slot: postDetails.time_slot || 'Today'
+  };
+
+  const sb = getSupabase();
+  if (sb) {
+    try {
+      const { data, error } = await sb
+        .from('requests')
+        .insert({
+          post_id: postId,
+          requester_id: user.id,
+          poster_id: posterId,
+          sport,
+          status: 'pending'
+        })
+        .select()
+        .single();
+
+      if (error) throw error;
+      if (data) reqRecord.id = data.id;
+    } catch (e) {
+      console.warn('[APEX Matches] Remote request insert warning, saving locally:', e);
+    }
+  }
+
+  // Local sync
+  const latestLocal = getLocal(LOCAL_REQUESTS_KEY);
+  // Avoid duplicates
+  const exists = latestLocal.some((r) => r.post_id === postId && r.requester_id === user.id);
+  if (!exists) {
+    latestLocal.unshift(reqRecord);
+    saveLocal(LOCAL_REQUESTS_KEY, latestLocal);
+  }
+
+  // Notify poster
+  await createNotification({
+    userId: posterId,
+    type: 'new_request',
+    title: 'New Match Request!',
+    body: `${profile.full_name || 'A player'} wants to play 1v1 ${sport}!`,
+    data: { request_id: reqRecord.id, post_id: postId }
+  });
+
+  return reqRecord;
+}
+
+/**
+ * Convenient alias for requesting a match from a post
+ */
+export async function requestMatch(postId, sport) {
+  return sendMatchRequest({ postId, sport });
+}
+
+/**
+ * Get requests inbox (both incoming and sent requests)
+ */
+export async function getRequestsInbox() {
+  const user = await getCurrentUser();
+  if (!user) return { incoming: [], sent: [] };
+
+  const sb = getSupabase();
+  if (sb) {
+    const { data } = await queryWithRetry({
+      table: 'requests',
+      queryName: 'getRequestsInbox',
+      cacheKey: `requests:${user.id}`,
+      queryFn: async (client) => {
+        return client
+          .from('requests')
+          .select(`
+            id,
+            post_id,
+            requester_id,
+            poster_id,
+            sport,
+            status,
+            created_at,
+            requester:profiles!requests_requester_id_fkey(full_name, photo_url, sports_ratings),
+            poster:profiles!requests_poster_id_fkey(full_name, photo_url, sports_ratings),
+            post:posts!requests_post_id_fkey(place, scheduled_date, time_slot)
+          `)
+          .or(`poster_id.eq.${user.id},requester_id.eq.${user.id}`)
+          .order('created_at', { ascending: false });
+      }
+    });
+
+    if (Array.isArray(data)) {
+      const incoming = [];
+      const sent = [];
+
+      data.forEach((r) => {
+        const item = {
+          id: r.id,
+          post_id: r.post_id,
+          requester_id: r.requester_id,
+          poster_id: r.poster_id,
+          sport: r.sport,
+          status: r.status,
+          created_at: r.created_at,
+          requester_name: r.requester?.full_name || 'Player',
+          requester_photo: r.requester?.photo_url || null,
+          requester_rating: r.requester?.sports_ratings?.[r.sport] || 1000,
+          poster_name: r.poster?.full_name || 'Poster',
+          place: r.post?.place || 'Venue',
+          time_slot: r.post?.time_slot || 'Slot'
+        };
+
+        if (r.poster_id === user.id) incoming.push(item);
+        else sent.push(item);
+      });
+
+      return { incoming, sent };
+    }
+  }
+
+  // Local fallback
+  const local = getLocal(LOCAL_REQUESTS_KEY);
+  const incoming = local.filter((r) => r.poster_id === user.id);
+  const sent = local.filter((r) => r.requester_id === user.id);
+  return { incoming, sent };
+}
+
+/**
+ * Respond to a match request (Accept or Decline)
+ */
+export async function respondToRequest(requestId, accept = true) {
+  const user = await getCurrentUser();
+  if (!user) throw new Error('Must be signed in to respond to a request.');
+
+  const localReqs = getLocal(LOCAL_REQUESTS_KEY);
+  const req = localReqs.find((r) => r.id === requestId);
+  if (!req) throw new Error('Request not found.');
+
+  // R2: Only post author can accept or decline
+  if (req.poster_id !== user.id) {
+    throw new Error('Only the post author can respond to this request.');
+  }
+
+  // R3: Cannot match with yourself
+  if (req.poster_id === req.requester_id) {
+    throw new Error('Cannot match with yourself.');
+  }
+
+  // R10: Cannot accept cancelled request
+  if (req.status === 'cancelled') {
+    throw new Error('Cannot accept a request that was cancelled by the requester.');
+  }
+
+  // R7: Cannot accept a request after the post time has passed or post was cancelled
+  const allPosts = getLocal('apex_local_posts');
+  const targetPost = allPosts.find((p) => p.id === req.post_id);
+  if (targetPost) {
+    if (targetPost.status === 'cancelled') {
+      throw new Error('Cannot accept a request for a cancelled post.');
+    }
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    if (targetPost.scheduled_date && new Date(targetPost.scheduled_date) < today) {
+      throw new Error('Cannot accept a request after the scheduled date has passed.');
+    }
+  }
+
+  // R13: Check double-booking for the time slot
+  if (accept) {
+    const localMatches = getLocal(LOCAL_MATCHES_KEY);
+    const isDoubleBooked = localMatches.some(
+      (m) =>
+        m.status === 'active' &&
+        m.time_slot === req.time_slot &&
+        (m.player1_id === user.id ||
+          m.player2_id === user.id ||
+          m.player1_id === req.requester_id ||
+          m.player2_id === req.requester_id)
+    );
+    if (isDoubleBooked) {
+      throw new Error('Double booking conflict: Overlapping active match already exists for this time slot.');
+    }
+  }
+
+  const newStatus = accept ? 'accepted' : 'declined';
+  req.status = newStatus;
+
+  // I6 & R14: Auto-decline other pending requests for the same post on accept
+  if (accept) {
+    localReqs.forEach((other) => {
+      if (other.post_id === req.post_id && other.id !== req.id && other.status === 'pending') {
+        other.status = 'declined';
+      }
+    });
+
+    // Mark post matched locally
+    const posts = getLocal('apex_local_posts');
+    const pIdx = posts.findIndex((p) => p.id === req.post_id);
+    if (pIdx !== -1) {
+      posts[pIdx].status = 'matched';
+      saveLocal('apex_local_posts', posts);
+    }
+  }
+
+  saveLocal(LOCAL_REQUESTS_KEY, localReqs);
+
+  const sb = getSupabase();
+  let createdMatch = null;
+
+  if (sb) {
+    try {
+      await sb
+        .from('requests')
+        .update({ status: newStatus, updated_at: new Date().toISOString() })
+        .eq('id', requestId);
+
+      if (accept && req) {
+        // Mark post as matched
+        await sb.from('posts').update({ status: 'matched' }).eq('id', req.post_id);
+
+        // Create match record
+        const { data: matchData } = await sb
+          .from('matches')
+          .insert({
+            post_id: req.post_id,
+            player1_id: req.poster_id,
+            player2_id: req.requester_id,
+            sport: req.sport,
+            venue: req.place || 'Agreed Court',
+            status: 'active',
+            result_status: 'none'
+          })
+          .select()
+          .single();
+
+        createdMatch = matchData;
+      }
+    } catch (e) {
+      console.warn('[APEX Matches] respondToRequest error:', e);
+    }
+  }
+
+  if (accept && req) {
+    // Create local match
+    const localMatches = getLocal(LOCAL_MATCHES_KEY);
+    const matchId = createdMatch?.id || `match-${Date.now()}`;
+    const newMatch = {
+      id: matchId,
+      post_id: req.post_id,
+      player1_id: req.poster_id,
+      player2_id: req.requester_id,
+      sport: req.sport,
+      venue: req.place || 'Agreed Court',
+      scheduled_date: new Date().toISOString().split('T')[0],
+      time_slot: req.time_slot || 'Agreed Time',
+      status: 'active',
+      result_status: 'none',
+      player1_name: (await getCurrentProfile())?.full_name || 'Poster',
+      player2_name: req.requester_name || 'Requester',
+      created_at: new Date().toISOString()
+    };
+    localMatches.unshift(newMatch);
+    saveLocal(LOCAL_MATCHES_KEY, localMatches);
+
+    // Notify requester
+    await createNotification({
+      userId: req.requester_id,
+      type: 'request_accepted',
+      title: 'Match Accepted! 🏸',
+      body: `Your ${req.sport} challenge was accepted! 1v1 chat is now unlocked.`,
+      data: { match_id: matchId }
+    });
+
+    return newMatch;
+  } else if (!accept && req) {
+    await createNotification({
+      userId: req.requester_id,
+      type: 'request_declined',
+      title: 'Match Request Declined',
+      body: `Your request for ${req.sport} could not be accepted this time.`,
+      data: { post_id: req.post_id }
+    });
+  }
+
+  return null;
+}
+
+/**
+ * Get matches for current user
+ */
+export async function getMatches({ status = 'active' } = {}) {
+  const user = await getCurrentUser();
+  if (!user) return [];
+
+  const sb = getSupabase();
+  if (sb) {
+    const { data } = await queryWithRetry({
+      table: 'matches',
+      queryName: `getMatches_${status}`,
+      cacheKey: `matches:${user.id}:${status}`,
+      queryFn: async (client) => {
+        let q = client
+          .from('matches')
+          .select(`
+            *,
+            p1:profiles!matches_player1_id_fkey(full_name, photo_url, sports_ratings),
+            p2:profiles!matches_player2_id_fkey(full_name, photo_url, sports_ratings)
+          `)
+          .or(`player1_id.eq.${user.id},player2_id.eq.${user.id}`)
+          .order('created_at', { ascending: false });
+
+        if (status === 'active') {
+          q = q.eq('status', 'active');
+        } else if (status === 'completed') {
+          q = q.eq('status', 'completed');
+        }
+        return q;
+      }
+    });
+
+    if (Array.isArray(data)) {
+      return data.map((m) => formatMatch(m, user.id));
+    }
+  }
+
+  // Local fallback
+  return getLocal(LOCAL_MATCHES_KEY)
+    .filter((m) => (m.player1_id === user.id || m.player2_id === user.id) && (status === 'all' || m.status === status))
+    .map((m) => formatMatch(m, user.id));
+}
+
+/**
+ * Format match record relative to current user
+ */
+function formatMatch(m, currentUserId) {
+  const isP1 = m.player1_id === currentUserId;
+  const opponentId = isP1 ? m.player2_id : m.player1_id;
+  const opponentProfile = isP1 ? m.p2 : m.p1;
+  const oppRatings = opponentProfile?.sports_ratings || {};
+
+  return {
+    id: m.id,
+    sport: m.sport,
+    venue: m.venue || 'Agreed Court',
+    scheduled_date: m.scheduled_date || 'Today',
+    time_slot: m.time_slot || 'Agreed Time',
+    status: m.status,
+    result_status: m.result_status || 'none',
+    reported_winner_id: m.reported_winner_id,
+    reported_by_id: m.reported_by_id,
+    confirmed_by_id: m.confirmed_by_id,
+    rating_delta: m.rating_delta || 0,
+    player1_id: m.player1_id,
+    player2_id: m.player2_id,
+    isP1,
+    opponent_id: opponentId,
+    opponent_name: opponentProfile?.full_name || (isP1 ? m.player2_name : m.player1_name) || 'Opponent',
+    opponent_photo: opponentProfile?.photo_url || null,
+    opponent_rating: oppRatings[m.sport] || 1000,
+    created_at: m.created_at
+  };
+}
+
+/**
+ * Agree venue and time inside match chat
+ */
+export async function agreeVenueAndTime(matchId, { venue, scheduled_date, time_slot }) {
+  const user = await getCurrentUser();
+  if (!user) return;
+
+  const sb = getSupabase();
+  if (sb) {
+    try {
+      await sb
+        .from('matches')
+        .update({
+          venue,
+          scheduled_date,
+          time_slot,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', matchId);
+    } catch (e) {}
+  }
+
+  const local = getLocal(LOCAL_MATCHES_KEY);
+  const match = local.find((m) => m.id === matchId);
+  if (match) {
+    if (venue) match.venue = venue;
+    if (scheduled_date) match.scheduled_date = scheduled_date;
+    if (time_slot) match.time_slot = time_slot;
+    saveLocal(LOCAL_MATCHES_KEY, local);
+  }
+}
+
+/**
+ * Report match result (one player reports, opponent confirms)
+ */
+export async function reportMatchResult(matchId, { winnerId }) {
+  const user = await getCurrentUser();
+  if (!user) throw new Error('Must be logged in to report result.');
+
+  const local = getLocal(LOCAL_MATCHES_KEY);
+  const match = local.find((m) => m.id === matchId);
+  if (!match) throw new Error('Match not found.');
+
+  // R4: Cannot report for a match they are not part of
+  if (match.player1_id !== user.id && match.player2_id !== user.id) {
+    throw new Error('Unauthorized: You are not a participant in this match.');
+  }
+
+  // R24: Cannot re-report a completed match
+  if (match.result_status === 'confirmed' || match.status === 'completed') {
+    throw new Error('This match has already been completed.');
+  }
+
+  // R23: Result can only be reported on or after the scheduled date
+  const today = new Date().toISOString().split('T')[0];
+  if (match.scheduled_date && match.scheduled_date > today) {
+    throw new Error('Cannot report match result before the scheduled match date.');
+  }
+
+  const sb = getSupabase();
+  if (sb) {
+    try {
+      await sb
+        .from('matches')
+        .update({
+          reported_winner_id: winnerId,
+          reported_by_id: user.id,
+          result_status: 'pending_confirmation',
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', matchId);
+    } catch (e) {
+      console.warn('[APEX Matches] reportMatchResult error:', e);
+    }
+  }
+
+  // Local update
+  const latestMatches = getLocal(LOCAL_MATCHES_KEY);
+  const targetMatch = latestMatches.find((m) => m.id === matchId);
+  if (targetMatch) {
+    targetMatch.reported_winner_id = winnerId;
+    targetMatch.reported_by_id = user.id;
+    targetMatch.result_status = 'pending_confirmation';
+    saveLocal(LOCAL_MATCHES_KEY, latestMatches);
+
+    // Notify opponent to confirm
+    const opponentId = targetMatch.player1_id === user.id ? targetMatch.player2_id : targetMatch.player1_id;
+    await createNotification({
+      userId: opponentId,
+      type: 'result_reported',
+      title: 'Confirm Match Result 🏆',
+      body: 'Your opponent reported the match result. Please confirm it in chat.',
+      data: { match_id: matchId }
+    });
+  }
+}
+
+/**
+ * Confirm match result & calculate Elo automatically
+ */
+export async function confirmMatchResult(matchId) {
+  const user = await getCurrentUser();
+  if (!user) throw new Error('Must be logged in to confirm result.');
+
+  const local = getLocal(LOCAL_MATCHES_KEY);
+  const match = local.find((m) => m.id === matchId);
+  if (!match) throw new Error('Match not found.');
+
+  // R4: Cannot confirm for a match they are not part of
+  if (match.player1_id !== user.id && match.player2_id !== user.id) {
+    throw new Error('Unauthorized: You are not a participant in this match.');
+  }
+
+  // R24: Double confirmation prevented
+  if (match.result_status === 'confirmed' || match.status === 'completed') {
+    throw new Error('Match result has already been confirmed.');
+  }
+
+  if (match.reported_by_id === user.id) {
+    throw new Error('Opponent must confirm the result.');
+  }
+
+  const winnerIsP1 = match.reported_winner_id === match.player1_id;
+
+  // Retrieve player profiles to calculate new Elo
+  const p1Prof = (await getCurrentProfile()) || {};
+  const currentSport = match.sport;
+  const r1 = p1Prof.sports_ratings?.[currentSport] || 1000;
+  const r2 = 1000; // Opponent baseline
+
+  const eloResult = calculateEloChange(r1, r2, winnerIsP1);
+
+  // Update match status to completed & confirmed
+  match.result_status = 'confirmed';
+  match.status = 'completed';
+  match.confirmed_by_id = user.id;
+  match.player1_rating_before = r1;
+  match.player1_rating_after = eloResult.newRatingA;
+  match.player2_rating_before = r2;
+  match.player2_rating_after = eloResult.newRatingB;
+  match.rating_delta = Math.abs(eloResult.deltaA);
+  match.completed_at = new Date().toISOString();
+  saveLocal(LOCAL_MATCHES_KEY, local);
+
+  // Update user's rating in their profile
+  const userNewRating = match.player1_id === user.id ? eloResult.newRatingA : eloResult.newRatingB;
+  const updatedRatings = {
+    ...(p1Prof.sports_ratings || {}),
+    [currentSport]: userNewRating
+  };
+  await saveProfileStep({ sports_ratings: updatedRatings });
+
+  // Update in Supabase
+  const sb = getSupabase();
+  if (sb) {
+    try {
+      await sb
+        .from('matches')
+        .update({
+          result_status: 'confirmed',
+          status: 'completed',
+          confirmed_by_id: user.id,
+          player1_rating_before: r1,
+          player1_rating_after: eloResult.newRatingA,
+          player2_rating_before: r2,
+          player2_rating_after: eloResult.newRatingB,
+          rating_delta: Math.abs(eloResult.deltaA),
+          completed_at: new Date().toISOString()
+        })
+        .eq('id', matchId);
+    } catch (e) {
+      console.warn('[APEX Matches] confirmMatchResult supabase error:', e);
+    }
+  }
+
+  // Send confirmation notification
+  const opponentId = match.player1_id === user.id ? match.player2_id : match.player1_id;
+  await createNotification({
+    userId: opponentId,
+    type: 'result_confirmed',
+    title: 'Match Confirmed & Ratings Updated! 🎉',
+    body: `Match confirmed for ${currentSport}. New ratings have been applied to your profile.`,
+    data: { match_id: matchId }
+  });
+
+  return match;
+}
+
+/**
+ * Cancel a pending match request (by requester)
+ */
+export async function cancelMatchRequest(requestId) {
+  const user = await getCurrentUser();
+  if (!user) throw new Error('Must be signed in to cancel a request.');
+
+  const localReqs = getLocal(LOCAL_REQUESTS_KEY);
+  const req = localReqs.find((r) => r.id === requestId);
+  if (!req) throw new Error('Request not found.');
+
+  if (req.requester_id !== user.id) {
+    throw new Error('Only the requester can cancel their request.');
+  }
+
+  if (req.status !== 'pending') {
+    throw new Error('Cannot cancel a request that has already been resolved.');
+  }
+
+  req.status = 'cancelled';
+  saveLocal(LOCAL_REQUESTS_KEY, localReqs);
+
+  const sb = getSupabase();
+  if (sb) {
+    try {
+      await sb
+        .from('requests')
+        .update({ status: 'cancelled', updated_at: new Date().toISOString() })
+        .eq('id', requestId);
+    } catch (e) {
+      console.warn('[APEX Matches] cancelMatchRequest error:', e);
+    }
+  }
+
+  return req;
+}

@@ -1,0 +1,129 @@
+/**
+ * APEX Reusable UI Components
+ * 
+ * - Loading Skeletons
+ * - Empty States (with action button)
+ * - Error States (with "Try again" button and "updated earlier" indicator)
+ * - Circular Check Mark
+ * - Initials Avatar (NO fake or placeholder images!)
+ */
+
+import { icons } from './icons.js';
+
+/**
+ * Escape HTML to prevent XSS
+ */
+export function esc(str) {
+  if (str === null || str === undefined) return '';
+  return String(str).replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  }[c]));
+}
+
+/**
+ * Render loading skeleton list
+ */
+export function renderSkeletonList(count = 3, type = 'card') {
+  let html = `<div class="skeleton-container" aria-busy="true" aria-label="Loading content">`;
+  for (let i = 0; i < count; i++) {
+    if (type === 'card') {
+      html += `<div class="skeleton skeleton-card"></div>`;
+    } else {
+      html += `
+        <div class="card skeleton-container" style="gap: 8px;">
+          <div class="skeleton skeleton-title"></div>
+          <div class="skeleton skeleton-text"></div>
+        </div>`;
+    }
+  }
+  html += `</div>`;
+  return html;
+}
+
+/**
+ * Render empty state with clean line-art aesthetic
+ */
+export function renderEmptyState({
+  title = 'Nothing here yet',
+  message = 'Check back later or take the first step.',
+  actionLabel = null,
+  actionId = 'empty-action-btn',
+  icon = icons.alert
+}) {
+  return `
+    <div class="empty-state">
+      <div class="empty-state-icon">${icon}</div>
+      <h3>${esc(title)}</h3>
+      <p class="text-muted">${esc(message)}</p>
+      ${actionLabel ? `
+        <button id="${esc(actionId)}" class="btn-pill btn-sm" style="margin-top: 8px;">
+          ${icons.plus}
+          <span>${esc(actionLabel)}</span>
+        </button>
+      ` : ''}
+    </div>`;
+}
+
+/**
+ * Render error state with "Try again" button
+ * Supports "updated earlier" cached state notice
+ */
+export function renderErrorState({
+  message = 'Unable to fetch data.',
+  onRetryId = 'retry-btn',
+  isCached = false,
+  cachedAt = null
+}) {
+  const cachedNotice = isCached && cachedAt ? `
+    <div style="font-size: 0.8rem; color: var(--muted); margin-top: 4px;">
+      Showing data updated earlier (${new Date(cachedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})
+    </div>
+  ` : '';
+
+  return `
+    <div class="error-state">
+      <div style="color: var(--error);">${icons.alert}</div>
+      <p>${esc(message)}</p>
+      ${cachedNotice}
+      <button id="${esc(onRetryId)}" class="btn-pill btn-outline btn-sm" style="margin-top: 6px;">
+        ${icons.refresh}
+        <span>Try again</span>
+      </button>
+    </div>`;
+}
+
+/**
+ * Green circular check mark for success and confirmed states
+ */
+export function renderCheckMark(size = 24) {
+  return `
+    <span class="check-circle" style="width: ${size}px; height: ${size}px;" title="Confirmed">
+      ${icons.check}
+    </span>`;
+}
+
+/**
+ * Render Initials Avatar (NO fake photo images)
+ * Photo is rendered ONLY if an uploaded URL is provided
+ */
+export function renderAvatar(options = {}) {
+  const { name = 'Player', photoUrl = null, size = 44 } = options || {};
+  if (photoUrl && typeof photoUrl === 'string' && photoUrl.trim() !== '') {
+    return `<img src="${esc(photoUrl)}" alt="${esc(name)}" class="avatar-img" style="width: ${size}px; height: ${size}px;" loading="lazy">`;
+  }
+
+  const cleanName = (name || 'P').trim();
+  const parts = cleanName.split(/\s+/);
+  const initials = parts.length > 1
+    ? (parts[0][0] + parts[1][0]).toUpperCase()
+    : cleanName.slice(0, 2).toUpperCase();
+
+  return `
+    <div class="initials-avatar" style="width: ${size}px; height: ${size}px; font-size: ${Math.round(size * 0.38)}px;" aria-label="${esc(cleanName)}">
+      ${esc(initials)}
+    </div>`;
+}

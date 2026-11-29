@@ -1,0 +1,310 @@
+/**
+ * APEX Home View
+ * 
+ * - Artistic line-art layout with ambient court SVG background
+ * - Hero section: "FIND YOUR MATCH" chip + "Pick a sport, find your player."
+ * - 3x2 Grid of tilted diagonal cards (Badminton, Tennis, Pickleball, Cricket, Table Tennis, Snooker)
+ *   with even spacing on desktop and responsive mobile sizing
+ * - Real live open post counters per sport
+ * - Infinite animated marquee strip
+ * - Recent posts horizontal snap scrolling row with real DB integration
+ * - "+ Post a game" triggers
+ */
+
+import { getAllSports } from '../sports.js';
+import { icons } from '../icons.js';
+import { esc, renderAvatar, renderEmptyState } from '../components.js';
+import { getCurrentUser } from '../auth.js';
+import { showLoginSheet } from '../auth/login-sheet.js';
+import { getOpenPostsCountBySport, getRecentPosts } from '../services/posts.js';
+import { sendMatchRequest, requestMatch } from '../services/matches.js';
+import { showToast, showNotificationToast } from '../services/notifications.js';
+import { showPostGameModal } from './post-game.js';
+
+const SPORTS_DATA = [
+  {
+    id: 'badminton',
+    name: 'Badminton',
+    svg: '<circle cx="24" cy="39" r="5" class="a"/><path d="M20 35 13 9M28 35l7-26M24 34V9M13 9Q24 3 35 9M16.5 22h15"/>',
+    gif: 'assets/sports/badminton.gif',
+    cls: '',
+    bg: 'var(--bg)'
+  },
+  {
+    id: 'tennis',
+    name: 'Tennis',
+    svg: '<circle cx="24" cy="24" r="17"/><path class="a" d="M9 14q11 10 0 20M39 14q-11 10 0 20"/>',
+    gif: 'assets/sports/tennis.gif',
+    cls: 'g',
+    bg: 'var(--accent)'
+  },
+  {
+    id: 'pickleball',
+    name: 'Pickleball',
+    svg: '<circle cx="24" cy="24" r="17"/><g class="a"><circle cx="24" cy="14" r="1.6"/><circle cx="16" cy="20" r="1.6"/><circle cx="32" cy="20" r="1.6"/><circle cx="24" cy="25" r="1.6"/><circle cx="15" cy="30" r="1.6"/><circle cx="33" cy="30" r="1.6"/><circle cx="24" cy="35" r="1.6"/></g>',
+    gif: 'assets/sports/pickleball.gif',
+    cls: 'k',
+    bg: 'var(--text)'
+  },
+  {
+    id: 'cricket',
+    name: 'Cricket',
+    svg: '<path d="M27 17l6 6-16 17q-4 1-6-3Z"/><path d="M27 17 36 8"/><circle class="a" cx="38" cy="36" r="4"/>',
+    gif: 'assets/sports/cricket.gif',
+    cls: 'g',
+    bg: 'var(--accent)'
+  },
+  {
+    id: 'tabletennis',
+    name: 'Table Tennis',
+    svg: '<circle cx="20" cy="20" r="12"/><path d="M29 29l9 10"/><circle class="a" cx="38" cy="11" r="3.5"/>',
+    gif: 'assets/sports/tabletennis.gif',
+    cls: 'k',
+    bg: 'var(--text)'
+  },
+  {
+    id: 'snooker',
+    name: 'Snooker',
+    svg: '<circle cx="31" cy="31" r="9"/><circle class="a" cx="31" cy="31" r="3"/><path d="M6 6l13 13"/><circle cx="35" cy="12" r="5"/>',
+    gif: 'assets/sports/snooker.gif',
+    cls: '',
+    bg: 'var(--bg)'
+  }
+];
+
+export async function renderHomeView(container) {
+  container.innerHTML = `
+    <!-- Hero Section -->
+    <section class="hero">
+      <div class="hero-top-row">
+        <span class="chip">FIND YOUR MATCH</span>
+        <button id="btn-post-game" class="btn-pill btn-sm" aria-label="Post a game">
+          ${icons.plus}
+          <span>+ Post a game</span>
+        </button>
+      </div>
+      <h1>Pick a sport,<br>find <span>your player.</span></h1>
+      <p class="sub">Tap a sport to see who’s posted a game.</p>
+    </section>
+
+    <!-- 3x2 Sports Grid with Tilted Diagonal Cards (Icons on mobile, GIFs on desktop) -->
+    <main class="grid sports-grid" id="grid" role="region" aria-label="Available sports">
+      ${SPORTS_DATA.map((sport, i) => `
+        <a href="#/sport/${esc(sport.id)}" 
+           class="tile sport-tile ${sport.cls}" 
+           style="--i: ${i}; --c: ${sport.bg};" 
+           data-sport="${esc(sport.id)}" 
+           id="tile-${esc(sport.id)}"
+           aria-label="${esc(sport.name)}">
+          <div class="ic">
+            <svg class="sport-svg-icon" viewBox="0 0 48 48">${sport.svg}</svg>
+            <img class="sport-gif-icon" src="${esc(sport.gif)}" alt="${esc(sport.name)} player" loading="lazy" />
+          </div>
+          <b>${esc(sport.name)}</b>
+          <span class="tile-count open-count" id="count-${esc(sport.id)}">0 open</span>
+        </a>
+      `).join('')}
+    </main>
+
+    <!-- Infinite Scrolling Marquee Strip -->
+    <div class="mq" aria-hidden="true">
+      <div id="mq">
+        ${['Badminton', 'Tennis', 'Pickleball', 'Cricket', 'Table Tennis', 'Snooker',
+           'Badminton', 'Tennis', 'Pickleball', 'Cricket', 'Table Tennis', 'Snooker',
+           'Badminton', 'Tennis', 'Pickleball', 'Cricket', 'Table Tennis', 'Snooker']
+          .map(s => `<span>${s}<i></i></span>`).join('')}
+      </div>
+    </div>
+
+    <!-- Recent Posts Section (Horizontal Snap Scrolling) -->
+    <section class="recent-posts-section" id="recent-posts-section">
+      <div class="section-header" style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px;">
+        <div>
+          <span class="label-upper">Discovery</span>
+          <h2 style="font-size: 1.3rem; margin-top: 2px;">Recent Open Posts</h2>
+        </div>
+        <span class="text-muted" style="font-size: 0.82rem;">Scroll horizontally →</span>
+      </div>
+
+      <div class="h-scroll-row" id="recent-posts-row" role="region" aria-label="Recent open posts">
+        <div style="min-width: 100%; width: 100%;">
+          ${renderEmptyState({
+            title: 'No open games right now',
+            message: 'Be the first to post a game and find an opponent nearby!',
+            actionLabel: 'Post a game',
+            actionId: 'empty-post-cta',
+            icon: icons.matches
+          })}
+        </div>
+      </div>
+    </section>
+
+    <!-- About APEX Section (Visible in both Mobile and Desktop) -->
+    <section class="about-apex-section" id="about-apex-section" aria-label="About APEX">
+      <div class="about-header">
+        <span class="chip">WHY WE BUILT APEX</span>
+        <h2>Your game shouldn’t wait.<br><span>Discover. Match. Compete.</span></h2>
+        <p class="about-lead">
+          Despite the growing number of people eager to play sports, solo players struggle to find nearby partners with similar skill levels and matching schedules. APEX bridges this gap — transforming solo enthusiasts into active competitors through balanced 1v1 matchmaking.
+        </p>
+      </div>
+
+      <div class="about-grid">
+        <div class="about-card">
+          <div class="about-card-badge">01 · MATCHMAKING</div>
+          <h3>Smart Skill-Based Matching</h3>
+          <p>Connects solo players instantly based on <b>Sport · Skill · Place · Time</b> so every match is competitive, balanced, and fun.</p>
+        </div>
+
+        <div class="about-card highlight">
+          <div class="about-card-badge">02 · ELO PROGRESSION</div>
+          <h3>Chess-Inspired Rating</h3>
+          <p>Every win elevates your ranking. As your game sharpens, you unlock higher-level opponents and climb the local leaderboard.</p>
+        </div>
+
+        <div class="about-card">
+          <div class="about-card-badge">03 · SAFE & INCLUSIVE</div>
+          <h3>Verified 1v1 Community</h3>
+          <p>Seamless phone OTP onboarding, zero friction, and safe direct communication — built for urban professionals, students, and newcomers.</p>
+        </div>
+      </div>
+
+      <div class="about-footer-card">
+        <div class="about-quote">
+          “Turning solo sports enthusiasts into active, connected competitors — one match at a time.”
+        </div>
+        <div class="about-team">
+          <span class="team-label">FOUNDED & CRAFTED BY</span>
+          <div class="team-names">
+            <span class="team-member">Muni Chandrasekar Reddy</span>
+            <span class="team-dot">•</span>
+            <span class="team-member">Bala Roshini</span>
+            <span class="team-dot">•</span>
+            <span class="team-member">Rajavinothan M.R</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  `;
+
+  // Attach "+ Post a game" handlers
+  container.querySelector('#btn-post-game')?.addEventListener('click', () => {
+    showPostGameModal({ onComplete: () => renderHomeView(container) });
+  });
+
+  container.querySelector('#empty-post-cta')?.addEventListener('click', () => {
+    showPostGameModal({ onComplete: () => renderHomeView(container) });
+  });
+
+  // Load real counts asynchronously
+  loadSportCounts(container);
+
+  // Load recent posts into horizontal snap row
+  loadRecentPostsRow(container);
+}
+
+/**
+ * Fetch and populate counts for the 3x2 sport grid
+ */
+async function loadSportCounts(container) {
+  try {
+    const counts = await getOpenPostsCountBySport();
+    Object.entries(counts).forEach(([sportId, count]) => {
+      const el = container.querySelector(`#count-${sportId}`);
+      if (el) {
+        el.textContent = `${count} open`;
+        el.style.opacity = '1';
+      }
+    });
+  } catch (e) {
+    console.warn('[APEX Home] Could not load counts:', e);
+  }
+}
+
+/**
+ * Fetch and render horizontal scrolling post cards
+ */
+async function loadRecentPostsRow(container) {
+  const row = container.querySelector('#recent-posts-row');
+  if (!row) return;
+
+  try {
+    const { posts } = await getRecentPosts(10);
+    if (!posts || posts.length === 0) return; // leave empty state
+
+    row.innerHTML = posts.map((post) => `
+      <div class="post-card">
+        <div class="post-card-header">
+          <div style="display: flex; align-items: center; gap: 8px;">
+            ${renderAvatar({ name: post.poster_name, photoUrl: post.poster_photo, size: 36 })}
+            <div>
+              <strong style="font-size: 0.88rem; display: block;">${esc(post.poster_name)}</strong>
+              <span style="font-size: 0.72rem; color: var(--muted); text-transform: capitalize;">
+                ${esc(post.sport)} · Rating ${post.poster_rating}
+              </span>
+            </div>
+          </div>
+          <span class="skill-badge ${esc(post.skill_level)}">${esc(post.skill_level.toUpperCase())}</span>
+        </div>
+
+        <div class="post-card-meta">
+          <div class="meta-item">
+            <span class="label-upper" style="font-size: 0.65rem;">PLACE</span>
+            <span class="value" style="font-size: 0.82rem;">${esc(post.place)}</span>
+          </div>
+          <div class="meta-item">
+            <span class="label-upper" style="font-size: 0.65rem;">TIME</span>
+            <span class="value" style="font-size: 0.82rem;">${esc(post.scheduled_date)}</span>
+          </div>
+        </div>
+
+        ${post.note ? `
+          <p style="font-size: 0.78rem; color: var(--muted); line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+            "${esc(post.note)}"
+          </p>
+        ` : ''}
+
+        <button class="btn-pill btn-block btn-sm btn-request-recent" data-sport="${esc(post.sport)}" data-post-id="${esc(post.id)}">
+          <span>Request to play</span>
+          ${icons.chevronRight}
+        </button>
+      </div>
+    `).join('');
+
+    // Attach request handlers
+    row.querySelectorAll('.btn-request-recent').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const user = await getCurrentUser();
+        const postId = btn.getAttribute('data-post-id');
+        const sport = btn.getAttribute('data-sport');
+
+        if (!user) {
+          showLoginSheet({
+            pendingActionDesc: 'request to play',
+            onComplete: async () => {
+              try {
+                await requestMatch(postId, sport);
+                showToast('Match request sent!');
+              } catch (err) {
+                showToast(err.message || 'Request failed', 'error');
+              }
+            }
+          });
+          return;
+        }
+
+        try {
+          btn.disabled = true;
+          await requestMatch(postId, sport);
+          showToast('Match request sent!');
+          btn.textContent = 'Requested ✓';
+        } catch (err) {
+          btn.disabled = false;
+          showToast(err.message || 'Request failed', 'error');
+        }
+      });
+    });
+  } catch (err) {
+    console.warn('[APEX Home] Could not load recent posts:', err);
+  }
+}

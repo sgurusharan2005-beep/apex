@@ -1,0 +1,311 @@
+/**
+ * APEX Main Application Entry Point
+ * 
+ * - App shell management & routing
+ * - Bottom navigation tab switching (Home, Matches, Chat, Profile)
+ * - Splash screen lifecycle with logo
+ * - PWA registration & install prompt handler
+ * - Online / offline connectivity monitoring
+ */
+
+import { checkConfigStatus } from './config.js';
+import { ensureSessionReady } from './db.js';
+import { getCurrentUser } from './auth.js';
+import { showLoginSheet } from './auth/login-sheet.js';
+import { renderHomeView } from './views/home.js';
+import { renderMatchesView } from './views/matches.js';
+import { renderChatView } from './views/chat.js';
+import { renderChatDetailView } from './views/chat-detail.js';
+import { renderProfileView } from './views/profile.js';
+import { renderSportDiscoveryView } from './views/sport-discovery.js';
+import { showPostGameModal } from './views/post-game.js';
+import { subscribeToUserNotifications } from './services/notifications.js';
+
+// DOM Elements
+const $appContent = document.getElementById('app-content');
+const $splash = document.getElementById('splash-screen');
+const $statusBanner = document.getElementById('status-banner');
+const $installBtn = document.getElementById('btn-install-app');
+const $navTabs = document.querySelectorAll('.nav-tab');
+
+// Deferred install prompt for PWA
+let deferredInstallPrompt = null;
+
+/**
+ * Route table
+ */
+const routes = {
+  '': renderHomeView,
+  'matches': renderMatchesView,
+  'chat': renderChatView,
+  'messages': renderChatView,
+  'profile': renderProfileView
+};
+
+/**
+ * Router dispatcher
+ */
+function handleRoute() {
+  const hash = window.location.hash.replace('#/', '').replace('#', '').trim();
+  const segments = hash.split('/');
+  const baseRoute = segments[0];
+  const container = document.getElementById('app-content') || $appContent;
+
+  if (container) {
+    if (baseRoute === 'sport') {
+      const sportId = segments[1] || 'badminton';
+      renderSportDiscoveryView(container, sportId);
+    } else if (baseRoute === 'post-game') {
+      renderHomeView(container);
+      showPostGameModal({ onComplete: () => { window.location.hash = '#/'; } });
+    } else if (baseRoute === 'recent-posts') {
+      renderHomeView(container).then(() => {
+        setTimeout(() => {
+          const el = document.getElementById('recent-posts-section');
+          if (el) el.scrollIntoView({ behavior: 'smooth' });
+        }, 100);
+      });
+    } else if ((baseRoute === 'chat' || baseRoute === 'messages') && segments[1]) {
+      renderChatDetailView(container, segments[1]);
+    } else {
+      const renderFn = routes[baseRoute] || renderHomeView;
+      Promise.resolve(renderFn(container)).catch((err) => {
+        console.error('[APEX Router render error]:', err);
+      });
+    }
+  }
+
+  // Update bottom navigation tabs (Home, Matches, Messages, Profile)
+  const navTabs = document.querySelectorAll('.nav-tab');
+  navTabs.forEach((tab) => {
+    const tabRoute = tab.getAttribute('data-route');
+    const isHomeContext = (tabRoute === '' && (baseRoute === '' || baseRoute === 'sport' || baseRoute === 'post-game' || baseRoute === 'recent-posts'));
+    const isChatContext = ((tabRoute === 'chat' || tabRoute === 'messages') && (baseRoute === 'chat' || baseRoute === 'messages'));
+    const isExactMatch = (tabRoute !== '' && tabRoute === baseRoute);
+    const isActive = isHomeContext || isChatContext || isExactMatch;
+    
+    tab.classList.toggle('active', isActive);
+    tab.setAttribute('aria-selected', isActive ? 'true' : 'false');
+  });
+
+  // Update desktop dropdown menu active items (Home, Matches, Messages, Profile)
+  const dropdownItems = document.querySelectorAll('#desktop-dropdown .dropdown-item');
+  dropdownItems.forEach((item) => {
+    const itemRoute = item.getAttribute('data-route');
+    const isHomeContext = (itemRoute === '' && (baseRoute === '' || baseRoute === 'sport' || baseRoute === 'post-game'));
+    const isChatContext = ((itemRoute === 'chat' || itemRoute === 'messages') && (baseRoute === 'chat' || baseRoute === 'messages'));
+    const isExactMatch = (itemRoute !== '' && itemRoute === baseRoute);
+    item.classList.toggle('active', isHomeContext || isChatContext || isExactMatch);
+  });
+
+  if (baseRoute !== 'recent-posts') {
+    window.scrollTo(0, 0);
+  }
+}
+
+/**
+ * Setup Desktop Navigation (Hamburger & Dropdown strictly for desktop)
+ */
+function initDesktopNavigation() {
+  const $hamburger = document.getElementById('desktop-hamburger');
+  const $dropdown = document.getElementById('desktop-dropdown');
+  const $menuWrap = document.getElementById('desktop-menu-wrap');
+  const $headerPostBtn = document.getElementById('btn-header-post');
+
+  window.toggleDesktopDropdown = function(event) {
+    if (event && event.stopPropagation) {
+      event.stopPropagation();
+    }
+    const menu = document.getElementById('desktop-dropdown');
+    const btn = document.getElementById('desktop-hamburger');
+    if (!menu) return;
+    const isOpen = menu.classList.contains('show');
+    if (isOpen) {
+      menu.classList.remove('show');
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+    } else {
+      menu.classList.add('show');
+      if (btn) btn.setAttribute('aria-expanded', 'true');
+    }
+  };
+
+  window.closeDesktopDropdown = function() {
+    const menu = document.getElementById('desktop-dropdown');
+    const btn = document.getElementById('desktop-hamburger');
+    if (menu) menu.classList.remove('show');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  };
+
+  // Close when clicking outside
+  document.addEventListener('click', (e) => {
+    if ($menuWrap && !$menuWrap.contains(e.target)) {
+      window.closeDesktopDropdown();
+    }
+  });
+
+  // Close on ESC key
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      window.closeDesktopDropdown();
+      if ($hamburger) $hamburger.focus();
+    }
+  });
+
+  // Clicking dropdown items closes menu
+  if ($dropdown) {
+    $dropdown.querySelectorAll('.dropdown-item').forEach((item) => {
+      item.addEventListener('click', () => {
+        window.closeDesktopDropdown();
+      });
+    });
+  }
+
+  if ($headerPostBtn) {
+    $headerPostBtn.addEventListener('click', () => {
+      showPostGameModal({ onComplete: () => handleRoute() });
+    });
+  }
+}
+
+/**
+ * Dismiss splash screen smoothly
+ */
+function dismissSplash() {
+  const splash = document.getElementById('splash-screen');
+  if (!splash) return;
+  splash.classList.add('hidden');
+  setTimeout(() => {
+    splash.style.display = 'none';
+  }, 400);
+}
+
+/**
+ * Setup connectivity status listeners
+ */
+function initConnectivity() {
+  function updateStatus() {
+    if (!navigator.onLine) {
+      $statusBanner.textContent = 'You are offline. Showing cached content.';
+      $statusBanner.className = 'status-banner offline';
+    } else {
+      $statusBanner.textContent = '';
+      $statusBanner.className = 'status-banner';
+    }
+  }
+
+  window.addEventListener('online', updateStatus);
+  window.addEventListener('offline', updateStatus);
+  updateStatus();
+}
+
+/**
+ * Setup PWA installation prompt
+ */
+function initPwaInstall() {
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    if ($installBtn) {
+      $installBtn.style.display = 'inline-flex';
+    }
+  });
+
+  if ($installBtn) {
+    $installBtn.addEventListener('click', async () => {
+      if (!deferredInstallPrompt) return;
+      deferredInstallPrompt.prompt();
+      const { outcome } = await deferredInstallPrompt.userChoice;
+      console.log(`[APEX PWA] User install choice: ${outcome}`);
+      deferredInstallPrompt = null;
+      $installBtn.style.display = 'none';
+    });
+  }
+
+  window.addEventListener('appinstalled', () => {
+    console.log('[APEX PWA] App installed successfully');
+    if ($installBtn) $installBtn.style.display = 'none';
+  });
+}
+
+/**
+ * Register Service Worker for PWA
+ */
+function registerServiceWorker() {
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker
+        .register('./sw.js')
+        .then((reg) => {
+          console.log('[APEX PWA] Service Worker registered with scope:', reg.scope);
+        })
+        .catch((err) => {
+          console.warn('[APEX PWA] Service Worker registration failed:', err);
+        });
+    });
+  }
+}
+
+/**
+ * App initialization
+ */
+async function initApp() {
+  console.log('[APEX] Starting Foundation Phase 1...');
+  
+  // Guarantee splash screen dismisses promptly
+  setTimeout(dismissSplash, 600);
+
+  checkConfigStatus();
+  initConnectivity();
+  initDesktopNavigation();
+  initPwaInstall();
+  registerServiceWorker();
+
+  // Profile icon guest gate (B4: guest tapping profile icon opens login sheet)
+  const $topbarProfile = document.getElementById('topbar-profile');
+  if ($topbarProfile) {
+    $topbarProfile.addEventListener('click', async (e) => {
+      const user = await getCurrentUser();
+      if (!user) {
+        e.preventDefault();
+        showLoginSheet({
+          onComplete: () => {
+            window.location.hash = '#/profile';
+          },
+          pendingActionDesc: 'view and edit your profile'
+        });
+      }
+    });
+  }
+
+  // Listen to hash changes for routing
+  window.addEventListener('hashchange', handleRoute);
+
+  try {
+    handleRoute();
+  } catch (err) {
+    console.error('[APEX Router initial error]:', err);
+  } finally {
+    dismissSplash();
+  }
+
+  // Non-blocking background session initialization
+  ensureSessionReady().then(async () => {
+    try {
+      const user = await getCurrentUser();
+      if (user) {
+        subscribeToUserNotifications(user.id);
+      }
+    } catch (e) {
+      console.warn('[APEX] Session check non-blocking error:', e);
+    }
+  }).catch((e) => {
+    console.warn('[APEX] Session readiness check error:', e);
+  });
+}
+
+// Boot on DOM ready
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initApp);
+} else {
+  initApp();
+}

@@ -1,0 +1,20 @@
+# Dependencies
+node_modules/
+apex-pwa/node_modules/
+
+# Environment and secrets
+.env
+.env.local
+.env.*.local
+
+# Logs and test artifacts
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+apex-pwa/demo-otp-screen.png
+
+# OS metadata
+.DS_Store
+Thumbs.db

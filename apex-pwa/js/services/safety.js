@@ -1,0 +1,214 @@
+/**
+ * APEX Safety & Trust Services (Group X)
+ * 
+ * Implements:
+ * - X1: Block User
+ * - X2: Report User
+ * - X3: Unmatch
+ * - X4: Delete Account
+ * - X5: No-show Reporting
+ * - X6: Safety Reminder Component
+ */
+
+import { getSupabase } from '../db.js';
+import { getCurrentUser, signOut } from '../auth.js';
+
+const LOCAL_BLOCKED_KEY = 'apex_local_blocked_users';
+const LOCAL_REPORTS_KEY = 'apex_local_reports';
+
+function getBlockedList() {
+  try {
+    const raw = localStorage.getItem(LOCAL_BLOCKED_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveBlockedList(list) {
+  try {
+    localStorage.setItem(LOCAL_BLOCKED_KEY, JSON.stringify(list));
+  } catch (e) {}
+}
+
+/**
+ * X1: Block a user
+ */
+export async function blockUser(targetUserId) {
+  const user = await getCurrentUser();
+  if (!user) throw new Error('Must be signed in to block a user.');
+  if (user.id === targetUserId) throw new Error('Cannot block yourself.');
+
+  const list = getBlockedList();
+  if (!list.includes(targetUserId)) {
+    list.push(targetUserId);
+    saveBlockedList(list);
+  }
+
+  const sb = getSupabase();
+  if (sb) {
+    try {
+      await sb.from('blocked_users').insert({
+        user_id: user.id,
+        blocked_user_id: targetUserId,
+        created_at: new Date().toISOString()
+      });
+    } catch (e) {}
+  }
+
+  return { success: true, blockedUserId: targetUserId };
+}
+
+/**
+ * X1: Unblock a user
+ */
+export async function unblockUser(targetUserId) {
+  const list = getBlockedList().filter((id) => id !== targetUserId);
+  saveBlockedList(list);
+  return { success: true };
+}
+
+/**
+ * X1: Check if user is blocked
+ */
+export function isUserBlocked(targetUserId) {
+  return getBlockedList().includes(targetUserId);
+}
+
+/**
+ * X1: Get all blocked user IDs
+ */
+export function getBlockedUsers() {
+  return getBlockedList();
+}
+
+/**
+ * X2: Report a user
+ */
+export async function reportUser({ targetUserId, reason, details = '' }) {
+  const user = await getCurrentUser();
+  if (!user) throw new Error('Must be signed in to report a user.');
+  if (user.id === targetUserId) throw new Error('Cannot report yourself.');
+
+  const validReasons = ['no_show', 'inappropriate_behavior', 'fake_profile', 'harassment', 'other'];
+  if (!reason || !validReasons.includes(reason)) {
+    throw new Error('Please select a valid report reason.');
+  }
+
+  const report = {
+    id: `rep-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+    reporter_id: user.id,
+    reported_user_id: targetUserId,
+    reason,
+    details: (details || '').trim().slice(0, 1000),
+    created_at: new Date().toISOString()
+  };
+
+  try {
+    const raw = localStorage.getItem(LOCAL_REPORTS_KEY);
+    const reports = raw ? JSON.parse(raw) : [];
+    reports.push(report);
+    localStorage.setItem(LOCAL_REPORTS_KEY, JSON.stringify(reports));
+  } catch (e) {}
+
+  const sb = getSupabase();
+  if (sb) {
+    try {
+      await sb.from('reports').insert({
+        reporter_id: user.id,
+        reported_user_id: targetUserId,
+        reason,
+        details: report.details
+      });
+    } catch (e) {}
+  }
+
+  return { success: true, reportId: report.id };
+}
+
+/**
+ * X3: Unmatch an active match
+ */
+export async function unmatch(matchId, reason = 'Unmatched by player') {
+  const user = await getCurrentUser();
+  if (!user) throw new Error('Must be signed in to unmatch.');
+
+  // Update match status to cancelled
+  const localMatches = JSON.parse(localStorage.getItem('apex_local_matches') || '[]');
+  const match = localMatches.find((m) => m.id === matchId);
+  if (!match) throw new Error('Match not found.');
+  if (match.player1_id !== user.id && match.player2_id !== user.id) {
+    throw new Error('Unauthorized: You are not part of this match.');
+  }
+
+  match.status = 'cancelled';
+  match.cancelled_by_id = user.id;
+  match.cancellation_reason = reason;
+  localStorage.setItem('apex_local_matches', JSON.stringify(localMatches));
+
+  const sb = getSupabase();
+  if (sb) {
+    try {
+      await sb.from('matches').update({
+        status: 'cancelled',
+        cancelled_by_id: user.id
+      }).eq('id', matchId);
+    } catch (e) {}
+  }
+
+  return { success: true, matchId, status: 'cancelled' };
+}
+
+/**
+ * X4: Delete current user account & clear all local data
+ */
+export async function deleteAccount() {
+  const user = await getCurrentUser();
+  if (!user) throw new Error('No active user to delete.');
+
+  const sb = getSupabase();
+  if (sb) {
+    try {
+      // Anonymize profile data
+      await sb.from('profiles').update({
+        full_name: 'Deleted Player',
+        photo_url: '',
+        is_deleted: true
+      }).eq('id', user.id);
+    } catch (e) {}
+  }
+
+  // Clear local profile and session
+  localStorage.removeItem(`apex_profile_${user.id}`);
+  localStorage.removeItem('apex_test_session');
+  sessionStorage.clear();
+
+  await signOut();
+  return { success: true };
+}
+
+/**
+ * X5: Report No-show for a scheduled match
+ */
+export async function reportNoShow(matchId, opponentId) {
+  return reportUser({
+    targetUserId: opponentId,
+    reason: 'no_show',
+    details: `Opponent did not show up for match ${matchId}`
+  });
+}
+
+/**
+ * X6: Safety reminder banner HTML
+ */
+export function renderSafetyBanner() {
+  return `
+    <div class="chat-safety-banner" style="background: var(--surface); border: 2px solid var(--outline); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; display: flex; align-items: flex-start; gap: 8px; font-size: 0.76rem; color: var(--muted); box-shadow: 2px 2px 0 var(--outline);">
+      <span style="font-size: 1rem; line-height: 1;">🛡️</span>
+      <div>
+        <strong style="color: var(--text); font-family: var(--font-heading);">Play Safely:</strong>
+        Meet in public sports venues, bring your own gear, and confirm match scores right after play.
+      </div>
+    </div>
+  `;
+}

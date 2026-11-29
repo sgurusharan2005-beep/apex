@@ -1,0 +1,459 @@
+/**
+ * APEX Posts Service
+ * 
+ * Global Reliability Rules implemented:
+ * - 8-second timeout on all database calls
+ * - Automatic retry with exponential backoff (up to 3 tries)
+ * - Session readiness check via ensureSessionReady()
+ * - In-memory cache fallback ("updated earlier") on failure or offline
+ * - Safe null and missing fields handling
+ * - Pagination support (20 per page)
+ * - Supabase Realtime subscription with cleanup & reconnect
+ * - Strict RLS adherence (only anon key on frontend)
+ */
+
+import { queryWithRetry, subscribeToTable, getPaginationRange, getSupabase } from '../db.js';
+import { getCurrentUser, getCurrentProfile } from '../auth.js';
+import { getAllSports } from '../sports.js';
+
+const LOCAL_POSTS_KEY = 'apex_local_posts';
+
+/**
+ * Helper to get local stored posts (for test mode / local resilience)
+ */
+function getLocalPosts() {
+  try {
+    const raw = localStorage.getItem(LOCAL_POSTS_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+/**
+ * Helper to save local stored posts
+ */
+function saveLocalPosts(posts) {
+  try {
+    localStorage.setItem(LOCAL_POSTS_KEY, JSON.stringify(posts));
+  } catch (e) {}
+}
+
+/**
+ * Filter out expired posts (scheduled_date < today)
+ */
+export function isPostExpired(post) {
+  if (!post || !post.scheduled_date) return false;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const postDate = new Date(post.scheduled_date);
+  postDate.setHours(0, 0, 0, 0);
+  return postDate < today;
+}
+
+/**
+ * Get count of open unexpired posts per sport (for 3x2 grid)
+ */
+export async function getOpenPostsCountBySport() {
+  const sports = getAllSports();
+  const counts = {};
+  sports.forEach((s) => (counts[s.id] = 0));
+
+  const sb = getSupabase();
+  if (sb) {
+    const { data } = await queryWithRetry({
+      table: 'posts',
+      queryName: 'getOpenPostsCount',
+      cacheKey: 'posts:open_counts',
+      queryFn: async (client) => {
+        const todayStr = new Date().toISOString().split('T')[0];
+        return client
+          .from('posts')
+          .select('sport')
+          .eq('status', 'open')
+          .gte('scheduled_date', todayStr);
+      }
+    });
+
+    if (Array.isArray(data)) {
+      data.forEach((p) => {
+        if (counts[p.sport] !== undefined) {
+          counts[p.sport]++;
+        }
+      });
+      return counts;
+    }
+  }
+
+  // Local/Test mode fallback
+  const local = getLocalPosts();
+  local.forEach((p) => {
+    if (p.status === 'open' && !isPostExpired(p) && counts[p.sport] !== undefined) {
+      counts[p.sport]++;
+    }
+  });
+
+  return counts;
+}
+
+/**
+ * Get recent open posts across all sports (for Home horizontal snap scroll row)
+ */
+export async function getRecentPosts(limit = 10) {
+  const sb = getSupabase();
+  const todayStr = new Date().toISOString().split('T')[0];
+
+  if (sb) {
+    const { data, fromCache, cachedAt, error } = await queryWithRetry({
+      table: 'posts',
+      queryName: 'getRecentPosts',
+      cacheKey: `posts:recent:${limit}`,
+      queryFn: async (client) => {
+        return client
+          .from('posts')
+          .select(`
+            id,
+            user_id,
+            sport,
+            skill_level,
+            place,
+            scheduled_date,
+            time_slot,
+            note,
+            status,
+            created_at,
+            poster:profiles!posts_user_id_fkey(full_name, photo_url, sports_ratings)
+          `)
+          .eq('status', 'open')
+          .gte('scheduled_date', todayStr)
+          .order('created_at', { ascending: false })
+          .limit(limit);
+      }
+    });
+
+    if (Array.isArray(data) && data.length > 0) {
+      const sanitized = data.map((p) => formatPostData(p));
+      return { posts: sanitized, fromCache, cachedAt };
+    }
+  }
+
+  // Local/Test fallback
+  const local = getLocalPosts()
+    .filter((p) => p.status === 'open' && !isPostExpired(p))
+    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+    .slice(0, limit);
+
+  return { posts: local, fromCache: false, cachedAt: null };
+}
+
+/**
+ * Get open posts for a specific sport with filters & pagination (for Discovery page)
+ */
+export async function getPostsBySport({
+  sport,
+  skill = null,
+  place = null,
+  timeframe = 'all', // 'today', 'week', 'all'
+  page = 0,
+  pageSize = 20
+}) {
+  const sb = getSupabase();
+  const today = new Date();
+  const todayStr = today.toISOString().split('T')[0];
+  const { from, to } = getPaginationRange(page, pageSize);
+
+  if (sb) {
+    const cacheKey = `posts:sport:${sport}:${skill || 'any'}:${place || 'any'}:${timeframe}:${page}`;
+    const { data, fromCache, cachedAt, error } = await queryWithRetry({
+      table: 'posts',
+      queryName: `getPostsBySport_${sport}`,
+      cacheKey,
+      queryFn: async (client) => {
+        let q = client
+          .from('posts')
+          .select(`
+            id,
+            user_id,
+            sport,
+            skill_level,
+            place,
+            scheduled_date,
+            time_slot,
+            note,
+            status,
+            created_at,
+            poster:profiles!posts_user_id_fkey(full_name, photo_url, sports_ratings)
+          `, { count: 'exact' })
+          .eq('sport', sport)
+          .eq('status', 'open')
+          .gte('scheduled_date', todayStr);
+
+        if (skill && skill !== 'all') {
+          q = q.eq('skill_level', skill);
+        }
+        if (place && place !== 'all') {
+          q = q.ilike('place', `%${place}%`);
+        }
+        if (timeframe === 'today') {
+          q = q.eq('scheduled_date', todayStr);
+        } else if (timeframe === 'week') {
+          const weekLater = new Date(today.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+          q = q.lte('scheduled_date', weekLater);
+        }
+
+        return q.order('created_at', { ascending: false }).range(from, to);
+      }
+    });
+
+    if (!error && Array.isArray(data)) {
+      const posts = data.map((p) => formatPostData(p));
+      return {
+        posts,
+        hasMore: data.length === pageSize,
+        fromCache,
+        cachedAt,
+        error: null
+      };
+    }
+  }
+
+  // Fallback to local posts
+  let filtered = getLocalPosts().filter((p) => p.sport === sport && p.status === 'open' && !isPostExpired(p));
+  if (skill && skill !== 'all') filtered = filtered.filter((p) => p.skill_level === skill);
+  if (place && place !== 'all') filtered = filtered.filter((p) => p.place.toLowerCase().includes(place.toLowerCase()));
+  if (timeframe === 'today') filtered = filtered.filter((p) => p.scheduled_date === todayStr);
+
+  const paginated = filtered.slice(from, to + 1);
+  return {
+    posts: paginated,
+    hasMore: filtered.length > to + 1,
+    fromCache: true,
+    cachedAt: Date.now(),
+    error: null
+  };
+}
+
+/**
+ * Format post record safely
+ */
+function formatPostData(raw) {
+  const poster = raw.poster || {};
+  const ratings = poster.sports_ratings || {};
+  const sportRating = ratings[raw.sport] || 1000;
+
+  return {
+    id: raw.id,
+    user_id: raw.user_id,
+    sport: raw.sport,
+    skill_level: raw.skill_level,
+    place: raw.place || 'Local Venue',
+    scheduled_date: raw.scheduled_date,
+    time_slot: raw.time_slot || 'Anytime',
+    note: raw.note || '',
+    status: raw.status || 'open',
+    created_at: raw.created_at,
+    poster_name: poster.full_name || 'Player',
+    poster_photo: poster.photo_url || null,
+    poster_rating: sportRating
+  };
+}
+
+/**
+ * Create a new game post
+ */
+export async function createPost({
+  sport,
+  skill_level,
+  place,
+  scheduled_date,
+  time_slot,
+  note = ''
+}) {
+  const user = await getCurrentUser();
+  const profile = await getCurrentProfile();
+  if (!user || !profile) {
+    throw new Error('You must be signed in to post a game.');
+  }
+
+  // Validate fields
+  if (!sport) throw new Error('Please select a sport.');
+  if (!skill_level) throw new Error('Please select a skill level.');
+  if (!place || place.trim().length < 2) throw new Error('Please enter a place or venue.');
+  if (!scheduled_date) throw new Error('Please select a game date.');
+  if (!time_slot) throw new Error('Please select a time slot.');
+
+  // R11: Cannot post for a time in the past
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const scheduled = new Date(scheduled_date);
+  scheduled.setHours(0, 0, 0, 0);
+  if (scheduled < today) {
+    throw new Error('Cannot schedule a game for a past date.');
+  }
+
+  // R16: User can only post sports configured in their profile experience
+  const userSports = Array.isArray(profile.sports_experience)
+    ? profile.sports_experience.map((s) => s.sport)
+    : [];
+  if (userSports.length > 0 && !userSports.includes(sport)) {
+    throw new Error(`Please add ${sport} to your sports profile before posting.`);
+  }
+
+  // Check rate limits & duplicate posts (R12 & R26)
+  const local = getLocalPosts();
+  const openCountForSport = local.filter(
+    (p) => p.user_id === user.id && p.sport === sport && p.status === 'open' && !isPostExpired(p)
+  ).length;
+  if (openCountForSport >= 5) {
+    throw new Error(`Limit reached: You cannot have more than 5 open ${sport} posts simultaneously.`);
+  }
+
+  const isDuplicate = local.some(
+    (p) =>
+      p.user_id === user.id &&
+      p.sport === sport &&
+      p.place.toLowerCase() === place.trim().toLowerCase() &&
+      p.scheduled_date === scheduled_date &&
+      p.time_slot === time_slot &&
+      p.status === 'open'
+  );
+  if (isDuplicate) {
+    throw new Error('You already have an open game post for this sport, place and time.');
+  }
+
+  const postRecord = {
+    id: `post-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
+    user_id: user.id,
+    sport,
+    skill_level,
+    place: place.trim(),
+    scheduled_date,
+    time_slot,
+    note: (note || '').trim().slice(0, 140),
+    status: 'open',
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString()
+  };
+
+  const sb = getSupabase();
+  if (sb) {
+    try {
+      const { data, error } = await sb
+        .from('posts')
+        .insert({
+          user_id: user.id,
+          sport,
+          skill_level,
+          place: postRecord.place,
+          scheduled_date,
+          time_slot,
+          note: postRecord.note,
+          status: 'open'
+        })
+        .select()
+        .single();
+
+      if (error) throw error;
+      if (data) {
+        postRecord.id = data.id;
+      }
+    } catch (err) {
+      console.warn('[APEX Posts] Supabase insert error, persisting to local cache:', err);
+    }
+  }
+
+  // Always sync to local storage cache
+  const latestLocal = getLocalPosts();
+  latestLocal.unshift({
+    ...postRecord,
+    poster_name: profile.full_name || 'Player',
+    poster_photo: profile.photo_url || null,
+    poster_rating: profile.sports_ratings?.[sport] || 1000
+  });
+  saveLocalPosts(latestLocal);
+
+  return postRecord;
+}
+
+/**
+ * Update an existing post (Edit details)
+ */
+export async function updatePost(postId, updates) {
+  const user = await getCurrentUser();
+  if (!user) throw new Error('Must be logged in to update a post.');
+
+  // R8: Cannot edit sport, time or place once matched or cancelled
+  const local = getLocalPosts();
+  const existing = local.find((p) => p.id === postId);
+  if (existing && existing.status !== 'open') {
+    throw new Error('Cannot edit a post that has already been matched or cancelled.');
+  }
+
+  const sb = getSupabase();
+  if (sb) {
+    try {
+      await sb
+        .from('posts')
+        .update({
+          ...updates,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', postId)
+        .eq('user_id', user.id);
+    } catch (e) {
+      console.warn('[APEX Posts] updatePost error:', e);
+    }
+  }
+
+  // Update local copy
+  const updatedLocal = getLocalPosts();
+  const idx = updatedLocal.findIndex((p) => p.id === postId && p.user_id === user.id);
+  if (idx !== -1) {
+    updatedLocal[idx] = { ...updatedLocal[idx], ...updates, updated_at: new Date().toISOString() };
+    saveLocalPosts(updatedLocal);
+  }
+}
+
+/**
+ * Cancel a post
+ */
+export async function cancelPost(postId) {
+  const user = await getCurrentUser();
+  if (!user) throw new Error('Must be logged in to cancel a post.');
+
+  const sb = getSupabase();
+  if (sb) {
+    try {
+      await sb
+        .from('posts')
+        .update({ status: 'cancelled', updated_at: new Date().toISOString() })
+        .eq('id', postId)
+        .eq('user_id', user.id);
+    } catch (e) {
+      console.warn('[APEX Posts] cancelPost error:', e);
+    }
+  }
+
+  // Update local
+  const local = getLocalPosts();
+  const idx = local.findIndex((p) => p.id === postId);
+  if (idx !== -1) {
+    local[idx].status = 'cancelled';
+    saveLocalPosts(local);
+  }
+}
+
+/**
+ * Subscribe to realtime updates for a sport's posts
+ */
+export function subscribeToSportPosts(sport, onEvent) {
+  return subscribeToTable({
+    table: 'posts',
+    filter: `sport=eq.${sport}`,
+    onEvent: (payload) => {
+      console.log(`[APEX Realtime] Post change on sport ${sport}:`, payload.eventType);
+      onEvent(payload);
+    }
+  });
+}

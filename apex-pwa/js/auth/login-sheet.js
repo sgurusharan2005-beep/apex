@@ -1,0 +1,389 @@
+/**
+ * APEX Login Sheet Component
+ * 
+ * - Bottom sheet sliding up from bottom with blur backdrop-filter
+ * - Step 1: Phone number (+91 default) & "Send OTP"
+ * - Step 2: 6 separate OTP boxes with autofocus, auto-advance, auto-submit, 30s resend timer
+ * - Development test mode (+919999999999 with fixed OTP 123456)
+ * - Post-login routing to Profile Setup (if incomplete) or direct action resumption
+ */
+
+import { icons } from '../icons.js';
+import { esc } from '../components.js';
+import { sendOtp, verifyOtp, getCurrentProfile, calculateProfileCompletion, normalizePhoneNumber, TEST_PHONE_NUMBERS } from '../auth.js';
+import { showProfileSetup } from './profile-setup.js';
+
+let pendingAction = null;
+let currentPhone = '';
+let resendTimerInterval = null;
+let resendCountdown = 30;
+let isSendingOtp = false;
+
+function onKeyDownEscape(e) {
+  if (e.key === 'Escape') {
+    hideLoginSheet();
+  }
+}
+
+function onPopStateDismiss(e) {
+  const $container = document.getElementById('login-sheet-container');
+  if ($container && $container.querySelector('.bottom-sheet.visible')) {
+    hideLoginSheet(false);
+  }
+}
+
+/**
+ * Open the login sheet
+ */
+export function showLoginSheet({ onComplete = null, pendingActionDesc = 'continue' } = {}) {
+  pendingAction = onComplete;
+  let $container = document.getElementById('login-sheet-container');
+  if (!$container) {
+    $container = document.createElement('div');
+    $container.id = 'login-sheet-container';
+    document.body.appendChild($container);
+  }
+
+  // Push modal state for Android/browser back button dismiss (Y1)
+  try {
+    history.pushState({ apexSheet: 'login' }, '');
+    window.addEventListener('popstate', onPopStateDismiss, { once: true });
+  } catch (e) {}
+
+  document.addEventListener('keydown', onKeyDownEscape);
+  renderStep1($container, pendingActionDesc);
+
+  // Trigger smooth slide up
+  requestAnimationFrame(() => {
+    $container.querySelector('.bottom-sheet-backdrop')?.classList.add('visible');
+    $container.querySelector('.bottom-sheet')?.classList.add('visible');
+  });
+}
+
+/**
+ * Dismiss the login sheet
+ */
+export function hideLoginSheet(navigateBack = true) {
+  document.removeEventListener('keydown', onKeyDownEscape);
+  window.removeEventListener('popstate', onPopStateDismiss);
+  clearInterval(resendTimerInterval);
+
+  if (navigateBack && history.state?.apexSheet === 'login') {
+    try { history.back(); } catch (e) {}
+  }
+  const $container = document.getElementById('login-sheet-container');
+  if (!$container) return;
+
+  const backdrop = $container.querySelector('.bottom-sheet-backdrop');
+  const sheet = $container.querySelector('.bottom-sheet');
+
+  if (backdrop && sheet) {
+    backdrop.classList.remove('visible');
+    sheet.classList.remove('visible');
+    setTimeout(() => {
+      $container.innerHTML = '';
+    }, 300);
+  } else {
+    $container.innerHTML = '';
+  }
+}
+
+/**
+ * Render Step 1: Phone number
+ */
+function renderStep1(container, pendingActionDesc) {
+  clearInterval(resendTimerInterval);
+
+  container.innerHTML = `
+    <div class="bottom-sheet-backdrop visible" id="sheet-backdrop" aria-hidden="true"></div>
+    <div class="bottom-sheet visible" role="dialog" aria-modal="true" aria-labelledby="login-sheet-title">
+      <div class="bottom-sheet-handle"></div>
+      
+      <div class="sheet-header">
+        <div>
+          <span class="label-upper">ACCOUNT ACCESS</span>
+          <h2 id="login-sheet-title" style="font-size: 1.35rem; margin-top: 2px;">Sign in to APEX</h2>
+          <p class="text-muted" style="font-size: 0.85rem; margin-top: 4px;">
+            Sign in with your phone to ${esc(pendingActionDesc)}.
+          </p>
+        </div>
+        <button class="sheet-close-btn" id="btn-close-sheet" aria-label="Close login sheet">
+          ${icons.close}
+        </button>
+      </div>
+
+      <!-- Quick Test Mode Helper Pill -->
+      <div style="margin: 12px 0 16px;">
+        <button id="btn-quick-test" class="quick-test-pill" type="button">
+          <span class="check-circle" style="width: 16px; height: 16px;">${icons.check}</span>
+          <span>Demo OTP Mode: Enter any number (Demo OTP: <strong>123456</strong>)</span>
+        </button>
+      </div>
+
+      <form id="phone-form" class="sheet-form" novalidate>
+        <div class="input-group">
+          <label for="phone-input" class="label-upper">Phone Number</label>
+          <div class="phone-input-wrap">
+            <span class="phone-prefix">+91</span>
+            <input
+              type="tel"
+              id="phone-input"
+              name="phone"
+              class="phone-input"
+              placeholder="90000 00001"
+              maxlength="16"
+              inputmode="numeric"
+              autocomplete="tel-national"
+              required
+            />
+          </div>
+          <span class="inline-error" id="phone-error"></span>
+        </div>
+
+        <button type="submit" id="btn-send-otp" class="btn-pill btn-block" style="margin-top: 18px;">
+          <span>Send OTP</span>
+          ${icons.chevronRight}
+        </button>
+      </form>
+    </div>
+  `;
+
+  // Attach backdrop click to dismiss
+  container.querySelector('#sheet-backdrop')?.addEventListener('click', hideLoginSheet);
+  container.querySelector('#btn-close-sheet')?.addEventListener('click', hideLoginSheet);
+
+  // Quick test button
+  const phoneInput = container.querySelector('#phone-input');
+  container.querySelector('#btn-quick-test')?.addEventListener('click', () => {
+    phoneInput.value = '9000000001';
+    phoneInput.focus();
+  });
+
+  // Submit phone form
+  const form = container.querySelector('#phone-form');
+  const errorEl = container.querySelector('#phone-error');
+  const sendBtn = container.querySelector('#btn-send-otp');
+
+  form?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (isSendingOtp) return; // Prevent spamming / rapid repeated clicks (D7)
+    errorEl.textContent = '';
+    const rawVal = phoneInput.value.trim();
+    const formatted = normalizePhoneNumber(rawVal);
+
+    if (!formatted || formatted.length !== 13) {
+      errorEl.textContent = 'Please enter a valid 10-digit mobile number.';
+      phoneInput.focus();
+      return;
+    }
+
+    isSendingOtp = true;
+    currentPhone = formatted;
+    sendBtn.disabled = true;
+    sendBtn.innerHTML = `<span>Sending...</span>`;
+
+    try {
+      await sendOtp(currentPhone);
+      isSendingOtp = false;
+      renderStep2(container);
+    } catch (err) {
+      isSendingOtp = false;
+      errorEl.textContent = err.message || 'Failed to send OTP. Please check the number and try again.';
+      sendBtn.disabled = false;
+      sendBtn.innerHTML = `<span>Send OTP</span> ${icons.chevronRight}`;
+    }
+  });
+
+  setTimeout(() => phoneInput?.focus(), 250);
+}
+
+/**
+ * Render Step 2: 6-box OTP entry
+ */
+function renderStep2(container) {
+  container.innerHTML = `
+    <div class="bottom-sheet-backdrop visible" id="sheet-backdrop" aria-hidden="true"></div>
+    <div class="bottom-sheet visible" role="dialog" aria-modal="true" aria-labelledby="otp-sheet-title">
+      <div class="bottom-sheet-handle"></div>
+
+      <div class="sheet-header">
+        <div>
+          <span class="label-upper">VERIFICATION</span>
+          <h2 id="otp-sheet-title" style="font-size: 1.35rem; margin-top: 2px;">Enter 6-digit Code</h2>
+          <p class="text-muted" style="font-size: 0.85rem; margin-top: 4px;">
+            Sent to <strong>${esc(currentPhone)}</strong> · (Demo OTP: <strong>123456</strong>) · 
+            <button id="btn-change-number" class="link-btn" type="button">Change</button>
+          </p>
+        </div>
+        <button class="sheet-close-btn" id="btn-close-sheet" aria-label="Close login sheet">
+          ${icons.close}
+        </button>
+      </div>
+
+      <!-- 6 OTP Boxes with Autofocus -->
+      <div class="otp-container" style="margin: 24px 0 16px;">
+        <div class="otp-inputs" id="otp-inputs-row">
+          <input type="text" class="otp-box" maxlength="1" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" data-index="0" autofocus />
+          <input type="text" class="otp-box" maxlength="1" inputmode="numeric" pattern="[0-9]*" data-index="1" />
+          <input type="text" class="otp-box" maxlength="1" inputmode="numeric" pattern="[0-9]*" data-index="2" />
+          <input type="text" class="otp-box" maxlength="1" inputmode="numeric" pattern="[0-9]*" data-index="3" />
+          <input type="text" class="otp-box" maxlength="1" inputmode="numeric" pattern="[0-9]*" data-index="4" />
+          <input type="text" class="otp-box" maxlength="1" inputmode="numeric" pattern="[0-9]*" data-index="5" />
+        </div>
+        <div class="inline-error text-center" id="otp-error" style="margin-top: 10px;"></div>
+      </div>
+
+      <!-- 30s Resend Countdown -->
+      <div class="text-center" style="margin-bottom: 20px;">
+        <span id="resend-timer-text" class="text-muted" style="font-size: 0.85rem;">
+          Resend code in <strong id="resend-seconds">30</strong>s
+        </span>
+        <button id="btn-resend-otp" class="link-btn" style="display: none; font-size: 0.88rem;" type="button">
+          Resend OTP
+        </button>
+      </div>
+
+      <button id="btn-verify-otp" class="btn-pill btn-block" type="button">
+        <span>Verify & Proceed</span>
+        ${icons.check}
+      </button>
+    </div>
+  `;
+
+  // Attach backdrop click to dismiss
+  container.querySelector('#sheet-backdrop')?.addEventListener('click', hideLoginSheet);
+  container.querySelector('#btn-close-sheet')?.addEventListener('click', hideLoginSheet);
+  container.querySelector('#btn-change-number')?.addEventListener('click', () => {
+    currentPhone = '';
+    renderStep1(container);
+  });
+
+  const boxes = Array.from(container.querySelectorAll('.otp-box'));
+  const errorEl = container.querySelector('#otp-error');
+  const verifyBtn = container.querySelector('#btn-verify-otp');
+  const timerText = container.querySelector('#resend-timer-text');
+  const secondsEl = container.querySelector('#resend-seconds');
+  const resendBtn = container.querySelector('#btn-resend-otp');
+
+  // Start 30s countdown
+  resendCountdown = 30;
+  clearInterval(resendTimerInterval);
+  resendTimerInterval = setInterval(() => {
+    resendCountdown--;
+    if (secondsEl) secondsEl.textContent = String(resendCountdown);
+    if (resendCountdown <= 0) {
+      clearInterval(resendTimerInterval);
+      if (timerText) timerText.style.display = 'none';
+      if (resendBtn) resendBtn.style.display = 'inline-block';
+    }
+  }, 1000);
+
+  // Resend handler
+  resendBtn?.addEventListener('click', async () => {
+    try {
+      resendBtn.style.display = 'none';
+      timerText.style.display = 'inline-block';
+      resendCountdown = 30;
+      secondsEl.textContent = '30';
+      errorEl.textContent = '';
+      await sendOtp(currentPhone);
+      boxes[0]?.focus();
+    } catch (err) {
+      errorEl.textContent = 'Failed to resend code. Please try again.';
+      resendBtn.style.display = 'inline-block';
+      timerText.style.display = 'none';
+    }
+  });
+
+  // Collect full token
+  function getEnteredCode() {
+    return boxes.map((b) => b.value).join('');
+  }
+
+  // Auto-verify when 6 digits are complete
+  async function triggerVerification() {
+    const code = getEnteredCode();
+    if (code.length !== 6) {
+      errorEl.textContent = 'Please enter all 6 digits of the verification code.';
+      return;
+    }
+
+    errorEl.textContent = '';
+    verifyBtn.disabled = true;
+    verifyBtn.innerHTML = `<span>Verifying...</span>`;
+
+    try {
+      const res = await verifyOtp(currentPhone, code);
+      clearInterval(resendTimerInterval);
+      hideLoginSheet();
+
+      // Check profile completion status
+      const profile = await getCurrentProfile(true);
+      const completion = calculateProfileCompletion(profile);
+
+      if (completion < 100) {
+        // Mandatory profile setup for new or incomplete users
+        showProfileSetup({
+          onComplete: () => {
+            if (typeof pendingAction === 'function') {
+              pendingAction();
+            }
+          }
+        });
+      } else {
+        // Returning user with complete profile: resume exact action
+        if (typeof pendingAction === 'function') {
+          pendingAction();
+        }
+      }
+    } catch (err) {
+      errorEl.textContent = err.message || 'Incorrect or expired code. Please try again.';
+      verifyBtn.disabled = false;
+      verifyBtn.innerHTML = `<span>Verify & Proceed</span> ${icons.check}`;
+      boxes.forEach((b) => (b.value = ''));
+      boxes[0]?.focus();
+    }
+  }
+
+  // Box navigation & auto-advance
+  boxes.forEach((box, idx) => {
+    box.addEventListener('input', (e) => {
+      const val = e.target.value.replace(/\D/g, '');
+      box.value = val ? val[val.length - 1] : '';
+
+      if (box.value && idx < 5) {
+        boxes[idx + 1].focus();
+      }
+
+      if (getEnteredCode().length === 6) {
+        triggerVerification();
+      }
+    });
+
+    box.addEventListener('keydown', (e) => {
+      if (e.key === 'Backspace' && !box.value && idx > 0) {
+        boxes[idx - 1].focus();
+        boxes[idx - 1].value = '';
+      }
+    });
+
+    box.addEventListener('paste', (e) => {
+      e.preventDefault();
+      const pasted = (e.clipboardData || window.clipboardData).getData('text').replace(/\D/g, '');
+      if (!pasted) return;
+      const digits = pasted.slice(0, 6).split('');
+      digits.forEach((d, i) => {
+        if (boxes[i]) boxes[i].value = d;
+      });
+      const nextIdx = Math.min(digits.length, 5);
+      boxes[nextIdx]?.focus();
+
+      if (getEnteredCode().length === 6) {
+        triggerVerification();
+      }
+    });
+  });
+
+  verifyBtn?.addEventListener('click', triggerVerification);
+  setTimeout(() => boxes[0]?.focus(), 250);
+}
