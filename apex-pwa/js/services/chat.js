@@ -70,7 +70,7 @@ export async function getMatchMessages(matchId) {
 /**
  * Send a new chat message
  */
-export async function sendChatMessage(matchId, content) {
+export async function sendChatMessage(matchId, content, options = {}) {
   const user = await getCurrentUser();
   if (!user) throw new Error('Must be signed in to send messages.');
 
@@ -111,7 +111,7 @@ export async function sendChatMessage(matchId, content) {
     sender_id: user.id, // R22: Authenticated sender id cannot be spoofed
     content: cleanContent,
     is_read: false,
-    created_at: new Date().toISOString()
+    created_at: options.createdAt || new Date().toISOString()
   };
 
   const sb = getSupabase();
