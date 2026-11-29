@@ -253,17 +253,17 @@ export async function respondToRequest(requestId, accept = true) {
     throw new Error('Cannot match with yourself.');
   }
 
-  // R10: Cannot accept cancelled request
-  if (req.status === 'cancelled') {
-    throw new Error('Cannot accept a request that was cancelled by the requester.');
+  // R10 & R6: Cannot accept non-pending request
+  if (req.status !== 'pending') {
+    throw new Error(`Cannot respond to a request that is already ${req.status}.`);
   }
 
-  // R7: Cannot accept a request after the post time has passed or post was cancelled
+  // R7: Cannot accept a request after the post time has passed or post was cancelled/matched
   const allPosts = getLocal('apex_local_posts');
   const targetPost = allPosts.find((p) => p.id === req.post_id);
   if (targetPost) {
-    if (targetPost.status === 'cancelled') {
-      throw new Error('Cannot accept a request for a cancelled post.');
+    if (targetPost.status === 'cancelled' || targetPost.status === 'matched') {
+      throw new Error(`Cannot accept a request for a ${targetPost.status} post.`);
     }
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -272,9 +272,15 @@ export async function respondToRequest(requestId, accept = true) {
     }
   }
 
-  // R13: Check double-booking for the time slot
+  // R15: Prevent duplicate matches for the same post
   if (accept) {
     const localMatches = getLocal(LOCAL_MATCHES_KEY);
+    const existingMatch = localMatches.find((m) => m.post_id === req.post_id && m.status === 'active');
+    if (existingMatch) {
+      throw new Error('This post already has an active match.');
+    }
+
+    // R13: Check double-booking for the time slot
     const isDoubleBooked = localMatches.some(
       (m) =>
         m.status === 'active' &&
@@ -316,49 +322,71 @@ export async function respondToRequest(requestId, accept = true) {
 
   if (sb) {
     try {
-      await mutateWithTimeout({
-        table: 'requests',
-        mutationName: `respondToRequest_${requestId}`,
-        cacheKeyToInvalidate: `requests:`,
-        mutateFn: (client) =>
-          client
-            .from('requests')
-            .update({ status: newStatus, updated_at: new Date().toISOString() })
-            .eq('id', requestId)
-      });
-
       if (accept && req) {
-        // Mark post as matched
-        await mutateWithTimeout({
-          table: 'posts',
-          mutationName: `markPostMatched_${req.post_id}`,
-          cacheKeyToInvalidate: `posts:`,
-          mutateFn: (client) =>
-            client.from('posts').update({ status: 'matched', updated_at: new Date().toISOString() }).eq('id', req.post_id)
+        // 2.1 & 2.3: Atomic RPC execution with row-level locks
+        const { data: rpcRes, error: rpcErr } = await mutateWithTimeout({
+          table: 'matches',
+          mutationName: `rpc_accept_match_request_${requestId}`,
+          cacheKeyToInvalidate: 'matches:',
+          mutateFn: (client) => client.rpc('rpc_accept_match_request', { p_request_id: requestId })
         });
 
-        // Create match record
-        const { data: matchData } = await mutateWithTimeout({
-          table: 'matches',
-          mutationName: `createMatch_${req.post_id}`,
-          cacheKeyToInvalidate: `matches:`,
+        if (!rpcErr && rpcRes && rpcRes.match_id) {
+          createdMatch = { id: rpcRes.match_id };
+        } else {
+          // Standard client fallback if RPC not installed
+          await mutateWithTimeout({
+            table: 'requests',
+            mutationName: `respondToRequest_${requestId}`,
+            cacheKeyToInvalidate: 'requests:',
+            mutateFn: (client) =>
+              client
+                .from('requests')
+                .update({ status: newStatus, updated_at: new Date().toISOString() })
+                .eq('id', requestId)
+          });
+
+          await mutateWithTimeout({
+            table: 'posts',
+            mutationName: `markPostMatched_${req.post_id}`,
+            cacheKeyToInvalidate: 'posts:',
+            mutateFn: (client) =>
+              client.from('posts').update({ status: 'matched', updated_at: new Date().toISOString() }).eq('id', req.post_id)
+          });
+
+          const { data: matchData } = await mutateWithTimeout({
+            table: 'matches',
+            mutationName: `createMatch_${req.post_id}`,
+            cacheKeyToInvalidate: 'matches:',
+            mutateFn: (client) =>
+              client
+                .from('matches')
+                .insert({
+                  post_id: req.post_id,
+                  player1_id: req.poster_id,
+                  player2_id: req.requester_id,
+                  sport: req.sport,
+                  venue: req.place || 'Agreed Court',
+                  status: 'active',
+                  result_status: 'none'
+                })
+                .select('id, post_id, player1_id, player2_id, sport, venue, status, result_status, created_at')
+                .single()
+          });
+
+          createdMatch = matchData;
+        }
+      } else {
+        await mutateWithTimeout({
+          table: 'requests',
+          mutationName: `respondToRequest_${requestId}`,
+          cacheKeyToInvalidate: 'requests:',
           mutateFn: (client) =>
             client
-              .from('matches')
-              .insert({
-                post_id: req.post_id,
-                player1_id: req.poster_id,
-                player2_id: req.requester_id,
-                sport: req.sport,
-                venue: req.place || 'Agreed Court',
-                status: 'active',
-                result_status: 'none'
-              })
-              .select('id, post_id, player1_id, player2_id, sport, venue, status, result_status, created_at')
-              .single()
+              .from('requests')
+              .update({ status: newStatus, updated_at: new Date().toISOString() })
+              .eq('id', requestId)
         });
-
-        createdMatch = matchData;
       }
     } catch (e) {
       console.warn('[APEX Matches] respondToRequest error:', e);
@@ -676,26 +704,37 @@ export async function confirmMatchResult(matchId) {
   const sb = getSupabase();
   if (sb) {
     try {
-      await mutateWithTimeout({
+      // 2.1 & 2.4: Atomic Server-Side Elo confirmation RPC
+      const { data: rpcRes, error: rpcErr } = await mutateWithTimeout({
         table: 'matches',
-        mutationName: `confirmMatchResult_${matchId}`,
-        cacheKeyToInvalidate: `matches:`,
-        mutateFn: (client) =>
-          client
-            .from('matches')
-            .update({
-              result_status: 'confirmed',
-              status: 'completed',
-              confirmed_by_id: user.id,
-              player1_rating_before: r1,
-              player1_rating_after: eloResult.newRatingA,
-              player2_rating_before: r2,
-              player2_rating_after: eloResult.newRatingB,
-              rating_delta: Math.abs(eloResult.deltaA),
-              completed_at: new Date().toISOString()
-            })
-            .eq('id', matchId)
+        mutationName: `rpc_confirm_match_result_${matchId}`,
+        cacheKeyToInvalidate: 'matches:',
+        mutateFn: (client) => client.rpc('rpc_confirm_match_result', { p_match_id: matchId })
       });
+
+      if (rpcErr || !rpcRes) {
+        // Fallback update if RPC not deployed
+        await mutateWithTimeout({
+          table: 'matches',
+          mutationName: `confirmMatchResult_${matchId}`,
+          cacheKeyToInvalidate: `matches:`,
+          mutateFn: (client) =>
+            client
+              .from('matches')
+              .update({
+                result_status: 'confirmed',
+                status: 'completed',
+                confirmed_by_id: user.id,
+                player1_rating_before: r1,
+                player1_rating_after: eloResult.newRatingA,
+                player2_rating_before: r2,
+                player2_rating_after: eloResult.newRatingB,
+                rating_delta: Math.abs(eloResult.deltaA),
+                completed_at: new Date().toISOString()
+              })
+              .eq('id', matchId)
+        });
+      }
     } catch (e) {
       console.warn('[APEX Matches] confirmMatchResult supabase error:', e);
     }

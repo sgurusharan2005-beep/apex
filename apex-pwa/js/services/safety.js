@@ -48,16 +48,24 @@ export async function blockUser(targetUserId) {
   const sb = getSupabase();
   if (sb) {
     try {
-      await mutateWithTimeout({
+      const { error: rpcErr } = await mutateWithTimeout({
         table: 'blocked_users',
-        mutationName: 'blockUser',
-        mutateFn: (client) =>
-          client.from('blocked_users').insert({
-            user_id: user.id,
-            blocked_user_id: targetUserId,
-            created_at: new Date().toISOString()
-          })
+        mutationName: `rpc_block_user_${targetUserId}`,
+        mutateFn: (client) => client.rpc('rpc_block_user', { p_target_id: targetUserId })
       });
+
+      if (rpcErr) {
+        await mutateWithTimeout({
+          table: 'blocked_users',
+          mutationName: 'blockUser',
+          mutateFn: (client) =>
+            client.from('blocked_users').insert({
+              user_id: user.id,
+              blocked_user_id: targetUserId,
+              created_at: new Date().toISOString()
+            })
+        });
+      }
     } catch (e) {}
   }
 
