@@ -103,8 +103,9 @@ export async function sendMatchRequest({ postId, posterId, sport, postDetails = 
     requester_name: profile.full_name || 'Player',
     requester_photo: profile.photo_url || null,
     requester_rating: profile.sports_ratings?.[sport] || 1000,
-    place: postDetails.place || 'Local Venue',
-    time_slot: postDetails.time_slot || 'Today'
+    place: targetPost?.place || postDetails.place || 'Local Venue',
+    scheduled_date: targetPost?.scheduled_date || postDetails.scheduled_date || new Date().toISOString().split('T')[0],
+    time_slot: targetPost?.time_slot || postDetails.time_slot || 'Anytime'
   };
 
   const sb = getSupabase();
@@ -280,11 +281,14 @@ export async function respondToRequest(requestId, accept = true) {
       throw new Error('This post already has an active match.');
     }
 
-    // R13: Check double-booking for the time slot
+    // R13: Check double-booking for the exact scheduled date and time slot
+    const reqDate = req.scheduled_date || targetPost?.scheduled_date;
+    const reqSlot = req.time_slot || targetPost?.time_slot;
     const isDoubleBooked = localMatches.some(
       (m) =>
         m.status === 'active' &&
-        m.time_slot === req.time_slot &&
+        m.scheduled_date === reqDate &&
+        m.time_slot === reqSlot &&
         (m.player1_id === user.id ||
           m.player2_id === user.id ||
           m.player1_id === req.requester_id ||
@@ -297,12 +301,14 @@ export async function respondToRequest(requestId, accept = true) {
 
   const newStatus = accept ? 'accepted' : 'declined';
   req.status = newStatus;
+  req.updated_at = new Date().toISOString();
 
   // I6 & R14: Auto-decline other pending requests for the same post on accept
   if (accept) {
     localReqs.forEach((other) => {
       if (other.post_id === req.post_id && other.id !== req.id && other.status === 'pending') {
         other.status = 'declined';
+        other.updated_at = new Date().toISOString();
       }
     });
 
@@ -396,16 +402,16 @@ export async function respondToRequest(requestId, accept = true) {
   if (accept && req) {
     // Create local match
     const localMatches = getLocal(LOCAL_MATCHES_KEY);
-    const matchId = createdMatch?.id || `match-${Date.now()}`;
+    const matchId = createdMatch?.id || `match-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`;
     const newMatch = {
       id: matchId,
       post_id: req.post_id,
       player1_id: req.poster_id,
       player2_id: req.requester_id,
       sport: req.sport,
-      venue: req.place || 'Agreed Court',
-      scheduled_date: new Date().toISOString().split('T')[0],
-      time_slot: req.time_slot || 'Agreed Time',
+      venue: req.place || targetPost?.place || 'Agreed Court',
+      scheduled_date: req.scheduled_date || targetPost?.scheduled_date || new Date().toISOString().split('T')[0],
+      time_slot: req.time_slot || targetPost?.time_slot || 'Agreed Time',
       status: 'active',
       result_status: 'none',
       player1_name: (await getCurrentProfile())?.full_name || 'Poster',
@@ -596,8 +602,11 @@ export async function reportMatchResult(matchId, { winnerId }) {
   }
 
   // R23: Result can only be reported on or after the scheduled date
-  const today = new Date().toISOString().split('T')[0];
-  if (match.scheduled_date && match.scheduled_date > today) {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const scheduled = new Date(match.scheduled_date);
+  scheduled.setHours(0, 0, 0, 0);
+  if (scheduled > today) {
     throw new Error('Cannot report match result before the scheduled match date.');
   }
 
@@ -631,6 +640,7 @@ export async function reportMatchResult(matchId, { winnerId }) {
     targetMatch.reported_winner_id = winnerId;
     targetMatch.reported_by_id = user.id;
     targetMatch.result_status = 'pending_confirmation';
+    targetMatch.updated_at = new Date().toISOString();
     saveLocal(LOCAL_MATCHES_KEY, latestMatches);
 
     // Notify opponent to confirm
@@ -672,11 +682,21 @@ export async function confirmMatchResult(matchId) {
 
   const winnerIsP1 = match.reported_winner_id === match.player1_id;
 
-  // Retrieve player profiles to calculate new Elo
-  const p1Prof = (await getCurrentProfile()) || {};
+  // Retrieve both player profiles to calculate new Elo
+  let p1Prof = {};
+  let p2Prof = {};
+  try {
+    const rawP1 = localStorage.getItem(`apex_profile_${match.player1_id}`);
+    if (rawP1) p1Prof = JSON.parse(rawP1);
+  } catch (e) {}
+  try {
+    const rawP2 = localStorage.getItem(`apex_profile_${match.player2_id}`);
+    if (rawP2) p2Prof = JSON.parse(rawP2);
+  } catch (e) {}
+
   const currentSport = match.sport;
-  const r1 = p1Prof.sports_ratings?.[currentSport] || 1000;
-  const r2 = 1000; // Opponent baseline
+  const r1 = Number(p1Prof.sports_ratings?.[currentSport]) || 1000;
+  const r2 = Number(p2Prof.sports_ratings?.[currentSport]) || 1000;
 
   const eloResult = calculateEloChange(r1, r2, winnerIsP1);
 
@@ -692,13 +712,20 @@ export async function confirmMatchResult(matchId) {
   match.completed_at = new Date().toISOString();
   saveLocal(LOCAL_MATCHES_KEY, local);
 
-  // Update user's rating in their profile
-  const userNewRating = match.player1_id === user.id ? eloResult.newRatingA : eloResult.newRatingB;
-  const updatedRatings = {
+  // Update both player profiles in local storage
+  p1Prof.sports_ratings = {
     ...(p1Prof.sports_ratings || {}),
-    [currentSport]: userNewRating
+    [currentSport]: eloResult.newRatingA
   };
-  await saveProfileStep({ sports_ratings: updatedRatings });
+  p1Prof.updated_at = new Date().toISOString();
+  localStorage.setItem(`apex_profile_${match.player1_id}`, JSON.stringify(p1Prof));
+
+  p2Prof.sports_ratings = {
+    ...(p2Prof.sports_ratings || {}),
+    [currentSport]: eloResult.newRatingB
+  };
+  p2Prof.updated_at = new Date().toISOString();
+  localStorage.setItem(`apex_profile_${match.player2_id}`, JSON.stringify(p2Prof));
 
   // Update in Supabase
   const sb = getSupabase();
