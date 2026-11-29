@@ -182,20 +182,19 @@ export function seedRatingsFromExperience(experienceList) {
 /**
  * Get current active user
  */
-export async function getCurrentUser() {
-  if (activeUser) return activeUser;
+export async function getCurrentUser(forceRefresh = false) {
+  if (activeUser && !forceRefresh) return activeUser;
 
   const adapter = getAuthAdapter();
   try {
     const user = await adapter.getCurrentUser();
-    if (user) {
-      activeUser = user;
-      return activeUser;
-    }
+    activeUser = user || null;
+    return activeUser;
   } catch (e) {
     console.warn('[APEX Auth] Could not retrieve user from adapter:', e);
   }
 
+  activeUser = null;
   return null;
 }
 

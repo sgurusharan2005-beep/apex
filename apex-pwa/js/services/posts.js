@@ -452,16 +452,25 @@ export async function cancelPost(postId) {
   const sb = getSupabase();
   if (sb) {
     try {
-      await mutateWithTimeout({
+      const { error: rpcErr } = await mutateWithTimeout({
         table: 'posts',
-        mutationName: `cancelPost_${postId}`,
-        mutateFn: (client) =>
-          client
-            .from('posts')
-            .update({ status: 'cancelled', updated_at: new Date().toISOString() })
-            .eq('id', postId)
-            .eq('user_id', user.id)
+        mutationName: `rpc_cancel_post_${postId}`,
+        cacheKeyToInvalidate: 'posts:',
+        mutateFn: (client) => client.rpc('rpc_cancel_post', { p_post_id: postId })
       });
+
+      if (rpcErr) {
+        await mutateWithTimeout({
+          table: 'posts',
+          mutationName: `cancelPost_${postId}`,
+          mutateFn: (client) =>
+            client
+              .from('posts')
+              .update({ status: 'cancelled', updated_at: new Date().toISOString() })
+              .eq('id', postId)
+              .eq('user_id', user.id)
+        });
+      }
     } catch (e) {
       console.warn('[APEX Posts] cancelPost error:', e);
     }

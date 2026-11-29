@@ -18,6 +18,8 @@ const suites = [
   { name: 'Demo OTP flow', file: 'test-demo-otp-flow.js' },
   { name: '10-account workflow', file: 'test-10-accounts-full-workflow.js' },
   { name: 'Phase 1 reliability audit', file: 'test-phase1-fetch-audit.js' },
+  { name: 'Phase 2 integrity & concurrency', file: 'test-phase2-integrity.js' },
+  { name: 'Phase 3 fault injection', file: 'test-phase3-fault-injection.js' },
   { name: 'REAL UI end-to-end (two players, phone/tablet/desktop)', file: 'test-e2e-real-ui.js' }
 ];
 

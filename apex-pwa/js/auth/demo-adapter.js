@@ -139,8 +139,8 @@ export class DemoOtpAuthAdapter extends AuthAdapter {
   }
 
   async getCurrentUser() {
-    // 1. This tab's own session wins (lets two tabs be two different players),
-    //    as long as that account is still signed in on this device
+    // 1. A tab where someone logged in keeps that player (lets two tabs be two
+    //    different players), as long as the account is still signed in here
     const tabUser = readJson(sessionStorage, TAB_SESSION_KEY);
     if (tabUser && tabUser.id) {
       if (readRegistry().includes(tabUser.id)) return tabUser;
@@ -150,13 +150,10 @@ export class DemoOtpAuthAdapter extends AuthAdapter {
     // 2. A tab that chose "Switch player" / signed out stays a guest
     if (sessionStorage.getItem(TAB_GUEST_KEY) === '1') return null;
 
-    // 3. Fall back to the last signed-in user on this device (persisted login)
+    // 3. Otherwise follow the device's current session (persisted login).
+    //    A tab is only pinned to a player when someone logs in IN that tab.
     const localUser = readJson(localStorage, LOCAL_SESSION_KEY);
-    if (localUser && localUser.id) {
-      writeRegistry([...readRegistry(), localUser.id]);
-      try { sessionStorage.setItem(TAB_SESSION_KEY, JSON.stringify(localUser)); } catch (e) {}
-      return localUser;
-    }
+    if (localUser && localUser.id) return localUser;
     return null;
   }
 
