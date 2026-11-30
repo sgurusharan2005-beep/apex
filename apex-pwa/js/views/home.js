@@ -274,23 +274,23 @@ function fitSportGrid(container) {
   const navH = nav && getComputedStyle(nav).display !== 'none' ? nav.offsetHeight : 0;
   const gridTop = grid.getBoundingClientRect().top + window.scrollY;
   const rowGap = parseFloat(getComputedStyle(grid).rowGap) || 12;
-  const breathing = isDesktop ? 36 : 18; // generous breathing room above fold
+  const breathing = isDesktop ? 44 : 18; // concise, balanced breathing room above fold
 
   const available = vh - navH - gridTop - breathing;
   const fitH = Math.floor((available - rowGap * (rows - 1)) / rows);
   const minH = landscapePhone ? 80 : 92;
   const tileH = landscapePhone ? Math.max(minH, Math.min(fitH, 150)) : Math.max(minH, Math.min(naturalH, fitH));
-  const icSize = Math.round(Math.max(30, Math.min(naturalIc, tileH * (landscapePhone ? 0.38 : 0.46))));
+  const icSize = Math.round(Math.max(30, Math.min(naturalIc, tileH * (landscapePhone ? 0.38 : 0.44))));
 
   grid.style.setProperty('--tile-h', `${tileH}px`);
   grid.style.setProperty('--ic-size', `${icSize}px`);
   grid.classList.add('fit');
 
   // On desktop, keep the running banner strictly DOWN below the viewport fold
-  // so the first screen stays spacious, airy, and free of peeking edges or curves.
+  // so the first screen stays concise, balanced, and free of peeking edges or curves.
   if (isDesktop && mq) {
     const gridRect = grid.getBoundingClientRect();
-    const neededMargin = Math.max(48, Math.ceil(vh - gridRect.bottom + 24));
+    const neededMargin = Math.max(40, Math.ceil(vh - gridRect.bottom + 24));
     mq.style.marginTop = `${neededMargin}px`;
   }
 }
