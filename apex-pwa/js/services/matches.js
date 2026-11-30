@@ -318,12 +318,14 @@ export async function respondToRequest(requestId, accept = true) {
 
   const newStatus = accept ? 'accepted' : 'declined';
   req.status = newStatus;
+  req.updated_at = new Date().toISOString();
 
   // I6 & R14: Auto-decline other pending requests for the same post on accept
   if (accept) {
     localReqs.forEach((other) => {
       if (other.post_id === req.post_id && other.id !== req.id && other.status === 'pending') {
         other.status = 'declined';
+        other.updated_at = new Date().toISOString();
       }
     });
 
@@ -419,7 +421,7 @@ export async function respondToRequest(requestId, accept = true) {
   if (accept && req) {
     // Create local match
     const localMatches = getLocal(LOCAL_MATCHES_KEY);
-    const matchId = createdMatch?.id || `match-${Date.now()}`;
+    const matchId = createdMatch?.id || `match-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`;
     const posterProfile = await getCurrentProfile();
     const newMatch = {
       id: matchId,
@@ -698,6 +700,7 @@ export async function reportMatchResult(matchId, { winnerId }) {
     targetMatch.reported_winner_id = winnerId;
     targetMatch.reported_by_id = user.id;
     targetMatch.result_status = 'pending_confirmation';
+    targetMatch.updated_at = new Date().toISOString();
     saveLocal(LOCAL_MATCHES_KEY, latestMatches);
 
     // Notify opponent to confirm

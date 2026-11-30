@@ -483,6 +483,24 @@ export async function cancelPost(postId) {
     local[idx].status = 'cancelled';
     saveLocalPosts(local);
   }
+
+  // Auto-decline any pending requests locally to match rpc_cancel_post
+  try {
+    const rawReqs = localStorage.getItem('apex_local_requests');
+    if (rawReqs) {
+      const reqs = JSON.parse(rawReqs);
+      let changed = false;
+      reqs.forEach((r) => {
+        if (r.post_id === postId && r.status === 'pending') {
+          r.status = 'declined';
+          changed = true;
+        }
+      });
+      if (changed) {
+        localStorage.setItem('apex_local_requests', JSON.stringify(reqs));
+      }
+    }
+  } catch (e) {}
 }
 
 /**

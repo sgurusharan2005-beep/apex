@@ -20,6 +20,8 @@ const suites = [
   { name: 'Phase 1 reliability audit', file: 'test-phase1-fetch-audit.js' },
   { name: 'Phase 2 integrity & concurrency', file: 'test-phase2-integrity.js' },
   { name: 'Phase 3 fault injection', file: 'test-phase3-fault-injection.js' },
+  { name: 'Phase 4 parallel 10-account UI', file: 'test-phase4-parallel-ui.js' },
+  { name: 'Phase 5 performance & load', file: 'test-phase5-performance.js' },
   { name: 'REAL UI end-to-end (two players, phone/tablet/desktop)', file: 'test-e2e-real-ui.js' }
 ];
 

@@ -133,11 +133,13 @@ async function runTests() {
     // Create valid badminton post
     const postA = await pageA.evaluate(async () => {
       const posts = await import('./js/services/posts.js');
+      const d = new Date();
+      const todayStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
       return await posts.createPost({
         sport: 'badminton',
         skill_level: 'intermediate',
         place: 'Koramangala Indoor',
-        scheduled_date: new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0],
+        scheduled_date: todayStr,
         time_slot: '06:00 PM - 07:00 PM'
       });
     });

@@ -387,13 +387,17 @@ export async function saveProfileStep(updates) {
  */
 export function getLocalProfileById(userId) {
   if (!userId) return null;
-  if (activeProfile && activeProfile.id === userId) return activeProfile;
+  // Stored copy is the source of truth: another tab may have updated this
+  // player's rating since our in-memory profile was loaded.
   try {
     const raw = localStorage.getItem(`apex_profile_${userId}`);
-    return raw ? JSON.parse(raw) : null;
-  } catch (e) {
-    return null;
-  }
+    if (raw) {
+      const stored = JSON.parse(raw);
+      if (activeProfile && activeProfile.id === userId) activeProfile = { ...activeProfile, ...stored };
+      return stored;
+    }
+  } catch (e) {}
+  return activeProfile && activeProfile.id === userId ? activeProfile : null;
 }
 
 /**
@@ -410,7 +414,8 @@ export async function applyConfirmedRating(userId, sport, newRating) {
   const existing = getLocalProfileById(userId) || { id: userId };
   const updated = {
     ...existing,
-    sports_ratings: { ...(existing.sports_ratings || seedRatingsFromExperience([])), [sport]: Number(newRating) }
+    sports_ratings: { ...(existing.sports_ratings || seedRatingsFromExperience([])), [sport]: Number(newRating) },
+    updated_at: new Date().toISOString()
   };
   updated.completion_percentage = calculateProfileCompletion(updated);
 
