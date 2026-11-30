@@ -60,6 +60,12 @@ function handleRoute() {
     } else if (baseRoute === 'post-game') {
       renderHomeView(container);
       showPostGameModal({ onComplete: () => { window.location.hash = '#/'; } });
+    } else if (baseRoute === 'turfs') {
+      renderHomeView(container).then(() => {
+        setTimeout(() => {
+          document.getElementById('turf-booking-section')?.scrollIntoView({ behavior: 'smooth' });
+        }, 150);
+      });
     } else if (baseRoute === 'recent-posts') {
       renderHomeView(container).then(() => {
         setTimeout(() => {
@@ -81,7 +87,7 @@ function handleRoute() {
   const navTabs = document.querySelectorAll('.nav-tab');
   navTabs.forEach((tab) => {
     const tabRoute = tab.getAttribute('data-route');
-    const isHomeContext = (tabRoute === '' && (baseRoute === '' || baseRoute === 'sport' || baseRoute === 'post-game' || baseRoute === 'recent-posts'));
+    const isHomeContext = (tabRoute === '' && (baseRoute === '' || baseRoute === 'sport' || baseRoute === 'post-game' || baseRoute === 'recent-posts' || baseRoute === 'turfs'));
     const isChatContext = ((tabRoute === 'chat' || tabRoute === 'messages') && (baseRoute === 'chat' || baseRoute === 'messages'));
     const isExactMatch = (tabRoute !== '' && tabRoute === baseRoute);
     const isActive = isHomeContext || isChatContext || isExactMatch;
@@ -100,7 +106,7 @@ function handleRoute() {
     item.classList.toggle('active', isHomeContext || isChatContext || isExactMatch);
   });
 
-  if (baseRoute !== 'recent-posts') {
+  if (baseRoute !== 'recent-posts' && baseRoute !== 'turfs') {
     window.scrollTo(0, 0);
   }
 

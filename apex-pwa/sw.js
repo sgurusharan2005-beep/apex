@@ -1,6 +1,6 @@
 // APEX Service Worker
 // Cache-first for offline app shell, network-first for dynamic requests with fallback to offline.html
-const CACHE_NAME = 'apex-shell-v10';
+const CACHE_NAME = 'apex-shell-v11';
 
 // Every module the app imports at boot must be listed, otherwise an offline
 // cold start fails. Demo-only modules (auth/demo-adapter.js, demo-seed.js) are
@@ -20,7 +20,7 @@ const APP_SHELL = [
   './assets/sports/badminton.gif',
   './assets/sports/tennis.gif',
   './assets/sports/pickleball.gif',
-  './assets/sports/cricket.gif',
+  './assets/sports/squash.gif',
   './assets/sports/tabletennis.gif',
   './assets/sports/snooker.gif',
   './icons/favicon-32.png',
@@ -54,7 +54,9 @@ const APP_SHELL = [
   './js/views/profile.js',
   './js/views/sport-discovery.js',
   './js/views/post-game.js',
-  './js/views/notifications-panel.js'
+  './js/views/notifications-panel.js',
+  './js/views/turf-booking.js',
+  './js/services/turfs.js'
 ];
 
 self.addEventListener('install', (event) => {

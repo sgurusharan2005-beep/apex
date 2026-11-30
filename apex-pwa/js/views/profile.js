@@ -24,6 +24,7 @@ import { showToast } from '../services/notifications.js';
 import { showLoginSheet } from '../auth/login-sheet.js';
 import { showProfileSetup } from '../auth/profile-setup.js';
 import { getMatches } from '../services/matches.js';
+import { renderMyBookings } from './turf-booking.js';
 
 export async function renderProfileView(container) {
   const sports = getAllSports();
@@ -235,6 +236,8 @@ export async function renderProfileView(container) {
         `}
       </div>
 
+      ${!isGuest ? `<div id="my-bookings-mount"></div>` : ''}
+
       <!-- App & Session Info -->
       <div class="card" style="margin-top: var(--space-lg); border-style: dashed; padding: 14px;">
         <span class="label-upper">SESSION & SECURITY</span>
@@ -282,6 +285,8 @@ export async function renderProfileView(container) {
       onComplete: () => renderProfileView(container)
     });
   });
+
+  renderMyBookings(container.querySelector('#my-bookings-mount'));
 
   container.querySelector('#btn-demo-switch')?.addEventListener('click', async () => {
     await switchPlayer();

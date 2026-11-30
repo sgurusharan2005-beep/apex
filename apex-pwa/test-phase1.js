@@ -82,7 +82,7 @@ console.log('All', cachedUrls.length, 'cached assets in sw.js verified on disk.'
 
 console.log('\n--- Checking sports.js ---');
 const sportsContent = fs.readFileSync(path.join(baseDir, 'js/sports.js'), 'utf8');
-const requiredSports = ['Badminton', 'Tennis', 'Pickleball', 'Cricket', 'Table Tennis', 'Snooker'];
+const requiredSports = ['Badminton', 'Tennis', 'Pickleball', 'Squash', 'Table Tennis', 'Snooker'];
 for (const sp of requiredSports) {
   if (!sportsContent.includes(sp)) {
     console.error('Missing sport:', sp);

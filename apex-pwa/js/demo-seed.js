@@ -34,7 +34,7 @@ const SAMPLE_PLAYERS = [
       { sport: 'badminton', level: 'advanced', years: '5_plus' },
       { sport: 'pickleball', level: 'intermediate', years: '1-3' },
       { sport: 'snooker', level: 'beginner', years: '1-3' },
-      { sport: 'cricket', level: 'intermediate', years: '3-5' }
+      { sport: 'squash', level: 'intermediate', years: '3-5' }
     ]
   }
 ];
@@ -88,7 +88,7 @@ export function loadSampleGames() {
     { poster: arjun, sport: 'tennis', skill_level: 'beginner', place: 'Anna Nagar Tennis Court', scheduled_date: tomorrow, time_slot: 'Evening (5:00 – 8:00 PM)', note: 'Casual hit, happy to learn.' },
     { poster: priya, sport: 'pickleball', skill_level: 'intermediate', place: 'Velachery Paddle Hub', scheduled_date: today, time_slot: 'Night (8:00 – 10:00 PM)', note: '' },
     { poster: arjun, sport: 'tabletennis', skill_level: 'advanced', place: 'T. Nagar TT Academy', scheduled_date: dayAfter, time_slot: 'Afternoon (2:00 – 5:00 PM)', note: 'Best of 5.' },
-    { poster: priya, sport: 'cricket', skill_level: 'intermediate', place: 'Chepauk Practice Nets', scheduled_date: dayAfter, time_slot: 'Morning (6:00 – 9:00 AM)', note: 'Nets: you bat, I bowl, then swap.' },
+    { poster: priya, sport: 'squash', skill_level: 'intermediate', place: 'Boat Club Squash Courts', scheduled_date: dayAfter, time_slot: 'Morning (6:00 – 9:00 AM)', note: 'Best of 5 games, PAR-11 scoring.' },
     { poster: priya, sport: 'snooker', skill_level: 'beginner', place: 'Cue Masters, Adyar', scheduled_date: tomorrow, time_slot: 'Night (8:00 – 10:00 PM)', note: '' }
   ];
 

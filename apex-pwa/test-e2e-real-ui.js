@@ -269,6 +269,61 @@ async function run() {
     await B.screenshot({ path: path.join(SHOTS, 'phone-11-profile.png'), fullPage: true });
 
     // ------------------------------------------------------------------
+    console.log('\n▶ 6b. Sports list + turf booking (Player 2, tab B)');
+    await B.goto(`${BASE}/#/`);
+    await B.waitForSelector('#tile-squash');
+    check(await B.isVisible('#tile-squash'), 'Squash tile is on the home grid');
+    check((await B.$('#tile-cricket')) === null, 'Cricket is removed from the home grid');
+
+    await B.goto(`${BASE}/#/turfs`);
+    await B.waitForSelector('#turf-booking-section .turf-card');
+    const allTurfs = await B.$$eval('#turf-booking-section .turf-card', (els) => els.length);
+    await B.click('[data-turf-filter="squash"]');
+    await B.waitForSelector('#turf-booking-section .turf-card');
+    const squashTurfs = await B.$$eval('#turf-booking-section .turf-name', (els) => els.map((e) => e.textContent));
+    check(squashTurfs.length > 0 && squashTurfs.length < allTurfs, `Sport filter narrows turfs (${allTurfs} → ${squashTurfs.length} squash venues)`);
+    await B.screenshot({ path: path.join(SHOTS, 'phone-13-turf-section.png') });
+
+    await B.click('#turf-booking-section .btn-book-turf');
+    await B.waitForSelector('.turf-dialog .slot-grid');
+    // Pick tomorrow so slots are never "already started"
+    await B.click('.turf-dialog .date-chip:nth-child(2)');
+    await B.click('.turf-dialog .slot-btn:not([disabled])');
+    await B.screenshot({ path: path.join(SHOTS, 'phone-14-turf-booking-sheet.png') });
+    await B.click('#btn-confirm-booking');
+    await B.waitForSelector('.booking-code-big');
+    const code = (await B.textContent('.booking-code-big')).trim();
+    check(/^APX-[A-Z0-9]{5}$/.test(code), `Booking confirmed with code ${code}`);
+    await B.screenshot({ path: path.join(SHOTS, 'phone-15-turf-booked.png') });
+    await B.click('#btn-booking-done');
+
+    // Same slot again is marked as yours and cannot be double-booked
+    await B.click('#turf-booking-section .btn-book-turf');
+    await B.waitForSelector('.turf-dialog .slot-grid');
+    await B.click('.turf-dialog .date-chip:nth-child(2)');
+    check(await B.isVisible('.slot-btn.mine'), 'Your booked slot shows as "Yours" in the calendar');
+    const dupBlocked = await B.evaluate(async () => {
+      const t = await import('./js/services/turfs.js');
+      const b = JSON.parse(localStorage.getItem('apex_local_turf_bookings'))[0];
+      try {
+        await t.createBooking({ turfId: b.turf_id, sport: b.sport, date: b.date, slot: b.slot });
+        return false;
+      } catch (e) {
+        return /already have a booking/.test(e.message);
+      }
+    });
+    check(dupBlocked, 'Booking the same hour twice is blocked');
+    await B.click('#btn-close-turf');
+
+    await B.goto(`${BASE}/#/profile`);
+    await B.waitForSelector('.booking-row');
+    check((await B.textContent('.booking-row')).includes(code), 'Profile lists the booking with its code');
+    B.once('dialog', (d) => d.accept());
+    await B.click('.btn-cancel-booking');
+    await B.waitForSelector('.booking-row.cancelled');
+    check(true, 'Upcoming booking can be cancelled from Profile');
+
+    // ------------------------------------------------------------------
     console.log('\n▶ 7. Demo tools + desktop/tablet screenshots');
     await A.goto(`${BASE}/#/profile`);
     await A.click('#btn-demo-seed');
@@ -284,6 +339,10 @@ async function run() {
       await A.goto(`${BASE}/#/`);
       await A.waitForTimeout(700);
       await A.screenshot({ path: path.join(SHOTS, `${label}-home.png`) });
+      await A.goto(`${BASE}/#/turfs`);
+      await A.waitForSelector('#turf-booking-section .turf-card');
+      await A.waitForTimeout(700);
+      await A.screenshot({ path: path.join(SHOTS, `${label}-turfs.png`) });
       await A.goto(`${BASE}/#/sport/badminton`);
       await A.waitForSelector('.post-discovery-card');
       await A.screenshot({ path: path.join(SHOTS, `${label}-sport.png`) });

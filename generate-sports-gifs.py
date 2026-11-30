@@ -212,76 +212,83 @@ def make_pickleball_gif():
     print("Saved pickleball.gif")
 
 # ==============================================================================
-# 4. CRICKET (Willow Bat Driving Red Seam Leather Ball)
+# 4. SQUASH (Racket drives the double-yellow-dot ball off the front wall)
 # ==============================================================================
-def make_cricket_gif():
+def make_squash_gif():
     frames = []
+    WALL_X = 116
     for i in range(TOTAL_FRAMES):
         img = Image.new('RGBA', (WIDTH, HEIGHT), (243, 246, 241, 255))
         d = ImageDraw.Draw(img)
         t = i / TOTAL_FRAMES
-        
-        # Bat swing animation angle
-        swing_angle = -35 + 50 * math.sin(t * math.pi)
-        
-        # Bat blade
-        bat_cx, bat_cy = 60, 75
-        rad = math.radians(swing_angle)
-        cos_a, sin_a = math.cos(rad), math.sin(rad)
-        
-        # Blade polygon
-        p1 = (bat_cx - 10 * cos_a, bat_cy - 10 * sin_a - 40)
-        p2 = (bat_cx + 10 * cos_a, bat_cy + 10 * sin_a - 40)
-        p3 = (bat_cx + 12 * cos_a, bat_cy + 12 * sin_a + 25)
-        p4 = (bat_cx - 12 * cos_a, bat_cy - 12 * sin_a + 25)
-        d.polygon([p1, p2, p3, p4], fill=WOOD, outline=INK, width=3)
-        # Bat sweet spot spine line
-        d.line([(p1[0]+p2[0])/2, (p1[1]+p2[1])/2, (p3[0]+p4[0])/2, (p3[1]+p4[1])/2], fill=INK, width=2)
-        # Handle
-        h1 = (bat_cx - 4 * cos_a, bat_cy - 4 * sin_a - 40)
-        h2 = (bat_cx + 4 * cos_a, bat_cy + 4 * sin_a - 40)
-        h3 = (bat_cx + 4 * cos_a, bat_cy + 4 * sin_a - 70)
-        h4 = (bat_cx - 4 * cos_a, bat_cy - 4 * sin_a - 70)
-        d.polygon([h1, h2, h3, h4], fill=WHITE, outline=INK, width=2)
-        
-        # Ball delivery & drive
-        if t < 0.45:
-            prog = t / 0.45
-            bx = 145 - (145 - 68) * prog
-            by = 40 + (75 - 40) * prog
-            impact = False
+
+        # Front wall with red "out" line (top) and tin (bottom)
+        d.rectangle([WALL_X, 18, WALL_X + 12, 142], fill=WHITE, outline=INK, width=4)
+        d.line([WALL_X - 2, 34, WALL_X + 12, 34], fill=RED, width=4)
+        d.rectangle([WALL_X, 116, WALL_X + 12, 142], fill=RED, outline=INK, width=4)
+
+        # Racket swings through on the left (teardrop head + long shaft)
+        swing = -25 + 45 * math.sin(t * math.pi * 2) * 0.5 + 10
+        rad = math.radians(swing)
+        cx, cy = 46, 66
+        head_rx, head_ry = 25, 35
+        # handle runs down-left from the head
+        hx = cx - 34 * math.sin(rad)
+        hy = cy + 34 * math.cos(rad) + 26
+        d.line([cx, cy + head_ry - 4, hx, hy], fill=INK, width=7)
+        d.line([hx, hy, hx - 6 * math.sin(rad), hy + 18], fill=BLUE, width=10)
+        d.ellipse([cx - head_rx, cy - head_ry, cx + head_rx, cy + head_ry], outline=INK, width=5)
+        for sx in range(cx - head_rx + 7, cx + head_rx - 3, 6):
+            d.line([sx, cy - head_ry + 6, sx, cy + head_ry - 6], fill=(180, 195, 180, 255), width=1)
+        for sy in range(cy - head_ry + 7, cy + head_ry - 3, 7):
+            d.line([cx - head_rx + 5, sy, cx + head_rx - 5, sy], fill=(180, 195, 180, 255), width=1)
+
+        # Ball: racket -> front wall -> back toward racket
+        if t < 0.5:
+            prog = t / 0.5
+            bx = 74 + (WALL_X - 14 - 74) * prog
+            by = 66 - 26 * math.sin(prog * math.pi * 0.9)
         else:
-            prog = (t - 0.45) / 0.55
-            bx = 68 + (145 - 68) * (prog ** 1.4)
-            by = 75 + (125 - 75) * prog
-            impact = (prog < 0.25)
-            
-        if impact:
-            burst_r = int((prog / 0.25) * 26) + 6
-            d.ellipse([bat_cx + 8 - burst_r, bat_cy - burst_r, bat_cx + 8 + burst_r, bat_cy + burst_r], outline=RED, width=3)
-            d.line([bat_cx + 16, bat_cy - 8, bat_cx + 34, bat_cy - 18], fill=INK, width=3)
-            d.line([bat_cx + 16, bat_cy + 8, bat_cx + 34, bat_cy + 18], fill=INK, width=3)
-            
-        # Draw Red Cricket Ball with white raised seam
-        br = 16
-        d.ellipse([bx - br, by - br, bx + br, by + br], fill=RED, outline=INK, width=2)
-        # White seam stitching with angle
-        seam_ang = t * 6.28
-        sx1 = bx - br * math.cos(seam_ang)
-        sy1 = by - br * math.sin(seam_ang)
-        sx2 = bx + br * math.cos(seam_ang)
-        sy2 = by + br * math.sin(seam_ang)
-        d.line([sx1, sy1, sx2, sy2], fill=WHITE, width=3)
-        for stitch_i in range(-2, 3):
-            st_x = bx + stitch_i * 4 * math.cos(seam_ang)
-            st_y = by + stitch_i * 4 * math.sin(seam_ang)
-            norm_x = -math.sin(seam_ang) * 4
-            norm_y = math.cos(seam_ang) * 4
-            d.line([st_x - norm_x, st_y - norm_y, st_x + norm_x, st_y + norm_y], fill=WHITE, width=1)
-            
+            prog = (t - 0.5) / 0.5
+            bx = (WALL_X - 14) - (WALL_X - 14 - 74) * prog
+            by = 50 + 40 * prog - 22 * math.sin(prog * math.pi)
+
+        wall_hit = abs(t - 0.5) < 0.07
+        if wall_hit:
+            d.line([WALL_X - 4, by - 12, WALL_X - 16, by - 20], fill=INK, width=3)
+            d.line([WALL_X - 4, by + 12, WALL_X - 16, by + 20], fill=INK, width=3)
+            d.line([WALL_X - 4, by, WALL_X - 20, by], fill=INK, width=3)
+
+        racket_hit = t < 0.08 or t > 0.94
+        if racket_hit:
+            d.ellipse([cx + 10, cy - 18, cx + 40, cy + 12], outline=GREEN, width=3)
+
+        # Motion trail
+        for k in range(1, 4):
+            back = 0.03 * k
+            tt = t - back
+            if tt < 0:
+                continue
+            if tt < 0.5:
+                p = tt / 0.5
+                tx = 74 + (WALL_X - 14 - 74) * p
+                ty = 66 - 26 * math.sin(p * math.pi * 0.9)
+            else:
+                p = (tt - 0.5) / 0.5
+                tx = (WALL_X - 14) - (WALL_X - 14 - 74) * p
+                ty = 50 + 40 * p - 22 * math.sin(p * math.pi)
+            r = 10 - k * 2
+            d.ellipse([tx - r, ty - r, tx + r, ty + r], fill=(17, 21, 18, 70 - k * 18))
+
+        # Squash ball: black with two yellow dots
+        br = 14
+        d.ellipse([bx - br, by - br, bx + br, by + br], fill=INK, outline=INK, width=2)
+        d.ellipse([bx - 8, by - 7, bx - 2, by - 1], fill=YELLOW)
+        d.ellipse([bx + 2, by - 7, bx + 8, by - 1], fill=YELLOW)
+
         frames.append(img.convert('P', palette=Image.ADAPTIVE))
-    frames[0].save(f'{out_dir}/cricket.gif', save_all=True, append_images=frames[1:], duration=60, loop=0)
-    print("Saved cricket.gif")
+    frames[0].save(f'{out_dir}/squash.gif', save_all=True, append_images=frames[1:], duration=60, loop=0)
+    print("Saved squash.gif")
 
 # ==============================================================================
 # 5. TABLE TENNIS (Dual Paddle Fast Looping Rally over Net)
@@ -431,10 +438,20 @@ def make_snooker_gif():
     frames[0].save(f'{out_dir}/snooker.gif', save_all=True, append_images=frames[1:], duration=60, loop=0)
     print("Saved snooker.gif")
 
-make_badminton_gif()
-make_tennis_gif()
-make_pickleball_gif()
-make_cricket_gif()
-make_tabletennis_gif()
-make_snooker_gif()
-print("All 6 close-up sport GIFs created successfully!")
+import sys
+
+ALL_GIFS = {
+    'badminton': make_badminton_gif,
+    'tennis': make_tennis_gif,
+    'pickleball': make_pickleball_gif,
+    'squash': make_squash_gif,
+    'tabletennis': make_tabletennis_gif,
+    'snooker': make_snooker_gif,
+}
+
+# Usage: python generate-sports-gifs.py            -> all 6
+#        python generate-sports-gifs.py squash     -> only the named sport(s)
+selected = sys.argv[1:] or list(ALL_GIFS)
+for name in selected:
+    ALL_GIFS[name]()
+print(f"Created {len(selected)} close-up sport GIF(s)")

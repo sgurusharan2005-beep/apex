@@ -3,7 +3,7 @@
  * 
  * - Artistic line-art layout with ambient court SVG background
  * - Hero section: "FIND YOUR MATCH" chip + "Pick a sport, find your player."
- * - 3x2 Grid of tilted diagonal cards (Badminton, Tennis, Pickleball, Cricket, Table Tennis, Snooker)
+ * - 3x2 Grid of tilted diagonal cards (Badminton, Tennis, Pickleball, Squash, Table Tennis, Snooker)
  *   with even spacing on desktop and responsive mobile sizing
  * - Real live open post counters per sport
  * - Infinite animated marquee strip
@@ -20,6 +20,7 @@ import { getOpenPostsCountBySport, getRecentPosts } from '../services/posts.js';
 import { requestMatch, getRequestsInbox } from '../services/matches.js';
 import { showToast, showNotificationToast } from '../services/notifications.js';
 import { showPostGameModal } from './post-game.js';
+import { renderTurfSection } from './turf-booking.js';
 
 const SPORTS_DATA = [
   {
@@ -47,10 +48,10 @@ const SPORTS_DATA = [
     bg: 'var(--text)'
   },
   {
-    id: 'cricket',
-    name: 'Cricket',
-    svg: '<path d="M27 17l6 6-16 17q-4 1-6-3Z"/><path d="M27 17 36 8"/><circle class="a" cx="38" cy="36" r="4"/>',
-    gif: 'assets/sports/cricket.gif',
+    id: 'squash',
+    name: 'Squash',
+    svg: '<ellipse cx="19" cy="18" rx="10" ry="13" transform="rotate(-25 19 18)"/><path d="M24 29l7 13"/><path d="M42 6v36"/><circle class="a" cx="35" cy="17" r="3.5"/>',
+    gif: 'assets/sports/squash.gif',
     cls: 'g',
     bg: 'var(--accent)'
   },
@@ -109,9 +110,9 @@ export async function renderHomeView(container) {
     <!-- Infinite Scrolling Marquee Strip -->
     <div class="mq" aria-hidden="true">
       <div id="mq">
-        ${['Badminton', 'Tennis', 'Pickleball', 'Cricket', 'Table Tennis', 'Snooker',
-           'Badminton', 'Tennis', 'Pickleball', 'Cricket', 'Table Tennis', 'Snooker',
-           'Badminton', 'Tennis', 'Pickleball', 'Cricket', 'Table Tennis', 'Snooker']
+        ${['Badminton', 'Tennis', 'Pickleball', 'Squash', 'Table Tennis', 'Snooker',
+           'Badminton', 'Tennis', 'Pickleball', 'Squash', 'Table Tennis', 'Snooker',
+           'Badminton', 'Tennis', 'Pickleball', 'Squash', 'Table Tennis', 'Snooker']
           .map(s => `<span>${s}<i></i></span>`).join('')}
       </div>
     </div>
@@ -144,6 +145,9 @@ export async function renderHomeView(container) {
         </div>
       </div>
     </section>
+
+    <!-- Turf & Court Booking -->
+    <section class="turf-section" id="turf-booking-section" aria-label="Turf and court booking"></section>
 
     <!-- About APEX Section (Visible in both Mobile and Desktop) -->
     <section class="about-apex-section" id="about-apex-section" aria-label="About APEX">
@@ -214,6 +218,9 @@ export async function renderHomeView(container) {
 
   // Load recent posts into horizontal snap row
   loadRecentPostsRow(container);
+
+  // Turf & court booking section
+  renderTurfSection(container.querySelector('#turf-booking-section'));
 }
 
 /**

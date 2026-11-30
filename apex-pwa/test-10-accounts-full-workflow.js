@@ -62,7 +62,7 @@ const PLAYERS = [
   { phone: '9000000002', name: 'Bala Roshini', sport: 'badminton', level: 'intermediate' },
   { phone: '9000000003', name: 'Chaitanya K', sport: 'tennis', level: 'intermediate' },
   { phone: '9000000004', name: 'Divya Ramesh', sport: 'pickleball', level: 'beginner' },
-  { phone: '9000000005', name: 'Eshwar Prasad', sport: 'cricket', level: 'advanced' },
+  { phone: '9000000005', name: 'Eshwar Prasad', sport: 'squash', level: 'advanced' },
   { phone: '9000000006', name: 'Farhan Akhtar', sport: 'tabletennis', level: 'intermediate' },
   { phone: '9000000007', name: 'Gowri Shankar', sport: 'snooker', level: 'beginner' },
   { phone: '9000000008', name: 'Harish Kalyan', sport: 'badminton', level: 'beginner' },

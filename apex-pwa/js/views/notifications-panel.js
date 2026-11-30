@@ -24,6 +24,7 @@ function timeAgo(iso) {
 }
 
 function targetHashFor(n) {
+  if (n.type === 'booking_confirmed') return '#/profile';
   if (n.data?.match_id) return `#/chat/${n.data.match_id}`;
   if (n.type === 'new_request' || n.type === 'request_declined') return '#/matches?tab=requests';
   return '#/matches';

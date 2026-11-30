@@ -1,6 +1,8 @@
 # APEX – 1v1 Sports Partner Matching PWA
 
-Find a 1v1 sports opponent by **Sport · Skill · Place · Time**, chat, play, and climb an Elo rating.
+Find a 1v1 sports opponent by **Sport · Skill · Place · Time**, book a court, chat, play, and climb an Elo rating.
+
+Sports: Badminton · Tennis · Pickleball · Squash · Table Tennis · Snooker.
 
 ## Quick start
 
@@ -26,7 +28,8 @@ When `apex-pwa/js/env.js` has **empty** Supabase keys, the app runs in demo mode
 3. Tab 1 → bell / Matches badge lights up → **Accept** → Chat & Match Hub opens.
 4. Chat both ways (updates live across tabs) → **Edit plan** to set the court.
 5. Tab 2 → **Report result** → "I won". Tab 1 → **Confirm & update Elo** → both ratings update (equal and opposite).
-6. Profile → **Load sample games** fills the feed instantly. **Reset demo data** wipes everything.
+6. Home → scroll to **Turf & Court Booking** (or menu → *Book a Turf*) → pick a venue, date and hour → **Confirm booking** → booking code. Manage it in Profile → *My turf bookings*.
+7. Profile → **Load sample games** fills the feed instantly. **Reset demo data** wipes everything.
 
 ## Tests
 
@@ -45,7 +48,7 @@ Any static host works. Configs included:
 
 ## Going live (real OTP + cloud data)
 
-1. Create a Supabase project, run `apex-pwa/sql/phase2_schema.sql`, `phase3_schema.sql`, `phase4_schema.sql`.
+1. Create a Supabase project, run `apex-pwa/sql/phase2_schema.sql`, `phase3_schema.sql`, `phase4_schema.sql`, `migrations/`, then `phase6_turf_bookings.sql`.
 2. Enable Phone auth with an SMS provider (Twilio / MSG91) in Supabase.
 3. Put the project URL + **anon** key in `apex-pwa/js/env.js` (never the secret/service-role key).
 4. `npm run build` → deploy `apex-pwa/dist/` (demo login and test numbers are stripped and verified).

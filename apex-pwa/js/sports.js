@@ -35,13 +35,13 @@ export const SPORTS = [
     description: 'Dynamic paddle singles game.'
   },
   {
-    id: 'cricket',
-    name: 'Cricket',
-    format: '1v1 Practice / Nets',
+    id: 'squash',
+    name: 'Squash',
+    format: '1v1 Singles',
     defaultRating: 1000,
-    icon: icons.cricket,
-    iconKey: 'cricket',
-    description: '1v1 nets practice: batsman vs bowler duel.'
+    icon: icons.squash,
+    iconKey: 'squash',
+    description: 'Fast indoor wall-court singles rally.'
   },
   {
     id: 'tabletennis',

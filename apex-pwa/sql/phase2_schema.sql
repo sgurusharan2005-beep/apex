@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
     "badminton": 1000,
     "tennis": 1000,
     "pickleball": 1000,
-    "cricket": 1000,
+    "squash": 1000,
     "tabletennis": 1000,
     "snooker": 1000
   }'::jsonb,

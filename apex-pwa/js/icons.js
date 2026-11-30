@@ -124,11 +124,12 @@ export const icons = {
       <circle cx="15" cy="15" r="1" fill="currentColor"/>
     </svg>`,
 
-  cricket: `
+  squash: `
     <svg class="icon-2px" viewBox="0 0 24 24">
-      <rect x="15" y="3" width="5" height="13" rx="1.5" transform="rotate(30 17.5 9.5)"/>
-      <line x1="8.5" y1="15.5" x2="4" y2="20"/>
-      <circle cx="18" cy="18" r="2.5"/>
+      <ellipse cx="9" cy="8" rx="5" ry="6.5" transform="rotate(-25 9 8)"/>
+      <line x1="11.5" y1="13.5" x2="15.5" y2="21"/>
+      <line x1="21" y1="3" x2="21" y2="21"/>
+      <circle cx="17" cy="9" r="2" fill="currentColor"/>
     </svg>`,
 
   tabletennis: `

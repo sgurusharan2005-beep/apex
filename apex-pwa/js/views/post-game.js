@@ -23,13 +23,14 @@ let activeModal = null;
 /**
  * Open the Post a Game modal
  */
-export async function showPostGameModal({ initialSport = 'badminton', onComplete = null } = {}) {
+export async function showPostGameModal({ initialSport = 'badminton', onComplete = null, initialPlace = '', initialDate = '', initialHour = null } = {}) {
+  const prefill = { initialPlace, initialDate, initialHour };
   // Check auth
   const user = await getCurrentUser();
   if (!user) {
     showLoginSheet({
       pendingActionDesc: 'post a game',
-      onComplete: () => showPostGameModal({ initialSport, onComplete })
+      onComplete: () => showPostGameModal({ initialSport, onComplete, ...prefill })
     });
     return;
   }
@@ -38,7 +39,7 @@ export async function showPostGameModal({ initialSport = 'badminton', onComplete
   const profile = await getCurrentProfile();
   if (calculateProfileCompletion(profile) < 100) {
     showProfileSetup({
-      onComplete: () => showPostGameModal({ initialSport, onComplete })
+      onComplete: () => showPostGameModal({ initialSport, onComplete, ...prefill })
     });
     return;
   }
@@ -51,7 +52,7 @@ export async function showPostGameModal({ initialSport = 'badminton', onComplete
   }
 
   const profileSports = Array.isArray(profile?.sports_experience) ? profile.sports_experience.map((e) => e.sport) : [];
-  renderModal($container, initialSport, onComplete, profileSports);
+  renderModal($container, initialSport, onComplete, profileSports, prefill);
 }
 
 /**
@@ -67,7 +68,7 @@ export function hidePostGameModal() {
 /**
  * Render the modal dialog
  */
-function renderModal(container, initialSport, onComplete, profileSports = []) {
+function renderModal(container, initialSport, onComplete, profileSports = [], prefill = {}) {
   const sports = getAllSports();
   const todayStr = localDateStr();
 
@@ -79,7 +80,12 @@ function renderModal(container, initialSport, onComplete, profileSports = []) {
   let selectedSkill = 'intermediate';
   // Default to the next slot that hasn't started yet today
   const hour = new Date().getHours();
-  let selectedSlot = (hour < 6 ? timeSlots[0] : hour < 14 ? timeSlots[1] : hour < 17 ? timeSlots[2] : timeSlots[3]).id;
+  const slotHour = Number.isFinite(prefill.initialHour) ? prefill.initialHour : hour;
+  let selectedSlot = (slotHour < 9 ? timeSlots[0] : slotHour < 17 ? timeSlots[1] : slotHour < 20 ? timeSlots[2] : timeSlots[3]).id;
+  if (!Number.isFinite(prefill.initialHour)) {
+    selectedSlot = (hour < 6 ? timeSlots[0] : hour < 14 ? timeSlots[1] : hour < 17 ? timeSlots[2] : timeSlots[3]).id;
+  }
+  const dateValue = prefill.initialDate && prefill.initialDate >= todayStr ? prefill.initialDate : todayStr;
 
   container.innerHTML = `
     <div class="modal-backdrop visible" id="post-modal-backdrop"></div>
@@ -134,6 +140,7 @@ function renderModal(container, initialSport, onComplete, profileSports = []) {
             id="input-post-place"
             class="text-input"
             placeholder="e.g. Adyar Turf or Guindy Club"
+            value="${esc(prefill.initialPlace || '')}"
             required
             autocomplete="off"
           />
@@ -154,7 +161,7 @@ function renderModal(container, initialSport, onComplete, profileSports = []) {
               class="text-input"
               style="padding: 10px 12px; font-size: 0.9rem;"
               min="${todayStr}"
-              value="${todayStr}"
+              value="${dateValue}"
               required
             />
             <div style="flex: 1;">
