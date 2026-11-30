@@ -93,7 +93,8 @@ const homeJs = fs.readFileSync(path.join(baseDir, 'js/views/home.js'), 'utf8');
 
 // 1. Hero
 assert(homeJs.includes('FIND YOUR MATCH'), 'Hero contains "FIND YOUR MATCH" chip');
-assert(homeJs.includes('Pick a sport, <br>find <span>your player.</span>'), 'Hero contains headline with highlight span');
+assert(homeJs.includes('Pick a sport, find <span>your player.</span>'), 'Hero contains headline with highlight span');
+assert(!homeJs.includes('Tap a sport to see who’s posted a game.'), 'Subtext "Tap a sport to see who’s posted a game." is removed as requested');
 assert(homeJs.includes('+ Post a game'), 'Hero contains "+ Post a game" CTA button');
 
 // 2. 3x2 Sports Grid

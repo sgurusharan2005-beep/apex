@@ -85,8 +85,7 @@ export async function renderHomeView(container) {
           <span>Post a game</span>
         </button>
       </div>
-      <h1>Pick a sport, <br>find <span>your player.</span></h1>
-      <p class="sub">Tap a sport to see who’s posted a game.</p>
+      <h1>Pick a sport, find <span>your player.</span></h1>
     </section>
 
     <!-- 3x2 Sports Grid with Tilted Diagonal Cards (Icons on mobile, GIFs on desktop) -->
@@ -256,6 +255,7 @@ function fitSportGrid(container) {
 
   const vw = window.innerWidth;
   const vh = window.innerHeight;
+  const isDesktop = vw >= 768;
   const landscapePhone = vh <= 500 && vw > vh;
 
   // Measure natural sizes first
@@ -264,6 +264,9 @@ function fitSportGrid(container) {
   grid.style.removeProperty('--tile-h');
   grid.style.removeProperty('--ic-size');
 
+  const mq = container.querySelector('.mq');
+  if (mq) mq.style.removeProperty('margin-top');
+
   const rows = landscapePhone ? 1 : 2;
   const naturalH = tiles[0].offsetHeight;
   const naturalIc = tiles[0].querySelector('.ic')?.offsetWidth || 48;
@@ -271,9 +274,12 @@ function fitSportGrid(container) {
   const navH = nav && getComputedStyle(nav).display !== 'none' ? nav.offsetHeight : 0;
   const gridTop = grid.getBoundingClientRect().top + window.scrollY;
   const rowGap = parseFloat(getComputedStyle(grid).rowGap) || 12;
-  const breathing = 18; // tile shadow + a little air above the fold
 
-  const available = vh - navH - gridTop - breathing;
+  // On desktop, budget space for the running banner (.mq) so it is completely visible on the first screen
+  const mqSpace = (isDesktop && mq) ? (mq.offsetHeight + 32) : 0;
+  const breathing = 18; // tile shadow + air above the fold
+
+  const available = vh - navH - gridTop - mqSpace - breathing;
   const fitH = Math.floor((available - rowGap * (rows - 1)) / rows);
   const minH = landscapePhone ? 80 : 92;
   const tileH = landscapePhone ? Math.max(minH, Math.min(fitH, 150)) : Math.max(minH, Math.min(naturalH, fitH));
@@ -282,6 +288,16 @@ function fitSportGrid(container) {
   grid.style.setProperty('--tile-h', `${tileH}px`);
   grid.style.setProperty('--ic-size', `${icSize}px`);
   grid.classList.add('fit');
+
+  // If viewport height is so compact that .mq would be awkwardly cut in half,
+  // cleanly push it below the fold so zero cutoffs or curves peek into the initial view.
+  if (isDesktop && mq) {
+    const mqRect = mq.getBoundingClientRect();
+    if (mqRect.top < vh && mqRect.bottom > vh) {
+      const pushDown = Math.max(24, Math.ceil(vh - mqRect.top + 20));
+      mq.style.marginTop = `${pushDown}px`;
+    }
+  }
 }
 
 let fitResizeTimer = null;

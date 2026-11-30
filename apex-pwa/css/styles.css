@@ -1727,7 +1727,7 @@ p {
 
 /* Hero Section */
 .hero {
-  margin: 28px 0 24px;
+  margin: 18px 0 14px;
 }
 
 .hero-top-row {
@@ -1752,10 +1752,10 @@ p {
 }
 
 .hero h1 {
-  font-size: clamp(34px, 7vw, 56px);
-  line-height: 1.05;
-  margin: 16px 0 12px;
-  letter-spacing: -0.03em;
+  font-size: clamp(24px, 4.4vw, 42px);
+  line-height: 1.15;
+  margin: 12px 0 0;
+  letter-spacing: -0.025em;
   font-weight: 700;
   font-family: var(--font-heading);
 }
@@ -2403,16 +2403,28 @@ p {
     font-size: 1.35rem;
   }
 
+  .hero {
+    margin: 20px 0 16px;
+  }
+
+  .hero h1 {
+    font-size: clamp(28px, 3.2vw, 44px);
+    line-height: 1.12;
+    margin: 12px 0 0;
+    letter-spacing: -0.03em;
+    white-space: nowrap;
+  }
+
   /* Even box spacing across desktop screen (not center-oriented/cramped) */
   .grid {
     grid-template-columns: repeat(3, 1fr);
     gap: 26px 30px;
-    margin: 36px 0 44px;
+    margin: 24px 0 24px;
     width: 100%;
   }
 
   .tile {
-    padding: 24px 14px 20px;
+    padding: 22px 14px 18px;
     aspect-ratio: 1 / 1.05;
     border-radius: 28px;
     box-shadow: 7px 7px 0 var(--sh);
@@ -2455,8 +2467,9 @@ p {
   }
 
   .mq {
-    margin: 44px -32px 40px;
-    padding: 16px 0;
+    margin: 20px -32px 26px;
+    padding: 13px 0;
+    transform: rotate(-1.4deg);
   }
 
   .mq span {
@@ -3624,19 +3637,16 @@ body:has(.modal-dialog.visible) .demo-mode-pill { display: none; }
 
 /* Short screens (laptops 1366×768, 1280×720, small phones): compact hero */
 @media (max-height: 820px) {
-  .hero { margin: 14px 0 10px; }
-  .hero h1 { font-size: clamp(28px, 5.2vh, 46px); margin: 10px 0 6px; }
-  .hero .sub { font-size: 14px; }
-  .grid { margin-top: 12px; margin-bottom: 20px; }
+  .hero { margin: 12px 0 8px; }
+  .hero h1 { font-size: clamp(22px, 4.4vh, 38px); margin: 6px 0 0; }
+  .grid { margin-top: 10px; margin-bottom: 14px; }
 }
 
 @media (max-height: 680px) {
-  .hero { margin: 10px 0 6px; }
-  .hero h1 { font-size: clamp(24px, 5vh, 34px); line-height: 1.02; }
-  .hero h1 br { display: none; }
-  .hero .sub { display: none; }
+  .hero { margin: 8px 0 4px; }
+  .hero h1 { font-size: clamp(20px, 4vh, 28px); line-height: 1.05; }
   .hero-top-row .chip { font-size: 9px; padding: 4px 10px; }
-  .grid { margin-top: 8px; }
+  .grid { margin-top: 6px; margin-bottom: 10px; }
 }
 
 /* Phones held sideways: one row of six */
