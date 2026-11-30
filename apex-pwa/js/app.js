@@ -19,6 +19,7 @@ import { renderChatDetailView } from './views/chat-detail.js';
 import { renderProfileView } from './views/profile.js';
 import { renderSportDiscoveryView } from './views/sport-discovery.js';
 import { showPostGameModal } from './views/post-game.js';
+import { renderTurfsPage } from './views/turf-booking.js';
 import { subscribeToUserNotifications, showNotificationToast } from './services/notifications.js';
 import { showNotificationsPanel, refreshBadges } from './views/notifications-panel.js';
 import { onAuthStateChange } from './auth.js';
@@ -61,11 +62,7 @@ function handleRoute() {
       renderHomeView(container);
       showPostGameModal({ onComplete: () => { window.location.hash = '#/'; } });
     } else if (baseRoute === 'turfs') {
-      renderHomeView(container).then(() => {
-        setTimeout(() => {
-          document.getElementById('turf-booking-section')?.scrollIntoView({ behavior: 'smooth' });
-        }, 150);
-      });
+      renderTurfsPage(container);
     } else if (baseRoute === 'recent-posts') {
       renderHomeView(container).then(() => {
         setTimeout(() => {
@@ -106,7 +103,7 @@ function handleRoute() {
     item.classList.toggle('active', isHomeContext || isChatContext || isExactMatch);
   });
 
-  if (baseRoute !== 'recent-posts' && baseRoute !== 'turfs') {
+  if (baseRoute !== 'recent-posts') {
     window.scrollTo(0, 0);
   }
 

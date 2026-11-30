@@ -275,6 +275,8 @@ window.addEventListener('resize', () => {
   fitResizeTimer = setTimeout(() => {
     const main = document.getElementById('app-content');
     if (main && main.querySelector('#grid')) fitSportGrid(main);
+    const turfMount = main && main.querySelector('#turf-booking-section');
+    if (turfMount) renderTurfSection(turfMount); // preview count adapts to width
   }, 120);
 });
 

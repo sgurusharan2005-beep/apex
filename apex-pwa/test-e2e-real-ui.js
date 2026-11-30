@@ -275,16 +275,23 @@ async function run() {
     check(await B.isVisible('#tile-squash'), 'Squash tile is on the home grid');
     check((await B.$('#tile-cricket')) === null, 'Cricket is removed from the home grid');
 
-    await B.goto(`${BASE}/#/turfs`);
-    await B.waitForSelector('#turf-booking-section .turf-card');
-    const allTurfs = await B.$$eval('#turf-booking-section .turf-card', (els) => els.length);
+    // Home shows a compact, limited preview with "See all"
+    await B.waitForSelector('#turf-booking-section .turf-mini');
+    const miniCount = await B.$$eval('#turf-booking-section .turf-mini', (els) => els.length);
+    check(miniCount === 4, `Home turf preview shows 4 small boxes on a phone (got ${miniCount})`);
+    await B.locator('#turf-booking-section').scrollIntoViewIfNeeded();
+    await B.screenshot({ path: path.join(SHOTS, 'phone-12b-turf-preview.png') });
+    await B.click('#btn-turfs-see-all');
+    await B.waitForSelector('#turfs-page .turf-card');
+    check(B.url().endsWith('#/turfs'), '"See all" opens the dedicated Turfs page');
+    const allTurfs = await B.$$eval('#turfs-page .turf-card', (els) => els.length);
     await B.click('[data-turf-filter="squash"]');
-    await B.waitForSelector('#turf-booking-section .turf-card');
-    const squashTurfs = await B.$$eval('#turf-booking-section .turf-name', (els) => els.map((e) => e.textContent));
+    await B.waitForSelector('#turfs-page .turf-card');
+    const squashTurfs = await B.$$eval('#turfs-page .turf-name', (els) => els.map((e) => e.textContent));
     check(squashTurfs.length > 0 && squashTurfs.length < allTurfs, `Sport filter narrows turfs (${allTurfs} → ${squashTurfs.length} squash venues)`);
     await B.screenshot({ path: path.join(SHOTS, 'phone-13-turf-section.png') });
 
-    await B.click('#turf-booking-section .btn-book-turf');
+    await B.click('#turfs-page .btn-book-turf');
     await B.waitForSelector('.turf-dialog .slot-grid');
     // Pick tomorrow so slots are never "already started"
     await B.click('.turf-dialog .date-chip:nth-child(2)');
@@ -298,7 +305,7 @@ async function run() {
     await B.click('#btn-booking-done');
 
     // Same slot again is marked as yours and cannot be double-booked
-    await B.click('#turf-booking-section .btn-book-turf');
+    await B.click('#turfs-page .btn-book-turf');
     await B.waitForSelector('.turf-dialog .slot-grid');
     await B.click('.turf-dialog .date-chip:nth-child(2)');
     check(await B.isVisible('.slot-btn.mine'), 'Your booked slot shows as "Yours" in the calendar');
@@ -340,7 +347,7 @@ async function run() {
       await A.waitForTimeout(700);
       await A.screenshot({ path: path.join(SHOTS, `${label}-home.png`) });
       await A.goto(`${BASE}/#/turfs`);
-      await A.waitForSelector('#turf-booking-section .turf-card');
+      await A.waitForSelector('#turfs-page .turf-card');
       await A.waitForTimeout(700);
       await A.screenshot({ path: path.join(SHOTS, `${label}-turfs.png`) });
       await A.goto(`${BASE}/#/sport/badminton`);

@@ -1,8 +1,8 @@
 /**
  * APEX Turf Booking UI
  *
- * - renderTurfSection(): "Book a Turf" section on the Home page (below posts)
- *   with sport filter chips, turf cards and your next upcoming booking
+ * - renderTurfSection(): compact Home preview (small boxes, limited) + "See all"
+ * - renderTurfsPage(): dedicated #/turfs page with sport + area filters
  * - showBookingSheet(): pick date (next 7 days) → hourly slot → confirm
  * - renderMyBookings(): list for the Profile page (with cancel)
  */
@@ -16,6 +16,7 @@ import { showToast } from '../services/notifications.js';
 import {
   getTurfs,
   getTurfById,
+  getTurfAreas,
   getAvailability,
   primeBookingUser,
   createBooking,
@@ -56,61 +57,149 @@ function renderTurfCard(turf) {
   `;
 }
 
+function nextBookingStrip(next) {
+  if (!next) return '';
+  return `
+    <a href="#/profile" class="next-booking-strip" aria-label="Your next booking">
+      <span class="next-booking-label">YOUR NEXT BOOKING</span>
+      <span><strong>${esc(next.turf_name)}</strong> · ${esc(sportName(next.sport))} · ${esc(formatDateLabel(next.date))} · ${esc(formatHourSlot(next.slot))}</span>
+      <span class="booking-code">${esc(next.code)}</span>
+    </a>
+  `;
+}
+
+/** Small tappable box used in the Home preview */
+function renderTurfMini(turf) {
+  return `
+    <button type="button" class="turf-mini" data-turf-id="${esc(turf.id)}" aria-label="Book ${esc(turf.name)}, ${esc(turf.area)}, ₹${turf.pricePerHour} per hour">
+      <span class="turf-mini-top">
+        <span class="turf-mini-icons" aria-hidden="true">
+          ${turf.sports.slice(0, 3).map((s) => `<span class="turf-mini-icon">${getSportById(s)?.icon || ''}</span>`).join('')}
+        </span>
+        <span class="turf-mini-rating">★ ${turf.rating.toFixed(1)}</span>
+      </span>
+      <span class="turf-mini-name">${esc(turf.name)}</span>
+      <span class="turf-mini-area">${esc(turf.area)}</span>
+      <span class="turf-mini-price"><b>₹${turf.pricePerHour}</b>/hr</span>
+    </button>
+  `;
+}
+
+/** How many venues the Home preview shows (phone 2×2, larger screens one row) */
+function previewLimit() {
+  const w = window.innerWidth;
+  if (w < 600) return 4;
+  if (w < 1024) return 3;
+  return 6;
+}
+
 /**
- * Home page section
+ * Home page: compact preview + "See all" -> dedicated #/turfs page
  */
 export async function renderTurfSection(mount) {
   if (!mount) return;
-  const sports = getAllSports();
-  const turfs = getTurfs({ sport: activeFilter });
+  const all = getTurfs();
+  // Best-rated first for the preview
+  const preview = [...all].sort((a, b) => b.rating - a.rating).slice(0, previewLimit());
   const { upcoming } = await getMyBookings();
-  const next = upcoming[0];
 
   mount.innerHTML = `
-    <div class="section-header turf-section-header">
+    <div class="turf-preview-header">
       <div>
         <span class="label-upper">Book a court</span>
         <h2>Turf &amp; Court Booking</h2>
-        <p class="text-muted turf-sub">Found your opponent? Lock in a court near you, pay at the venue.</p>
       </div>
+      <a href="#/turfs" class="see-all-link" id="btn-turfs-see-all">See all ${all.length} ${icons.chevronRight}</a>
     </div>
+    <p class="text-muted turf-sub">Found your opponent? Lock in a court near you, pay at the venue.</p>
 
-    ${next ? `
-      <a href="#/profile" class="next-booking-strip" aria-label="Your next booking">
-        <span class="next-booking-label">YOUR NEXT BOOKING</span>
-        <span><strong>${esc(next.turf_name)}</strong> · ${esc(sportName(next.sport))} · ${esc(formatDateLabel(next.date))} · ${esc(formatHourSlot(next.slot))}</span>
-        <span class="booking-code">${esc(next.code)}</span>
-      </a>
-    ` : ''}
+    ${nextBookingStrip(upcoming[0])}
 
-    <div class="filter-chips-row turf-filters" role="tablist" aria-label="Filter turfs by sport">
-      <button class="filter-chip ${activeFilter === 'all' ? 'active' : ''}" data-turf-filter="all" type="button">All sports</button>
-      ${sports.map((s) => `
-        <button class="filter-chip ${activeFilter === s.id ? 'active' : ''}" data-turf-filter="${esc(s.id)}" type="button">${esc(s.name)}</button>
-      `).join('')}
-    </div>
-
-    <div class="turf-grid">
-      ${turfs.length ? turfs.map(renderTurfCard).join('') : `
-        <div class="card" style="text-align: center; padding: 24px;">
-          <p class="text-muted">No partner venues for this sport yet. More turfs are joining soon!</p>
-        </div>
-      `}
+    <div class="turf-mini-grid">
+      ${preview.map(renderTurfMini).join('')}
     </div>
   `;
 
-  mount.querySelectorAll('[data-turf-filter]').forEach((chip) => {
-    chip.addEventListener('click', () => {
-      activeFilter = chip.getAttribute('data-turf-filter');
-      renderTurfSection(mount);
+  mount.querySelectorAll('.turf-mini').forEach((box) => {
+    box.addEventListener('click', () => {
+      const turf = getTurfById(box.getAttribute('data-turf-id'));
+      openBooking(turf, turf.sports[0], () => renderTurfSection(mount));
     });
   });
+}
 
-  mount.querySelectorAll('.btn-book-turf').forEach((btn) => {
+let pageArea = 'all';
+
+/**
+ * Dedicated page (#/turfs): every venue with sport + area filters
+ */
+export async function renderTurfsPage(container) {
+  const sports = getAllSports();
+  const areas = getTurfAreas();
+  const turfs = getTurfs({ sport: activeFilter, area: pageArea });
+  const { upcoming } = await getMyBookings();
+
+  container.innerHTML = `
+    <section class="turfs-page" id="turfs-page">
+      <div class="turfs-page-top">
+        <a href="#/" class="btn-pill btn-outline btn-sm" style="padding: 6px 10px;" aria-label="Back to Home">${icons.chevronLeft}</a>
+        <div>
+          <span class="label-upper">Book a court</span>
+          <h1 class="turfs-page-title">Turf &amp; Court Booking</h1>
+        </div>
+      </div>
+      <p class="text-muted turf-sub">${getTurfs().length} partner venues · pay at the venue · free cancellation before your slot.</p>
+
+      ${nextBookingStrip(upcoming[0])}
+
+      <div class="filter-chips-row turf-filters" role="tablist" aria-label="Filter by sport">
+        <button class="filter-chip ${activeFilter === 'all' ? 'active' : ''}" data-turf-filter="all" type="button">All sports</button>
+        ${sports.map((s) => `
+          <button class="filter-chip ${activeFilter === s.id ? 'active' : ''}" data-turf-filter="${esc(s.id)}" type="button">${esc(s.name)}</button>
+        `).join('')}
+      </div>
+      <div class="filter-chips-row turf-filters turf-area-filters" role="tablist" aria-label="Filter by area">
+        <button class="filter-chip ${pageArea === 'all' ? 'active' : ''}" data-area-filter="all" type="button">All areas</button>
+        ${areas.map((a) => `
+          <button class="filter-chip ${pageArea === a ? 'active' : ''}" data-area-filter="${esc(a)}" type="button">${esc(a)}</button>
+        `).join('')}
+      </div>
+
+      <div class="turf-results-count text-muted">${turfs.length} ${turfs.length === 1 ? 'venue' : 'venues'}</div>
+
+      <div class="turf-grid">
+        ${turfs.length ? turfs.map(renderTurfCard).join('') : `
+          <div class="card" style="text-align: center; padding: 24px;">
+            <p class="text-muted">No partner venues match these filters yet. More turfs are joining soon!</p>
+          </div>
+        `}
+      </div>
+    </section>
+  `;
+
+  // Keep the selected chip visible inside its horizontally scrolling row
+  container.querySelectorAll('.turf-filters').forEach((row) => {
+    const active = row.querySelector('.filter-chip.active');
+    if (active) row.scrollLeft = active.offsetLeft - row.clientWidth / 2 + active.offsetWidth / 2;
+  });
+
+  container.querySelectorAll('[data-turf-filter]').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      activeFilter = chip.getAttribute('data-turf-filter');
+      renderTurfsPage(container);
+    });
+  });
+  container.querySelectorAll('[data-area-filter]').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      pageArea = chip.getAttribute('data-area-filter');
+      renderTurfsPage(container);
+    });
+  });
+  container.querySelectorAll('.btn-book-turf').forEach((btn) => {
     btn.addEventListener('click', () => {
       const turf = getTurfById(btn.getAttribute('data-turf-id'));
       const preferred = activeFilter !== 'all' && turf.sports.includes(activeFilter) ? activeFilter : turf.sports[0];
-      openBooking(turf, preferred, () => renderTurfSection(mount));
+      openBooking(turf, preferred, () => renderTurfsPage(container));
     });
   });
 }
