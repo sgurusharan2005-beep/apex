@@ -1936,7 +1936,7 @@ p {
   margin: 28px -16px 24px;
   background: var(--text);
   color: var(--accent);
-  transform: none;
+  transform: rotate(-0.75deg);
   overflow: hidden;
   padding: 12px 0;
   border: 2px solid var(--text);
@@ -2467,9 +2467,9 @@ p {
   }
 
   .mq {
-    margin: 22px -32px 26px;
+    margin: 20px -32px 24px;
     padding: 13px 0;
-    transform: none;
+    transform: rotate(-0.75deg);
   }
 
   .mq span {
