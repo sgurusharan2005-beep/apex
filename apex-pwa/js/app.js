@@ -22,6 +22,7 @@ import { showPostGameModal } from './views/post-game.js';
 import { renderTurfsPage } from './views/turf-booking.js';
 import { subscribeToUserNotifications, showNotificationToast } from './services/notifications.js';
 import { showNotificationsPanel, refreshBadges } from './views/notifications-panel.js';
+import { checkAndShowMatchCelebration } from './views/match-celebration.js';
 import { onAuthStateChange } from './auth.js';
 
 // DOM Elements
@@ -161,6 +162,12 @@ function initCrossTabSync() {
       window.dispatchEvent(new CustomEvent('apex:data-changed', { detail: { keys } }));
 
       const route = window.location.hash.replace('#/', '').split('?')[0];
+
+      // If user is on the Home screen and a match occurred or was accepted, show celebration
+      if (user && (route === '' || route === 'home') && (keys.includes('apex_local_matches') || keys.includes('apex_local_notifications'))) {
+        checkAndShowMatchCelebration();
+      }
+
       const isChatThread = /^(chat|messages)\/./.test(route);
       const busy =
         document.querySelector('.modal-dialog.visible, .bottom-sheet.visible') ||

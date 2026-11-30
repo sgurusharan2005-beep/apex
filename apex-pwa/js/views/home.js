@@ -21,6 +21,7 @@ import { requestMatch, getRequestsInbox } from '../services/matches.js';
 import { showToast, showNotificationToast } from '../services/notifications.js';
 import { showPostGameModal } from './post-game.js';
 import { renderTurfSection } from './turf-booking.js';
+import { checkAndShowMatchCelebration } from './match-celebration.js';
 
 const SPORTS_DATA = [
   {
@@ -139,7 +140,10 @@ export async function renderHomeView(container) {
           ${isDemoMode() ? `
             <div class="demo-seed-cta">
               <span class="text-muted">Demo mode · want to see it in action?</span>
-              <button id="btn-load-sample" class="btn-pill btn-outline btn-sm" type="button">Load sample games</button>
+              <div style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 6px;">
+                <button id="btn-load-sample" class="btn-pill btn-outline btn-sm" type="button">Load sample games</button>
+                <button id="btn-demo-celebration" class="btn-pill btn-outline btn-sm" type="button">Preview Match Pop</button>
+              </div>
             </div>
           ` : ''}
         </div>
@@ -213,6 +217,12 @@ export async function renderHomeView(container) {
     renderHomeView(container);
   });
 
+  container.querySelector('#btn-demo-celebration')?.addEventListener('click', () => {
+    if (window.apexTriggerCelebration) {
+      window.apexTriggerCelebration();
+    }
+  });
+
   // Size the 6 sport tiles so they all fit on the first screen
   requestAnimationFrame(() => fitSportGrid(container));
   if (document.fonts?.ready) document.fonts.ready.then(() => fitSportGrid(container));
@@ -225,6 +235,11 @@ export async function renderHomeView(container) {
 
   // Turf & court booking section
   renderTurfSection(container.querySelector('#turf-booking-section'));
+
+  // Check for newly confirmed match and pop celebration in the middle of home screen
+  setTimeout(() => {
+    checkAndShowMatchCelebration();
+  }, 220);
 }
 
 /**
