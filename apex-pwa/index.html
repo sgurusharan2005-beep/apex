@@ -26,13 +26,70 @@
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
-  <!-- Ambient Court Line-Art Background -->
+  <!-- Ambient animated sports background: courts that keep drawing themselves,
+       a shuttle and a ball in flight. Decorative only. -->
   <div class="bg" aria-hidden="true">
-    <svg class="court" viewBox="0 0 100 100"><rect x="8" y="8" width="84" height="84" rx="6"/><path d="M8 50h84M50 8v84"/><circle cx="50" cy="50" r="14"/><rect x="26" y="8" width="48" height="16"/><rect x="26" y="76" width="48" height="16"/></svg>
+    <!-- Badminton court (real 6.1 × 13.4 m proportions) -->
+    <svg class="bg-court bg-badminton" viewBox="-3 -3 128 274">
+      <g class="draw">
+        <path pathLength="1" d="M0 0H122V268H0Z"/>
+        <path pathLength="1" d="M9.2 0V268M112.8 0V268"/>
+        <path pathLength="1" d="M0 94.4H122M0 173.6H122"/>
+        <path pathLength="1" d="M0 15.2H122M0 252.8H122"/>
+        <path pathLength="1" d="M61 0V94.4M61 173.6V268"/>
+      </g>
+      <path class="net" d="M-3 134H125"/>
+    </svg>
+
+    <!-- Tennis court (singles + doubles lines) -->
+    <svg class="bg-court bg-tennis" viewBox="-3 -3 116 244">
+      <g class="draw">
+        <path pathLength="1" d="M0 0H110V238H0Z"/>
+        <path pathLength="1" d="M13.7 0V238M96.3 0V238"/>
+        <path pathLength="1" d="M13.7 55H96.3M13.7 183H96.3"/>
+        <path pathLength="1" d="M55 55V183M55 0V5M55 238V233"/>
+      </g>
+      <path class="net" d="M-3 119H113"/>
+    </svg>
+
+    <!-- 5-a-side turf pitch -->
+    <svg class="bg-court bg-turf" viewBox="-3 -3 206 126">
+      <g class="draw">
+        <path pathLength="1" d="M0 0H200V120H0Z"/>
+        <path pathLength="1" d="M100 0V120"/>
+        <path pathLength="1" d="M100 42A18 18 0 1 1 100 78A18 18 0 1 1 100 42"/>
+        <path pathLength="1" d="M0 30H26V90H0M200 30H174V90H200"/>
+        <path pathLength="1" d="M0 50H-3V70H0M200 50H203V70H200"/>
+      </g>
+    </svg>
+
+    <!-- Shuttlecock + ball rallying across the screen -->
+    <svg class="bg-flight" viewBox="0 0 1000 600" preserveAspectRatio="xMidYMid slice">
+      <path id="bg-arc-a" class="trail trail-a" pathLength="1" d="M-40 470C200 120 520 60 1040 230"/>
+      <path id="bg-arc-b" class="trail trail-b" pathLength="1" d="M1040 520C760 300 420 330 -40 140"/>
+      <g class="shuttle">
+        <circle cx="0" cy="0" r="7"/>
+        <path d="M-5 -4L-30 -16M-5 0L-32 0M-5 4L-30 16M-30 -16Q-34 0 -30 16"/>
+        <animateMotion dur="9s" repeatCount="indefinite" rotate="auto" calcMode="spline" keyTimes="0;1" keySplines="0.35 0 0.25 1">
+          <mpath href="#bg-arc-a"/>
+        </animateMotion>
+      </g>
+      <g class="flying-ball">
+        <circle cx="0" cy="0" r="9"/>
+        <path d="M-6 -6Q0 0 -6 6M6 -6Q0 0 6 6"/>
+        <animateMotion dur="11s" begin="3s" repeatCount="indefinite" calcMode="spline" keyTimes="0;1" keySplines="0.4 0 0.3 1">
+          <mpath href="#bg-arc-b"/>
+        </animateMotion>
+      </g>
+    </svg>
+
+    <!-- Bouncing ball with a soft shadow -->
+    <div class="bg-bounce"><i class="bg-bounce-ball"></i><i class="bg-bounce-shadow"></i></div>
+
     <svg class="ring" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46"/></svg>
-    <i class="dot" style="width:16px;height:16px;right:46px;top:178px"></i>
-    <i class="dot" style="width:10px;height:10px;left:24px;top:340px;background:var(--ink)"></i>
-    <i class="dot" style="width:22px;height:22px;right:30px;bottom:70px"></i>
+    <i class="dot dot-float" style="width:16px;height:16px;right:46px;top:178px"></i>
+    <i class="dot dot-float" style="width:10px;height:10px;left:24px;top:340px;background:var(--ink);animation-delay:-2s"></i>
+    <i class="dot dot-float" style="width:22px;height:22px;right:30px;bottom:70px;animation-delay:-4s"></i>
   </div>
 
   <!-- Splash Screen with Official Logo -->

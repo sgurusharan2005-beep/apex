@@ -21,7 +21,7 @@ import { renderSportDiscoveryView } from './views/sport-discovery.js';
 import { showPostGameModal } from './views/post-game.js';
 import { subscribeToUserNotifications, showNotificationToast } from './services/notifications.js';
 import { showNotificationsPanel, refreshBadges } from './views/notifications-panel.js';
-import { isDemoMode, onAuthStateChange, getAuthAdapter } from './auth.js';
+import { onAuthStateChange } from './auth.js';
 
 // DOM Elements
 const $appContent = document.getElementById('app-content');
@@ -175,32 +175,6 @@ function initCrossTabSync() {
       }
     }, 250);
   });
-}
-
-/**
- * Small floating "Demo mode" pill so testers know data is local + OTP code
- */
-function initDemoBadge() {
-  if (!isDemoMode() || document.getElementById('demo-mode-pill')) return;
-  const pill = document.createElement('button');
-  pill.id = 'demo-mode-pill';
-  pill.type = 'button';
-  pill.className = 'demo-mode-pill';
-  pill.setAttribute('aria-label', 'Demo mode information');
-  const code = getAuthAdapter().getDemoCode?.() || '';
-  pill.innerHTML = `<span class="demo-dot"></span><span>DEMO · OTP ${code}</span>`;
-  pill.addEventListener('click', () => {
-    showNotificationToast({
-      title: 'Demo mode',
-      body: `No real SMS is sent. Sign in with any 10-digit number and OTP ${code}. Data stays in this browser. Open a second tab to play as another player.`
-    });
-  });
-  const main = document.getElementById('app-content');
-  const strip = document.createElement('div');
-  strip.className = 'demo-strip';
-  strip.appendChild(pill);
-  if (main && main.parentNode) main.parentNode.insertBefore(strip, main);
-  else document.body.appendChild(strip);
 }
 
 /**
@@ -384,7 +358,6 @@ async function initApp() {
   onAuthStateChange(() => refreshBadges());
 
   initCrossTabSync();
-  initDemoBadge();
 
   // Listen to hash changes for routing
   window.addEventListener('hashchange', handleRoute);

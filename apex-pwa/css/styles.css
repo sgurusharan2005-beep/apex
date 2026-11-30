@@ -3357,3 +3357,278 @@ body:has(.modal-dialog.visible) .demo-mode-pill { display: none; }
 
 .booking-row.cancelled { opacity: 0.55; }
 .booking-row.cancelled .booking-code { background: var(--outline-subtle); color: var(--muted); }
+
+/* ==========================================================================
+   ANIMATED SPORTS BACKGROUND (light, decorative, behind all content)
+   ========================================================================== */
+.bg .court { display: none; } /* legacy static court replaced by animated courts */
+
+.bg-court {
+  position: absolute;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.bg-court .draw > path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: bg-draw 16s ease-in-out infinite;
+}
+
+.bg-court .draw > path:nth-child(2) { animation-delay: 0.6s; }
+.bg-court .draw > path:nth-child(3) { animation-delay: 1.2s; }
+.bg-court .draw > path:nth-child(4) { animation-delay: 1.8s; }
+.bg-court .draw > path:nth-child(5) { animation-delay: 2.4s; }
+
+@keyframes bg-draw {
+  0% { stroke-dashoffset: 1; opacity: 1; }
+  30% { stroke-dashoffset: 0; opacity: 1; }
+  78% { stroke-dashoffset: 0; opacity: 1; }
+  92% { stroke-dashoffset: 0; opacity: 0; }
+  100% { stroke-dashoffset: 1; opacity: 0; }
+}
+
+.bg-court .net {
+  stroke-dasharray: 2 3;
+  animation: bg-net 16s ease-in-out infinite;
+}
+
+@keyframes bg-net {
+  0%, 18% { opacity: 0; }
+  30%, 80% { opacity: 1; }
+  92%, 100% { opacity: 0; }
+}
+
+/* Badminton court: top-left */
+.bg-badminton {
+  width: clamp(150px, 22vw, 300px);
+  left: -2vw;
+  top: 70px;
+  transform: rotate(-14deg);
+  stroke: var(--ink);
+  stroke-width: 1.1;
+  opacity: 0.09;
+}
+
+.bg-badminton .net { stroke: var(--accent-pressed); stroke-width: 1.6; }
+
+/* Tennis court: bottom-right */
+.bg-tennis {
+  width: clamp(140px, 20vw, 280px);
+  right: -2vw;
+  bottom: 40px;
+  transform: rotate(16deg);
+  stroke: var(--ink);
+  stroke-width: 1.1;
+  opacity: 0.08;
+}
+
+.bg-tennis .draw > path { animation-delay: 4s; }
+.bg-tennis .draw > path:nth-child(2) { animation-delay: 4.6s; }
+.bg-tennis .draw > path:nth-child(3) { animation-delay: 5.2s; }
+.bg-tennis .draw > path:nth-child(4) { animation-delay: 5.8s; }
+.bg-tennis .net { animation-delay: 4s; stroke: var(--accent-pressed); stroke-width: 1.6; }
+
+/* Turf pitch: centre, large and very faint green */
+.bg-turf {
+  width: clamp(420px, 70vw, 1000px);
+  left: 50%;
+  top: 52%;
+  transform: translate(-50%, -50%) rotate(-8deg);
+  stroke: var(--accent-pressed);
+  stroke-width: 0.7;
+  opacity: 0.16;
+}
+
+.bg-turf .draw > path { animation-duration: 20s; animation-delay: 1.5s; }
+.bg-turf .draw > path:nth-child(2) { animation-delay: 2.3s; }
+.bg-turf .draw > path:nth-child(3) { animation-delay: 3.1s; }
+.bg-turf .draw > path:nth-child(4) { animation-delay: 3.9s; }
+.bg-turf .draw > path:nth-child(5) { animation-delay: 4.7s; }
+
+/* Flight layer: shuttle + ball with drawing trails */
+.bg-flight {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke-linecap: round;
+}
+
+.bg-flight .trail {
+  stroke-width: 2;
+  stroke-dasharray: 0.012 0.018;
+  opacity: 0;
+}
+
+.bg-flight .trail-a {
+  stroke: var(--ink);
+  animation: bg-trail 9s ease-in-out infinite;
+}
+
+.bg-flight .trail-b {
+  stroke: var(--accent-pressed);
+  animation: bg-trail 11s ease-in-out 3s infinite;
+}
+
+@keyframes bg-trail {
+  0% { opacity: 0; }
+  15% { opacity: 0.12; }
+  80% { opacity: 0.12; }
+  100% { opacity: 0; }
+}
+
+.bg-flight .shuttle {
+  stroke: var(--ink);
+  stroke-width: 2;
+  fill: none;
+  opacity: 0.2;
+}
+
+.bg-flight .shuttle circle { fill: var(--ink); }
+
+.bg-flight .flying-ball circle {
+  fill: var(--accent);
+  stroke: var(--ink);
+  stroke-width: 1.5;
+  opacity: 0.35;
+}
+
+.bg-flight .flying-ball path {
+  stroke: #fff;
+  stroke-width: 1.4;
+  opacity: 0.5;
+}
+
+/* Bouncing ball */
+.bg-bounce {
+  position: absolute;
+  left: 7vw;
+  bottom: 14vh;
+  width: 26px;
+  height: 120px;
+}
+
+.bg-bounce-ball {
+  position: absolute;
+  left: 3px;
+  top: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid var(--ink);
+  opacity: 0.35;
+  animation: bg-bounce 2.6s cubic-bezier(0.5, 0, 0.5, 1) infinite;
+}
+
+.bg-bounce-shadow {
+  position: absolute;
+  left: 2px;
+  bottom: 0;
+  width: 22px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--ink);
+  opacity: 0.08;
+  animation: bg-shadow 2.6s cubic-bezier(0.5, 0, 0.5, 1) infinite;
+}
+
+@keyframes bg-bounce {
+  0%, 100% { transform: translateY(0) scale(1, 1); }
+  46% { transform: translateY(96px) scale(1, 1); }
+  50% { transform: translateY(98px) scale(1.18, 0.8); }
+  54% { transform: translateY(96px) scale(1, 1); }
+}
+
+@keyframes bg-shadow {
+  0%, 100% { transform: scaleX(0.5); opacity: 0.04; }
+  50% { transform: scaleX(1.1); opacity: 0.14; }
+}
+
+/* Floating accent dots + breathing ring */
+.dot-float { animation: bg-float 7s ease-in-out infinite; }
+
+@keyframes bg-float {
+  0%, 100% { transform: translate(0, 0); }
+  50% { transform: translate(6px, -14px); }
+}
+
+.bg .ring { animation: bg-ring 12s ease-in-out infinite; transform-origin: center; }
+
+@keyframes bg-ring {
+  0%, 100% { transform: rotate(0deg) scale(1); }
+  50% { transform: rotate(20deg) scale(1.06); }
+}
+
+/* Phones: lighter, fewer moving parts */
+@media (max-width: 767px) {
+  .bg-badminton { top: 90px; left: -14vw; }
+  .bg-tennis { bottom: 90px; right: -12vw; }
+  .bg-turf { width: 130vw; }
+  .bg-flight .flying-ball { display: none; }
+  .bg-bounce { display: none; }
+}
+
+/* Respect reduced-motion: show the courts fully drawn and still */
+@media (prefers-reduced-motion: reduce) {
+  .bg-court .draw > path { stroke-dashoffset: 0 !important; opacity: 1 !important; animation: none !important; }
+  .bg-court .net { opacity: 1 !important; animation: none !important; }
+  .bg-flight, .bg-bounce { display: none; }
+  .dot-float, .bg .ring { animation: none !important; }
+}
+
+/* ==========================================================================
+   HOME: ALL SIX SPORTS FIT ON THE FIRST SCREEN
+   (tile height is set by js/views/home.js -> fitSportGrid)
+   ========================================================================== */
+.grid.fit .tile {
+  aspect-ratio: auto;
+  height: var(--tile-h);
+  padding-top: clamp(6px, calc(var(--tile-h) * 0.07), 24px);
+  padding-bottom: clamp(6px, calc(var(--tile-h) * 0.06), 20px);
+}
+
+.grid.fit .tile .ic {
+  width: var(--ic-size);
+  height: var(--ic-size);
+}
+
+.grid.fit.six-col {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+}
+
+/* Short screens (laptops 1366×768, 1280×720, small phones): compact hero */
+@media (max-height: 820px) {
+  .hero { margin: 14px 0 10px; }
+  .hero h1 { font-size: clamp(28px, 5.2vh, 46px); margin: 10px 0 6px; }
+  .hero .sub { font-size: 14px; }
+  .grid { margin-top: 12px; margin-bottom: 20px; }
+}
+
+@media (max-height: 680px) {
+  .hero { margin: 10px 0 6px; }
+  .hero h1 { font-size: clamp(24px, 5vh, 34px); line-height: 1.02; }
+  .hero h1 br { display: none; }
+  .hero .sub { display: none; }
+  .hero-top-row .chip { font-size: 9px; padding: 4px 10px; }
+  .grid { margin-top: 8px; }
+}
+
+/* Phones held sideways: one row of six */
+@media (max-height: 500px) and (orientation: landscape) {
+  .hero { margin: 6px 0 4px; }
+  .hero h1 { font-size: 24px; margin: 4px 0 2px; }
+  .hero h1 br { display: none; }
+  .hero .sub, .hero-top-row .chip { display: none; }
+}
+
+/* Fit mode: never split words, keep icons perfectly round */
+.tile b { overflow-wrap: normal; word-break: keep-all; }
+.grid.fit .tile .ic { flex-shrink: 0; aspect-ratio: 1 / 1; }
+.grid.fit.six-col .tile { padding-left: 2px; padding-right: 2px; }
+.grid.fit.six-col .tile b { font-size: 10.5px; letter-spacing: 0.04em; }
+.grid.fit.six-col .tile-count { font-size: 10px; padding: 2px 8px; }

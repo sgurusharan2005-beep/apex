@@ -25,7 +25,7 @@ const indexHtml = fs.readFileSync(path.join(baseDir, 'index.html'), 'utf8');
 
 // 1. Ambient Background
 assert(indexHtml.includes('class="bg"'), 'Ambient court background (.bg) exists in index.html');
-assert(indexHtml.includes('class="court"'), 'Court SVG (.court) exists in index.html');
+assert(indexHtml.includes('class="bg-court bg-badminton"') && indexHtml.includes('class="bg-court bg-turf"'), 'Animated court SVGs (badminton court + turf pitch) exist in index.html');
 assert(indexHtml.includes('class="ring"'), 'Ring SVG (.ring) exists in index.html');
 
 // 2. Desktop Hamburger & Dropdown in topbar-left
@@ -93,7 +93,7 @@ const homeJs = fs.readFileSync(path.join(baseDir, 'js/views/home.js'), 'utf8');
 
 // 1. Hero
 assert(homeJs.includes('FIND YOUR MATCH'), 'Hero contains "FIND YOUR MATCH" chip');
-assert(homeJs.includes('Pick a sport,<br>find <span>your player.</span>'), 'Hero contains headline with highlight span');
+assert(homeJs.includes('Pick a sport, <br>find <span>your player.</span>'), 'Hero contains headline with highlight span');
 assert(homeJs.includes('+ Post a game'), 'Hero contains "+ Post a game" CTA button');
 
 // 2. 3x2 Sports Grid

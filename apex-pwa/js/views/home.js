@@ -84,7 +84,7 @@ export async function renderHomeView(container) {
           <span>Post a game</span>
         </button>
       </div>
-      <h1>Pick a sport,<br>find <span>your player.</span></h1>
+      <h1>Pick a sport, <br>find <span>your player.</span></h1>
       <p class="sub">Tap a sport to see who’s posted a game.</p>
     </section>
 
@@ -213,6 +213,10 @@ export async function renderHomeView(container) {
     renderHomeView(container);
   });
 
+  // Size the 6 sport tiles so they all fit on the first screen
+  requestAnimationFrame(() => fitSportGrid(container));
+  if (document.fonts?.ready) document.fonts.ready.then(() => fitSportGrid(container));
+
   // Load real counts asynchronously
   loadSportCounts(container);
 
@@ -222,6 +226,57 @@ export async function renderHomeView(container) {
   // Turf & court booking section
   renderTurfSection(container.querySelector('#turf-booking-section'));
 }
+
+/**
+ * Make all six sport tiles fit on the first screen at any size:
+ * tile height = space left between the grid top and the bottom of the
+ * viewport (minus the mobile nav). Never grows tiles beyond their natural size.
+ * Phones held sideways get a single row of six.
+ */
+function fitSportGrid(container) {
+  const grid = container.querySelector('#grid');
+  if (!grid || !grid.isConnected) return;
+  const tiles = grid.querySelectorAll('.tile');
+  if (!tiles.length) return;
+
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const landscapePhone = vh <= 500 && vw > vh;
+
+  // Measure natural sizes first
+  grid.classList.remove('fit');
+  grid.classList.toggle('six-col', landscapePhone);
+  grid.style.removeProperty('--tile-h');
+  grid.style.removeProperty('--ic-size');
+
+  const rows = landscapePhone ? 1 : 2;
+  const naturalH = tiles[0].offsetHeight;
+  const naturalIc = tiles[0].querySelector('.ic')?.offsetWidth || 48;
+  const nav = document.querySelector('.bottom-nav');
+  const navH = nav && getComputedStyle(nav).display !== 'none' ? nav.offsetHeight : 0;
+  const gridTop = grid.getBoundingClientRect().top + window.scrollY;
+  const rowGap = parseFloat(getComputedStyle(grid).rowGap) || 12;
+  const breathing = 18; // tile shadow + a little air above the fold
+
+  const available = vh - navH - gridTop - breathing;
+  const fitH = Math.floor((available - rowGap * (rows - 1)) / rows);
+  const minH = landscapePhone ? 80 : 92;
+  const tileH = landscapePhone ? Math.max(minH, Math.min(fitH, 150)) : Math.max(minH, Math.min(naturalH, fitH));
+  const icSize = Math.round(Math.max(30, Math.min(naturalIc, tileH * (landscapePhone ? 0.38 : 0.46))));
+
+  grid.style.setProperty('--tile-h', `${tileH}px`);
+  grid.style.setProperty('--ic-size', `${icSize}px`);
+  grid.classList.add('fit');
+}
+
+let fitResizeTimer = null;
+window.addEventListener('resize', () => {
+  clearTimeout(fitResizeTimer);
+  fitResizeTimer = setTimeout(() => {
+    const main = document.getElementById('app-content');
+    if (main && main.querySelector('#grid')) fitSportGrid(main);
+  }, 120);
+});
 
 /**
  * Fetch and populate counts for the 3x2 sport grid
