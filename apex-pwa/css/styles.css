@@ -1933,10 +1933,10 @@ p {
 
 /* Marquee Ribbon */
 .mq {
-  margin: 34px -16px 30px;
+  margin: 28px -16px 24px;
   background: var(--text);
   color: var(--accent);
-  transform: rotate(-1.6deg);
+  transform: none;
   overflow: hidden;
   padding: 12px 0;
   border: 2px solid var(--text);
@@ -2467,9 +2467,9 @@ p {
   }
 
   .mq {
-    margin: 36px -32px 32px;
-    padding: 14px 0;
-    transform: rotate(-1.4deg);
+    margin: 22px -32px 26px;
+    padding: 13px 0;
+    transform: none;
   }
 
   .mq span {
