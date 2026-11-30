@@ -275,9 +275,9 @@ function fitSportGrid(container) {
   const gridTop = grid.getBoundingClientRect().top + window.scrollY;
   const rowGap = parseFloat(getComputedStyle(grid).rowGap) || 12;
 
-  // On desktop, budget space for the slightly tilted runner strip so it sits cleanly higher up below the grid
-  const mqH = (isDesktop && mq) ? (mq.offsetHeight + 24) : 0;
-  const breathing = isDesktop ? 26 : 18;
+  // On desktop, budget space for the slightly tilted runner strip so it sits cleanly with balanced breathing room
+  const mqH = (isDesktop && mq) ? (mq.offsetHeight + 30) : 0;
+  const breathing = isDesktop ? 30 : 18;
 
   const available = vh - navH - gridTop - mqH - breathing;
   const fitH = Math.floor((available - rowGap * (rows - 1)) / rows);
