@@ -734,6 +734,7 @@ p {
   gap: var(--space-sm);
   overflow-x: auto;
   scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
   padding: 4px 2px var(--space-md) 2px;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
@@ -750,9 +751,12 @@ p {
   flex-shrink: 0;
 }
 
-/* Post Card for Horizontal Scrolling */
+/* Post Card for Horizontal Scrolling — sized responsively so cards are strictly full with zero partial peeking */
 .post-card {
-  width: 270px;
+  width: 100%;
+  flex: 0 0 100%;
+  max-width: 100%;
+  box-sizing: border-box;
   background-color: var(--card-bg);
   border: 2px solid var(--outline);
   border-radius: var(--radius-lg);
@@ -760,6 +764,73 @@ p {
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
+  box-shadow: 3px 3px 0 var(--ink);
+  scroll-snap-align: start;
+}
+
+@media (min-width: 600px) and (max-width: 899px) {
+  .recent-posts-section .h-scroll-row {
+    gap: 16px;
+  }
+  .recent-posts-section .post-card {
+    width: calc((100% - 16px) / 2);
+    flex: 0 0 calc((100% - 16px) / 2);
+    max-width: calc((100% - 16px) / 2);
+    box-shadow: 4px 4px 0 var(--ink);
+  }
+}
+
+@media (min-width: 900px) {
+  .recent-posts-section .h-scroll-row {
+    gap: 24px;
+    padding-bottom: 20px;
+  }
+  .recent-posts-section .post-card {
+    width: calc((100% - 2 * 24px) / 3);
+    flex: 0 0 calc((100% - 2 * 24px) / 3);
+    max-width: calc((100% - 2 * 24px) / 3);
+    box-shadow: 4px 4px 0 var(--ink);
+  }
+}
+
+/* Carousel Navigation Arrows */
+.carousel-nav-arrows {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.btn-icon-sm {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 2px solid var(--ink);
+  background: var(--card-bg);
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 2px 2px 0 var(--ink);
+  transition: transform 0.12s ease, box-shadow 0.12s ease, opacity 0.12s ease;
+  padding: 0;
+}
+
+.btn-icon-sm:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 3px 3px 0 var(--accent);
+}
+
+.btn-icon-sm:active:not(:disabled) {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 var(--ink);
+}
+
+.btn-icon-sm:disabled {
+  opacity: 0.28;
+  cursor: not-allowed;
+  box-shadow: none;
+  transform: none;
 }
 
 .post-card-header {

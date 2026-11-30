@@ -124,7 +124,17 @@ export async function renderHomeView(container) {
           <span class="label-upper">Discovery</span>
           <h2 style="font-size: 1.3rem; margin-top: 2px;">Recent Open Posts</h2>
         </div>
-        <span class="text-muted scroll-hint" style="font-size: 0.82rem;">Swipe for more →</span>
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <span class="text-muted scroll-hint" style="font-size: 0.82rem;">Swipe for more →</span>
+          <div class="carousel-nav-arrows" id="recent-posts-arrows">
+            <button type="button" id="btn-recent-prev" class="btn-icon-sm" aria-label="Previous open games" disabled>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+            </button>
+            <button type="button" id="btn-recent-next" class="btn-icon-sm" aria-label="Next open games">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
+          </div>
+        </div>
       </div>
 
       <div class="h-scroll-row" id="recent-posts-row" role="region" aria-label="Recent open posts">
@@ -326,6 +336,34 @@ async function loadRecentPostsRow(container) {
   const row = container.querySelector('#recent-posts-row');
   if (!row) return;
 
+  const prevBtn = container.querySelector('#btn-recent-prev');
+  const nextBtn = container.querySelector('#btn-recent-next');
+  const arrowsWrap = container.querySelector('#recent-posts-arrows');
+
+  function updateArrowState() {
+    if (!prevBtn || !nextBtn) return;
+    const maxScroll = row.scrollWidth - row.clientWidth;
+    if (maxScroll <= 6) {
+      if (arrowsWrap) arrowsWrap.style.display = 'none';
+      return;
+    }
+    if (arrowsWrap) arrowsWrap.style.display = 'inline-flex';
+    prevBtn.disabled = row.scrollLeft <= 4;
+    nextBtn.disabled = row.scrollLeft >= maxScroll - 4;
+  }
+
+  if (prevBtn && nextBtn && !prevBtn.dataset.wired) {
+    prevBtn.dataset.wired = 'true';
+    prevBtn.addEventListener('click', () => {
+      row.scrollBy({ left: -row.clientWidth, behavior: 'smooth' });
+    });
+    nextBtn.addEventListener('click', () => {
+      row.scrollBy({ left: row.clientWidth, behavior: 'smooth' });
+    });
+    row.addEventListener('scroll', updateArrowState, { passive: true });
+    window.addEventListener('resize', updateArrowState, { passive: true });
+  }
+
   try {
     const [{ posts }, me] = await Promise.all([getRecentPosts(10), getCurrentUser()]);
     if (!posts || posts.length === 0) return; // leave empty state
@@ -420,6 +458,9 @@ async function loadRecentPostsRow(container) {
         }
       });
     });
+
+    // Update carousel arrows availability
+    requestAnimationFrame(updateArrowState);
   } catch (err) {
     console.warn('[APEX Home] Could not load recent posts:', err);
   }
