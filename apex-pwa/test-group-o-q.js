@@ -119,7 +119,7 @@ async function runTests() {
     const sportNames = await page.$$eval('.sport-tile b, .sport-tile', (els) =>
       els.map(e => e.textContent.trim().toLowerCase())
     );
-    const requiredSports = ['badminton', 'tennis', 'pickleball', 'squash', 'table tennis', 'snooker'];
+    const requiredSports = ['badminton', 'tennis', 'pickleball', 'bowling', 'table tennis', 'snooker'];
     const hasAllSports = requiredSports.every(s => sportNames.some(sn => sn.includes(s)));
     assert(hasAllSports, 'P2: All 6 official sports present in grid');
 

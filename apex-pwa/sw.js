@@ -20,6 +20,7 @@ const APP_SHELL = [
   './assets/sports/badminton.gif',
   './assets/sports/tennis.gif',
   './assets/sports/pickleball.gif',
+  './assets/sports/bowling.gif',
   './assets/sports/squash.gif',
   './assets/sports/tabletennis.gif',
   './assets/sports/snooker.gif',

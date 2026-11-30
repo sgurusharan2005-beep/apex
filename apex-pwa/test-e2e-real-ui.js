@@ -271,8 +271,8 @@ async function run() {
     // ------------------------------------------------------------------
     console.log('\n▶ 6b. Sports list + turf booking (Player 2, tab B)');
     await B.goto(`${BASE}/#/`);
-    await B.waitForSelector('#tile-squash');
-    check(await B.isVisible('#tile-squash'), 'Squash tile is on the home grid');
+    await B.waitForSelector('#tile-bowling');
+    check(await B.isVisible('#tile-bowling'), 'Bowling tile is on the home grid');
     check((await B.$('#tile-cricket')) === null, 'Cricket is removed from the home grid');
 
     // Home shows a compact, limited preview with "See all"
@@ -285,10 +285,10 @@ async function run() {
     await B.waitForSelector('#turfs-page .turf-card');
     check(B.url().endsWith('#/turfs'), '"See all" opens the dedicated Turfs page');
     const allTurfs = await B.$$eval('#turfs-page .turf-card', (els) => els.length);
-    await B.click('[data-turf-filter="squash"]');
+    await B.click('[data-turf-filter="bowling"]');
     await B.waitForSelector('#turfs-page .turf-card');
-    const squashTurfs = await B.$$eval('#turfs-page .turf-name', (els) => els.map((e) => e.textContent));
-    check(squashTurfs.length > 0 && squashTurfs.length < allTurfs, `Sport filter narrows turfs (${allTurfs} → ${squashTurfs.length} squash venues)`);
+    const bowlingTurfs = await B.$$eval('#turfs-page .turf-name', (els) => els.map((e) => e.textContent));
+    check(bowlingTurfs.length > 0 && bowlingTurfs.length < allTurfs, `Sport filter narrows turfs (${allTurfs} → ${bowlingTurfs.length} bowling venues)`);
     await B.screenshot({ path: path.join(SHOTS, 'phone-13-turf-section.png') });
 
     await B.click('#turfs-page .btn-book-turf');

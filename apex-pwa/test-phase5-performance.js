@@ -139,7 +139,7 @@ async function runPerformanceSuite() {
             { sport: 'badminton', level: 'intermediate', years: '3-5' },
             { sport: 'tennis', level: 'intermediate', years: '3-5' },
             { sport: 'pickleball', level: 'intermediate', years: '3-5' },
-            { sport: 'squash', level: 'intermediate', years: '3-5' },
+            { sport: 'bowling', level: 'intermediate', years: '3-5' },
             { sport: 'tabletennis', level: 'intermediate', years: '3-5' }
           ],
           photo_url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
@@ -173,7 +173,7 @@ async function runPerformanceSuite() {
       { sport: 'badminton', skill: 'all', timeframe: 'all' },
       { sport: 'tennis', skill: 'intermediate', timeframe: 'today' },
       { sport: 'pickleball', skill: 'all', timeframe: 'week' },
-      { sport: 'squash', skill: 'beginner', timeframe: 'all' },
+      { sport: 'bowling', skill: 'beginner', timeframe: 'all' },
       { sport: 'tabletennis', skill: 'all', timeframe: 'today' }
     ];
 
@@ -208,7 +208,7 @@ async function runPerformanceSuite() {
     console.log('\n▶ Benchmarking 500 Messages across 5 Active Matches (10 Concurrent Users x 50 msgs)...');
     // Setup 5 matches between pairs: (1,6), (2,7), (3,8), (4,9), (5,10)
     const activeMatchIds = [];
-    const sportOptions = ['badminton', 'tennis', 'pickleball', 'squash', 'tabletennis'];
+    const sportOptions = ['badminton', 'tennis', 'pickleball', 'bowling', 'tabletennis'];
 
     for (let m = 0; m < 5; m++) {
       const posterPage = pages[m];

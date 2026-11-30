@@ -55,14 +55,14 @@ async function runCustomerTestRun() {
   console.log(`✓ 3x2 Sports grid available (${sports.length} sports):`, sports.map(s => s.name).join(', '));
   if (sports.length !== 6) throw new Error('Expected exactly 6 sports.');
 
-  const squash = getSportById('squash');
-  if (!squash || !squash.format.includes('1v1')) {
-    throw new Error('Squash must be configured as a 1v1 sport.');
+  const bowling = getSportById('bowling');
+  if (!bowling || !bowling.format.includes('1v1')) {
+    throw new Error('Bowling must be configured as a 1v1 sport.');
   }
   if (getSportById('cricket')) {
     throw new Error('Cricket must not be offered (not a 1v1 sport).');
   }
-  console.log('✓ Squash verified as 1v1 singles; cricket removed.');
+  console.log('✓ Bowling verified as 1v1 match; cricket removed.');
 
   // Verify guest state: profile is null
   const guestCompletion = calculateProfileCompletion(null);
@@ -104,7 +104,7 @@ async function runCustomerTestRun() {
   userA_profile.sports_ratings = seedRatingsFromExperience(userA_exp);
   let c3 = calculateProfileCompletion(userA_profile);
   console.log(`✓ Step 3 (Experience): Badminton (Intermediate, 3-5y), Tennis (Beginner) -> ${c3}%`);
-  console.log(`  Seeded Ratings: Badminton = ${userA_profile.sports_ratings.badminton}, Tennis = ${userA_profile.sports_ratings.tennis}, Squash = ${userA_profile.sports_ratings.squash}`);
+  console.log(`  Seeded Ratings: Badminton = ${userA_profile.sports_ratings.badminton}, Tennis = ${userA_profile.sports_ratings.tennis}, Bowling = ${userA_profile.sports_ratings.bowling}`);
   if (c3 !== 75) throw new Error('Step 3 should be 75%');
   if (userA_profile.sports_ratings.badminton !== 1225) throw new Error('Badminton intermediate+longevity should be 1225');
   if (userA_profile.sports_ratings.tennis !== 900) throw new Error('Tennis beginner should be 900');

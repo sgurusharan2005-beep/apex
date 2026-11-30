@@ -212,83 +212,136 @@ def make_pickleball_gif():
     print("Saved pickleball.gif")
 
 # ==============================================================================
-# 4. SQUASH (Racket drives the double-yellow-dot ball off the front wall)
+# 4. BOWLING (Ball Rolls Down Polished Lane & Explodes Pins into Strike)
 # ==============================================================================
-def make_squash_gif():
+def create_pin_sprite(scale=1.0):
+    w, h = int(24 * scale), int(44 * scale)
+    surf = Image.new('RGBA', (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(surf)
+    cx = w / 2
+
+    # Head sphere
+    hr = 5 * scale
+    d.ellipse([cx - hr, 2 * scale, cx + hr, 12 * scale], fill=WHITE, outline=INK, width=2)
+    # Neck and contoured body
+    d.polygon([
+        (cx - 3 * scale, 11 * scale), (cx + 3 * scale, 11 * scale),
+        (cx + 8 * scale, 28 * scale), (cx + 6 * scale, 39 * scale),
+        (cx - 6 * scale, 39 * scale), (cx - 8 * scale, 28 * scale)
+    ], fill=WHITE, outline=INK, width=2)
+    # Rounded base
+    d.ellipse([cx - 6 * scale, 36 * scale, cx + 6 * scale, 42 * scale], fill=WHITE, outline=INK, width=2)
+    # 2 Red neck stripes
+    d.line([cx - 4 * scale, 15 * scale, cx + 4 * scale, 15 * scale], fill=RED, width=2)
+    d.line([cx - 5 * scale, 19 * scale, cx + 5 * scale, 19 * scale], fill=RED, width=2)
+    return surf
+
+def make_bowling_gif():
+    pin_front = create_pin_sprite(1.0)
+    pin_back = create_pin_sprite(0.85)
     frames = []
-    WALL_X = 116
+
+    pins_data = [
+        {'x': 102, 'y': 104, 'sprite': pin_front, 'dx': 35, 'dy': -30, 'rot': 320},   # Headpin 1
+        {'x': 118, 'y': 95,  'sprite': pin_back,  'dx': -30, 'dy': -48, 'rot': -420},  # Pin 2
+        {'x': 122, 'y': 104, 'sprite': pin_front, 'dx': 25, 'dy': 35,  'rot': 400},   # Pin 3
+        {'x': 132, 'y': 86,  'sprite': pin_back,  'dx': -40, 'dy': -35, 'rot': -360},  # Pin 4
+        {'x': 136, 'y': 98,  'sprite': pin_back,  'dx': 40, 'dy': -10, 'rot': 280},   # Pin 5
+        {'x': 138, 'y': 106, 'sprite': pin_front, 'dx': 30, 'dy': 40,  'rot': 440},   # Pin 6
+    ]
+
+    WOOD_LANE = (228, 198, 155, 255)
+    LANE_LINE_COL = (195, 165, 125, 255)
+
     for i in range(TOTAL_FRAMES):
         img = Image.new('RGBA', (WIDTH, HEIGHT), (243, 246, 241, 255))
         d = ImageDraw.Draw(img)
         t = i / TOTAL_FRAMES
 
-        # Front wall with red "out" line (top) and tin (bottom)
-        d.rectangle([WALL_X, 18, WALL_X + 12, 142], fill=WHITE, outline=INK, width=4)
-        d.line([WALL_X - 2, 34, WALL_X + 12, 34], fill=RED, width=4)
-        d.rectangle([WALL_X, 116, WALL_X + 12, 142], fill=RED, outline=INK, width=4)
+        # Minimalist Line-Art Bowling Lane
+        lane_y = 124
+        d.rectangle([12, lane_y, 148, lane_y + 12], fill=WOOD_LANE, outline=INK, width=3)
+        d.line([14, lane_y + 4, 146, lane_y + 4], fill=LANE_LINE_COL, width=1)
+        d.line([14, lane_y + 8, 146, lane_y + 8], fill=LANE_LINE_COL, width=1)
+        # Lane arrow guide
+        d.polygon([(46, lane_y - 8), (54, lane_y - 14), (54, lane_y - 11), (50, lane_y - 8), (54, lane_y - 5), (54, lane_y - 2)], fill=INK)
 
-        # Racket swings through on the left (teardrop head + long shaft)
-        swing = -25 + 45 * math.sin(t * math.pi * 2) * 0.5 + 10
-        rad = math.radians(swing)
-        cx, cy = 46, 66
-        head_rx, head_ry = 25, 35
-        # handle runs down-left from the head
-        hx = cx - 34 * math.sin(rad)
-        hy = cy + 34 * math.cos(rad) + 26
-        d.line([cx, cy + head_ry - 4, hx, hy], fill=INK, width=7)
-        d.line([hx, hy, hx - 6 * math.sin(rad), hy + 18], fill=BLUE, width=10)
-        d.ellipse([cx - head_rx, cy - head_ry, cx + head_rx, cy + head_ry], outline=INK, width=5)
-        for sx in range(cx - head_rx + 7, cx + head_rx - 3, 6):
-            d.line([sx, cy - head_ry + 6, sx, cy + head_ry - 6], fill=(180, 195, 180, 255), width=1)
-        for sy in range(cy - head_ry + 7, cy + head_ry - 3, 7):
-            d.line([cx - head_rx + 5, sy, cx + head_rx - 5, sy], fill=(180, 195, 180, 255), width=1)
+        # Ball trajectory & rolling
+        hit_t = 0.44
+        ball_r = 16
+        ball_floor_y = lane_y - ball_r + 2
 
-        # Ball: racket -> front wall -> back toward racket
-        if t < 0.5:
-            prog = t / 0.5
-            bx = 74 + (WALL_X - 14 - 74) * prog
-            by = 66 - 26 * math.sin(prog * math.pi * 0.9)
+        if t < hit_t:
+            prog = t / hit_t
+            bx = -12 + (94 - (-12)) * prog
+            by = ball_floor_y
+            impact = False
         else:
-            prog = (t - 0.5) / 0.5
-            bx = (WALL_X - 14) - (WALL_X - 14 - 74) * prog
-            by = 50 + 40 * prog - 22 * math.sin(prog * math.pi)
+            prog = (t - hit_t) / (1.0 - hit_t)
+            bx = 94 + (175 - 94) * (prog ** 0.85)
+            by = ball_floor_y - 6 * math.sin(prog * math.pi)
+            impact = (prog < 0.35)
 
-        wall_hit = abs(t - 0.5) < 0.07
-        if wall_hit:
-            d.line([WALL_X - 4, by - 12, WALL_X - 16, by - 20], fill=INK, width=3)
-            d.line([WALL_X - 4, by + 12, WALL_X - 16, by + 20], fill=INK, width=3)
-            d.line([WALL_X - 4, by, WALL_X - 20, by], fill=INK, width=3)
-
-        racket_hit = t < 0.08 or t > 0.94
-        if racket_hit:
-            d.ellipse([cx + 10, cy - 18, cx + 40, cy + 12], outline=GREEN, width=3)
-
-        # Motion trail
-        for k in range(1, 4):
-            back = 0.03 * k
-            tt = t - back
-            if tt < 0:
-                continue
-            if tt < 0.5:
-                p = tt / 0.5
-                tx = 74 + (WALL_X - 14 - 74) * p
-                ty = 66 - 26 * math.sin(p * math.pi * 0.9)
+        # Pins sorted back-to-front
+        sorted_pins = sorted(pins_data, key=lambda p: p['y'])
+        for p in sorted_pins:
+            if t < hit_t:
+                cur_x = p['x']
+                cur_y = p['y']
+                cur_rot = 0
             else:
-                p = (tt - 0.5) / 0.5
-                tx = (WALL_X - 14) - (WALL_X - 14 - 74) * p
-                ty = 50 + 40 * p - 22 * math.sin(p * math.pi)
-            r = 10 - k * 2
-            d.ellipse([tx - r, ty - r, tx + r, ty + r], fill=(17, 21, 18, 70 - k * 18))
+                p_prog = (t - hit_t) / (1.0 - hit_t)
+                cur_x = p['x'] + p['dx'] * (p_prog ** 0.75)
+                cur_y = p['y'] + p['dy'] * (p_prog ** 0.75)
+                cur_rot = p['rot'] * p_prog
 
-        # Squash ball: black with two yellow dots
-        br = 14
-        d.ellipse([bx - br, by - br, bx + br, by + br], fill=INK, outline=INK, width=2)
-        d.ellipse([bx - 8, by - 7, bx - 2, by - 1], fill=YELLOW)
-        d.ellipse([bx + 2, by - 7, bx + 8, by - 1], fill=YELLOW)
+            sprite = p['sprite']
+            if cur_rot != 0:
+                rotated = sprite.rotate(cur_rot, resample=Image.BICUBIC, expand=True)
+                rw, rh = rotated.size
+                img.paste(rotated, (int(cur_x - rw / 2), int(cur_y - rh / 2)), rotated)
+            else:
+                pw, ph = sprite.size
+                img.paste(sprite, (int(cur_x - pw / 2), int(cur_y - ph / 2)), sprite)
+
+        # Impact shockwaves & Strike effects
+        if impact:
+            p_prog = (t - hit_t) / (1.0 - hit_t)
+            sub = p_prog / 0.35
+            shock_r = int(sub * 28) + 6
+            d.ellipse([102 - shock_r, 102 - shock_r, 102 + shock_r, 102 + shock_r], outline=GREEN, width=3)
+            for sp_a in [30, 80, 140, 200, 260, 320]:
+                rad = math.radians(sp_a)
+                s_len = 8 + sub * 12
+                sx1 = 102 + math.cos(rad) * 8
+                sy1 = 102 + math.sin(rad) * 8
+                sx2 = 102 + math.cos(rad) * (8 + s_len)
+                sy2 = 102 + math.sin(rad) * (8 + s_len)
+                d.line([sx1, sy1, sx2, sy2], fill=INK, width=2)
+            if sub > 0.15:
+                d.text((58, 42), "STRIKE!", fill=INK)
+
+        # Bowling Ball with gloss reflection & rotating finger holes
+        d.ellipse([bx - ball_r, by - ball_r, bx + ball_r, by + ball_r], fill=INK, outline=INK, width=2)
+        d.arc([bx - ball_r + 2, by - ball_r + 2, bx + ball_r - 6, by + ball_r - 6], 160, 260, fill=WHITE, width=2)
+        d.ellipse([bx - ball_r + 5, by - ball_r + 5, bx - ball_r + 8, by - ball_r + 8], fill=WHITE)
+
+        rot_angle = t * math.pi * 6
+        hole_dist = 6
+        holes = [
+            (hole_dist * math.cos(rot_angle), hole_dist * math.sin(rot_angle)),
+            (hole_dist * math.cos(rot_angle + 1.2), hole_dist * math.sin(rot_angle + 1.2)),
+            ((hole_dist + 4) * math.cos(rot_angle + 0.6), (hole_dist + 4) * math.sin(rot_angle + 0.6))
+        ]
+        for hx, hy in holes:
+            if math.hypot(hx, hy) < ball_r - 3:
+                d.ellipse([bx + hx - 2, by + hy - 2, bx + hx + 2, by + hy + 2], fill=WHITE)
+                d.ellipse([bx + hx - 1, by + hy - 1, bx + hx + 1, by + hy + 1], fill=(100, 105, 100, 255))
 
         frames.append(img.convert('P', palette=Image.ADAPTIVE))
-    frames[0].save(f'{out_dir}/squash.gif', save_all=True, append_images=frames[1:], duration=60, loop=0)
-    print("Saved squash.gif")
+
+    frames[0].save(f'{out_dir}/bowling.gif', save_all=True, append_images=frames[1:], duration=60, loop=0)
+    print("Saved bowling.gif")
 
 # ==============================================================================
 # 5. TABLE TENNIS (Dual Paddle Fast Looping Rally over Net)
@@ -444,7 +497,7 @@ ALL_GIFS = {
     'badminton': make_badminton_gif,
     'tennis': make_tennis_gif,
     'pickleball': make_pickleball_gif,
-    'squash': make_squash_gif,
+    'bowling': make_bowling_gif,
     'tabletennis': make_tabletennis_gif,
     'snooker': make_snooker_gif,
 }

@@ -97,7 +97,7 @@ assert(homeJs.includes('Pick a sport, <br>find <span>your player.</span>'), 'Her
 assert(homeJs.includes('+ Post a game'), 'Hero contains "+ Post a game" CTA button');
 
 // 2. 3x2 Sports Grid
-const requiredSports = ['Badminton', 'Tennis', 'Pickleball', 'Squash', 'Table Tennis', 'Snooker'];
+const requiredSports = ['Badminton', 'Tennis', 'Pickleball', 'Bowling', 'Table Tennis', 'Snooker'];
 for (const s of requiredSports) {
   assert(homeJs.includes(s), `Sport "${s}" is present in home view grid`);
 }

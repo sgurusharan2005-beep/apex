@@ -35,13 +35,13 @@ export const SPORTS = [
     description: 'Dynamic paddle singles game.'
   },
   {
-    id: 'squash',
-    name: 'Squash',
-    format: '1v1 Singles',
+    id: 'bowling',
+    name: 'Bowling',
+    format: '1v1 Match',
     defaultRating: 1000,
-    icon: icons.squash,
-    iconKey: 'squash',
-    description: 'Fast indoor wall-court singles rally.'
+    icon: icons.bowling,
+    iconKey: 'bowling',
+    description: '10-pin alley strikes & spares challenge.'
   },
   {
     id: 'tabletennis',

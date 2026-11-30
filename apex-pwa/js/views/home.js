@@ -3,7 +3,7 @@
  * 
  * - Artistic line-art layout with ambient court SVG background
  * - Hero section: "FIND YOUR MATCH" chip + "Pick a sport, find your player."
- * - 3x2 Grid of tilted diagonal cards (Badminton, Tennis, Pickleball, Squash, Table Tennis, Snooker)
+ * - 3x2 Grid of tilted diagonal cards (Badminton, Tennis, Pickleball, Bowling, Table Tennis, Snooker)
  *   with even spacing on desktop and responsive mobile sizing
  * - Real live open post counters per sport
  * - Infinite animated marquee strip
@@ -49,10 +49,10 @@ const SPORTS_DATA = [
     bg: 'var(--text)'
   },
   {
-    id: 'squash',
-    name: 'Squash',
-    svg: '<ellipse cx="19" cy="18" rx="10" ry="13" transform="rotate(-25 19 18)"/><path d="M24 29l7 13"/><path d="M42 6v36"/><circle class="a" cx="35" cy="17" r="3.5"/>',
-    gif: 'assets/sports/squash.gif',
+    id: 'bowling',
+    name: 'Bowling',
+    svg: '<circle cx="16" cy="30" r="11"/><circle class="a" cx="13" cy="27" r="1.5"/><circle class="a" cx="17" cy="25" r="1.5"/><circle class="a" cx="16" cy="31" r="1.5"/><path d="M34 6a4 4 0 0 1 4 4c0 2.4-1.2 4.6-2 7l2 17a4 4 0 0 1-4 4h-2a4 4 0 0 1-4-4l2-17c-.8-2.4-2-4.6-2-7a4 4 0 0 1 4-4z"/><line x1="29" y1="16" x2="37" y2="16"/><line x1="29" y1="20" x2="37" y2="20"/>',
+    gif: 'assets/sports/bowling.gif',
     cls: 'g',
     bg: 'var(--accent)'
   },
@@ -111,9 +111,9 @@ export async function renderHomeView(container) {
     <!-- Infinite Scrolling Marquee Strip -->
     <div class="mq" aria-hidden="true">
       <div id="mq">
-        ${['Badminton', 'Tennis', 'Pickleball', 'Squash', 'Table Tennis', 'Snooker',
-           'Badminton', 'Tennis', 'Pickleball', 'Squash', 'Table Tennis', 'Snooker',
-           'Badminton', 'Tennis', 'Pickleball', 'Squash', 'Table Tennis', 'Snooker']
+        ${['Badminton', 'Tennis', 'Pickleball', 'Bowling', 'Table Tennis', 'Snooker',
+           'Badminton', 'Tennis', 'Pickleball', 'Bowling', 'Table Tennis', 'Snooker',
+           'Badminton', 'Tennis', 'Pickleball', 'Bowling', 'Table Tennis', 'Snooker']
           .map(s => `<span>${s}<i></i></span>`).join('')}
       </div>
     </div>

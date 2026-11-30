@@ -107,7 +107,7 @@ console.log('✓ Profile completion formula (25% x 4 steps) verified.');
 
 console.log('\n--- Verifying Seed Rating Logic ---');
 function seedRatings(experienceList) {
-  const sports = ['badminton', 'tennis', 'pickleball', 'squash', 'tabletennis', 'snooker'];
+  const sports = ['badminton', 'tennis', 'pickleball', 'bowling', 'tabletennis', 'snooker'];
   const ratings = {};
   sports.forEach(s => ratings[s] = 1000);
   experienceList.forEach(exp => {
@@ -131,7 +131,7 @@ const seeded = seedRatings([
 if (seeded.badminton !== 900) throw new Error('Badminton seed mismatch');
 if (seeded.tennis !== 1225) throw new Error('Tennis seed mismatch');
 if (seeded.pickleball !== 1550) throw new Error('Pickleball seed mismatch');
-if (seeded.squash !== 1000) throw new Error('Unselected sport default mismatch');
+if (seeded.bowling !== 1000) throw new Error('Unselected sport default mismatch');
 console.log('✓ Sports seed ratings verified (Beginner: 900, Intermediate: 1225, Advanced: 1550, Base: 1000).');
 
 console.log('\n--- Testing HTTP Server for Phase 2 Endpoints ---');

@@ -2,7 +2,7 @@
 
 Find a 1v1 sports opponent by **Sport · Skill · Place · Time**, book a court, chat, play, and climb an Elo rating.
 
-Sports: Badminton · Tennis · Pickleball · Squash · Table Tennis · Snooker.
+Sports: Badminton · Tennis · Pickleball · Bowling · Table Tennis · Snooker.
 
 ## Quick start
 

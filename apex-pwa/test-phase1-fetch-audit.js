@@ -242,12 +242,12 @@ async function runTests() {
     // Seed 3 test matches
     const testMatches = [
       { id: 'perf-match-1', player1_id: 'user-a', player2_id: 'user-b', sport: 'badminton', status: 'active', created_at: '2026-11-20T08:00:00Z' },
-      { id: 'perf-match-2', player1_id: 'user-a', player2_id: 'user-c', sport: 'squash', status: 'active', created_at: '2026-11-21T09:00:00Z' },
+      { id: 'perf-match-2', player1_id: 'user-a', player2_id: 'user-c', sport: 'bowling', status: 'active', created_at: '2026-11-21T09:00:00Z' },
       { id: 'perf-match-3', player1_id: 'user-a', player2_id: 'user-d', sport: 'tennis', status: 'active', created_at: '2026-11-22T10:00:00Z' }
     ];
     localStorage.setItem('apex_local_matches', JSON.stringify(testMatches));
     localStorage.setItem('apex_local_messages_perf-match-1', JSON.stringify([{ id: 'm1', match_id: 'perf-match-1', sender_id: 'user-b', content: 'Ready for badminton?', is_read: false, created_at: '2026-11-20T08:10:00Z' }]));
-    localStorage.setItem('apex_local_messages_perf-match-2', JSON.stringify([{ id: 'm2', match_id: 'perf-match-2', sender_id: 'user-c', content: 'Squash court 3 booked', is_read: true, created_at: '2026-11-21T09:15:00Z' }]));
+    localStorage.setItem('apex_local_messages_perf-match-2', JSON.stringify([{ id: 'm2', match_id: 'perf-match-2', sender_id: 'user-c', content: 'Bowling lane 3 booked', is_read: true, created_at: '2026-11-21T09:15:00Z' }]));
     localStorage.setItem('apex_local_messages_perf-match-3', JSON.stringify([{ id: 'm3', match_id: 'perf-match-3', sender_id: 'user-a', content: 'Tennis tomorrow?', is_read: true, created_at: '2026-11-22T10:05:00Z' }]));
     localStorage.setItem('apex_test_session', JSON.stringify({ id: 'user-a', phone: '+919000000001' }));
 

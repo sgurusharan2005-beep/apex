@@ -58,14 +58,14 @@ export const TURFS = [
   },
   {
     id: 'turf-annanagar-wall',
-    name: 'Wallside Squash Club',
+    name: 'Strike & Spare Bowling Lounge',
     area: 'Anna Nagar',
-    sports: ['squash'],
+    sports: ['bowling'],
     pricePerHour: 400,
-    courts: 2,
+    courts: 4,
     rating: 4.8,
-    surface: 'Glass-back squash courts',
-    amenities: ['AC', 'Lockers', 'Showers']
+    surface: 'Hardwood 10-pin bowling lanes',
+    amenities: ['AC', 'Shoe rental', 'Cafe']
   },
   {
     id: 'turf-tnagar-spin',
@@ -93,7 +93,7 @@ export const TURFS = [
     id: 'turf-omr-multisport',
     name: 'OMR Multi-Sport Dome',
     area: 'OMR',
-    sports: ['badminton', 'squash', 'pickleball'],
+    sports: ['badminton', 'bowling', 'pickleball'],
     pricePerHour: 380,
     courts: 6,
     rating: 4.5,

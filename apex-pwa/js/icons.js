@@ -124,6 +124,17 @@ export const icons = {
       <circle cx="15" cy="15" r="1" fill="currentColor"/>
     </svg>`,
 
+  bowling: `
+    <svg class="icon-2px" viewBox="0 0 24 24">
+      <circle cx="7.5" cy="14.5" r="5.5"/>
+      <circle cx="6" cy="13" r="0.8" fill="currentColor"/>
+      <circle cx="8" cy="12" r="0.8" fill="currentColor"/>
+      <circle cx="7" cy="15" r="0.8" fill="currentColor"/>
+      <path d="M17 3a2 2 0 0 1 2 2c0 1.2-.6 2.3-1 3.5l1 8.5a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2l1-8.5c-.4-1.2-1-2.3-1-3.5a2 2 0 0 1 2-2z"/>
+      <line x1="14.5" y1="8" x2="18.5" y2="8"/>
+      <line x1="14.5" y1="10" x2="18.5" y2="10"/>
+    </svg>`,
+
   squash: `
     <svg class="icon-2px" viewBox="0 0 24 24">
       <ellipse cx="9" cy="8" rx="5" ry="6.5" transform="rotate(-25 9 8)"/>

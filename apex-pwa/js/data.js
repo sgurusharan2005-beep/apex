@@ -5,7 +5,7 @@ export const SPORTS = [
   { id: 'basketball', label: 'Basketball', icon: '🏀' },
   { id: 'tabletennis', label: 'Table Tennis', icon: '🏓' },
   { id: 'football', label: 'Football', icon: '⚽' },
-  { id: 'squash', label: 'Squash', icon: '🎾' }
+  { id: 'bowling', label: 'Bowling', icon: '🎳' }
 ];
 
 // Starting rating per self-declared skill level (chess-inspired Elo).

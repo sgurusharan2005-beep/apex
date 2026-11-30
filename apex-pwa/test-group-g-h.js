@@ -93,7 +93,7 @@ async function runTests() {
   const sportTiles = await pageA.locator('.sport-tile').all();
   assert(sportTiles.length === 6, 'G1: Home displays exactly 6 sport tiles in 3x2 grid');
 
-  const expectedSports = ['badminton', 'tennis', 'pickleball', 'squash', 'tabletennis', 'snooker'];
+  const expectedSports = ['badminton', 'tennis', 'pickleball', 'bowling', 'tabletennis', 'snooker'];
   for (const s of expectedSports) {
     const tile = await pageA.locator(`#tile-${s}`).isVisible();
     assert(tile, `G1: Tile for "${s}" is visible`);

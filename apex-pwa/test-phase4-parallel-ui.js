@@ -2,7 +2,7 @@
  * Playwright E2E Test Suite for APEX - Phase 4
  * Parallel Workflow Test with all 10 Test Accounts
  * 
- * 4.1 Five simultaneous matches (5 sports: Badminton, Tennis, Pickleball, Squash, Table Tennis)
+ * 4.1 Five simultaneous matches (5 sports: Badminton, Tennis, Pickleball, Bowling, Table Tennis)
  * 4.2 6-way race condition on same post (exactly 1 match, 5 declined, no duplicate rows)
  * 4.3 Busy user double-booking prevention (overlapping active match rejected)
  * 4.4 Concurrency stress (5 matches played in a row, manual Elo verification matching to 2 decimals)
@@ -235,7 +235,7 @@ async function runPhase4Tests() {
             { sport: 'badminton', level: 'intermediate', years: '1-3' },
             { sport: 'tennis', level: 'intermediate', years: '1-3' },
             { sport: 'pickleball', level: 'intermediate', years: '1-3' },
-            { sport: 'squash', level: 'intermediate', years: '1-3' },
+            { sport: 'bowling', level: 'intermediate', years: '1-3' },
             { sport: 'tabletennis', level: 'intermediate', years: '1-3' }
           ],
           photo_url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
@@ -265,7 +265,7 @@ async function runPhase4Tests() {
       { sport: 'badminton', venue: 'Koramangala Indoor Arena', time: '17:00 · Evening' },
       { sport: 'tennis', venue: 'Cubbon Park Tennis Club', time: '18:00 · Evening' },
       { sport: 'pickleball', venue: 'Indiranagar Club', time: '19:00 · Evening' },
-      { sport: 'squash', venue: 'Sadashivanagar Squash Court', time: '20:00 · Night' },
+      { sport: 'bowling', venue: 'Sadashivanagar Bowling Alley', time: '20:00 · Night' },
       { sport: 'tabletennis', venue: 'Whitefield TT Hub', time: '21:00 · Night' }
     ];
 
@@ -373,7 +373,7 @@ async function runPhase4Tests() {
       { page: pages[6], text: 'Player 7: Bringing fresh tennis balls!' },
       { page: pages[2], text: 'Player 3: Pickleball ready at Indiranagar.' },
       { page: pages[7], text: 'Player 8: Looking forward to a great game!' },
-      { page: pages[3], text: 'Player 4: Squash court confirmed.' },
+      { page: pages[3], text: 'Player 4: Bowling lane confirmed.' },
       { page: pages[8], text: 'Player 9: Let us warm up 10 mins before.' },
       { page: pages[4], text: 'Player 5: Table tennis hub booked.' },
       { page: pages[9], text: 'Player 10: Game on for TT!' }
@@ -770,9 +770,9 @@ async function runPhase4Tests() {
     const cancelReqPost = await pages[3].evaluate(async (date) => {
       const posts = await import('./js/services/posts.js');
       return await posts.createPost({
-        sport: 'squash',
+        sport: 'bowling',
         skill_level: 'intermediate',
-        place: 'Squash Court Y',
+        place: 'Bowling Alley Y',
         scheduled_date: date,
         time_slot: 'Night · 8–11 PM',
         note: 'Requester will cancel'

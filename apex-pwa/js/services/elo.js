@@ -1,7 +1,7 @@
 /**
  * APEX Dynamic Elo Rating Service
  * 
- * - Separate Elo rating per sport (Badminton, Tennis, Pickleball, Squash, Table Tennis, Snooker)
+ * - Separate Elo rating per sport (Badminton, Tennis, Pickleball, Bowling, Table Tennis, Snooker)
  * - Standard chess-inspired Elo rating formula (K-factor = 32)
  * - Minimum rating floor = 100
  * - Calculates expected scores, rating deltas, and updates player profile rows
