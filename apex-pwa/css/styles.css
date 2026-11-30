@@ -2404,13 +2404,13 @@ p {
   }
 
   .hero {
-    margin: 20px 0 16px;
+    margin: 28px 0 24px;
   }
 
   .hero h1 {
-    font-size: clamp(28px, 3.2vw, 44px);
-    line-height: 1.12;
-    margin: 12px 0 0;
+    font-size: clamp(30px, 3.8vw, 46px);
+    line-height: 1.15;
+    margin: 16px 0 0;
     letter-spacing: -0.03em;
     white-space: nowrap;
   }
@@ -2419,12 +2419,12 @@ p {
   .grid {
     grid-template-columns: repeat(3, 1fr);
     gap: 26px 30px;
-    margin: 24px 0 24px;
+    margin: 32px 0 36px;
     width: 100%;
   }
 
   .tile {
-    padding: 22px 14px 18px;
+    padding: 24px 14px 20px;
     aspect-ratio: 1 / 1.05;
     border-radius: 28px;
     box-shadow: 7px 7px 0 var(--sh);
@@ -2467,9 +2467,9 @@ p {
   }
 
   .mq {
-    margin: 20px -32px 26px;
-    padding: 13px 0;
-    transform: rotate(-1.4deg);
+    margin: 48px -32px 40px;
+    padding: 16px 0;
+    transform: rotate(-1.5deg);
   }
 
   .mq span {

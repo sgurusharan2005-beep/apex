@@ -274,12 +274,9 @@ function fitSportGrid(container) {
   const navH = nav && getComputedStyle(nav).display !== 'none' ? nav.offsetHeight : 0;
   const gridTop = grid.getBoundingClientRect().top + window.scrollY;
   const rowGap = parseFloat(getComputedStyle(grid).rowGap) || 12;
+  const breathing = isDesktop ? 36 : 18; // generous breathing room above fold
 
-  // On desktop, budget space for the running banner (.mq) so it is completely visible on the first screen
-  const mqSpace = (isDesktop && mq) ? (mq.offsetHeight + 32) : 0;
-  const breathing = 18; // tile shadow + air above the fold
-
-  const available = vh - navH - gridTop - mqSpace - breathing;
+  const available = vh - navH - gridTop - breathing;
   const fitH = Math.floor((available - rowGap * (rows - 1)) / rows);
   const minH = landscapePhone ? 80 : 92;
   const tileH = landscapePhone ? Math.max(minH, Math.min(fitH, 150)) : Math.max(minH, Math.min(naturalH, fitH));
@@ -289,14 +286,12 @@ function fitSportGrid(container) {
   grid.style.setProperty('--ic-size', `${icSize}px`);
   grid.classList.add('fit');
 
-  // If viewport height is so compact that .mq would be awkwardly cut in half,
-  // cleanly push it below the fold so zero cutoffs or curves peek into the initial view.
+  // On desktop, keep the running banner strictly DOWN below the viewport fold
+  // so the first screen stays spacious, airy, and free of peeking edges or curves.
   if (isDesktop && mq) {
-    const mqRect = mq.getBoundingClientRect();
-    if (mqRect.top < vh && mqRect.bottom > vh) {
-      const pushDown = Math.max(24, Math.ceil(vh - mqRect.top + 20));
-      mq.style.marginTop = `${pushDown}px`;
-    }
+    const gridRect = grid.getBoundingClientRect();
+    const neededMargin = Math.max(48, Math.ceil(vh - gridRect.bottom + 24));
+    mq.style.marginTop = `${neededMargin}px`;
   }
 }
 
