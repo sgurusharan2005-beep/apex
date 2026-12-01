@@ -19,7 +19,7 @@ import { renderChatDetailView } from './views/chat-detail.js';
 import { renderProfileView } from './views/profile.js';
 import { renderSportDiscoveryView } from './views/sport-discovery.js';
 import { showPostGameModal } from './views/post-game.js';
-import { renderTurfsPage } from './views/turf-booking.js';
+import { renderTurfsPage, renderTurfDetailPage } from './views/turf-booking.js';
 import { subscribeToUserNotifications, showNotificationToast } from './services/notifications.js';
 import { showNotificationsPanel, refreshBadges } from './views/notifications-panel.js';
 import { checkAndShowMatchCelebration } from './views/match-celebration.js';
@@ -62,8 +62,10 @@ function handleRoute() {
     } else if (baseRoute === 'post-game') {
       renderHomeView(container);
       showPostGameModal({ onComplete: () => { window.location.hash = '#/'; } });
-    } else if (baseRoute === 'turfs') {
+    } else if (baseRoute === 'turfs' || baseRoute === 'partners') {
       renderTurfsPage(container);
+    } else if ((baseRoute === 'turf' || baseRoute === 'partner') && segments[1]) {
+      renderTurfDetailPage(container, segments[1]);
     } else if (baseRoute === 'recent-posts') {
       renderHomeView(container).then(() => {
         setTimeout(() => {
@@ -85,7 +87,7 @@ function handleRoute() {
   const navTabs = document.querySelectorAll('.nav-tab');
   navTabs.forEach((tab) => {
     const tabRoute = tab.getAttribute('data-route');
-    const isHomeContext = (tabRoute === '' && (baseRoute === '' || baseRoute === 'sport' || baseRoute === 'post-game' || baseRoute === 'recent-posts' || baseRoute === 'turfs'));
+    const isHomeContext = (tabRoute === '' && (baseRoute === '' || baseRoute === 'sport' || baseRoute === 'post-game' || baseRoute === 'recent-posts' || baseRoute === 'turfs' || baseRoute === 'turf' || baseRoute === 'partner' || baseRoute === 'partners'));
     const isChatContext = ((tabRoute === 'chat' || tabRoute === 'messages') && (baseRoute === 'chat' || baseRoute === 'messages'));
     const isExactMatch = (tabRoute !== '' && tabRoute === baseRoute);
     const isActive = isHomeContext || isChatContext || isExactMatch;
@@ -98,10 +100,11 @@ function handleRoute() {
   const dropdownItems = document.querySelectorAll('#desktop-dropdown .dropdown-item');
   dropdownItems.forEach((item) => {
     const itemRoute = item.getAttribute('data-route');
-    const isHomeContext = (itemRoute === '' && (baseRoute === '' || baseRoute === 'sport' || baseRoute === 'post-game'));
+    const isHomeContext = (itemRoute === '' && (baseRoute === '' || baseRoute === 'sport' || baseRoute === 'post-game' || baseRoute === 'recent-posts'));
+    const isTurfContext = (itemRoute === 'turfs' && (baseRoute === 'turfs' || baseRoute === 'turf' || baseRoute === 'partner' || baseRoute === 'partners'));
     const isChatContext = ((itemRoute === 'chat' || itemRoute === 'messages') && (baseRoute === 'chat' || baseRoute === 'messages'));
     const isExactMatch = (itemRoute !== '' && itemRoute === baseRoute);
-    item.classList.toggle('active', isHomeContext || isChatContext || isExactMatch);
+    item.classList.toggle('active', isHomeContext || isTurfContext || isChatContext || isExactMatch);
   });
 
   if (baseRoute !== 'recent-posts') {

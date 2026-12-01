@@ -19,6 +19,17 @@ let currentPhone = '';
 let resendTimerInterval = null;
 let resendCountdown = 30;
 let isSendingOtp = false;
+let activeSheetOptions = {};
+
+function defaultAuthHandlers() {
+  return {
+    sendOtp,
+    verifyOtp,
+    getAuthAdapter,
+    normalizePhoneNumber,
+    testPhoneNumbers: TEST_PHONE_NUMBERS
+  };
+}
 
 function onKeyDownEscape(e) {
   if (e.key === 'Escape') {
@@ -46,10 +57,23 @@ function onPopStateDismiss() {
 /**
  * Open the login sheet
  */
-export function showLoginSheet({ onComplete = null, pendingActionDesc = 'continue' } = {}) {
+export function showLoginSheet({
+  onComplete = null,
+  pendingActionDesc = 'continue',
+  title = 'Sign in to APEX',
+  eyebrow = 'ACCOUNT ACCESS',
+  authHandlers = null,
+  skipPlayerProfileCheck = false
+} = {}) {
   // Cancel a pending close-animation cleanup so it can't wipe this new sheet
   clearTimeout(hideCleanupTimer);
   pendingAction = onComplete;
+  activeSheetOptions = {
+    title,
+    eyebrow,
+    authHandlers: authHandlers || defaultAuthHandlers(),
+    skipPlayerProfileCheck
+  };
   let $container = document.getElementById('login-sheet-container');
   if (!$container) {
     $container = document.createElement('div');
@@ -112,9 +136,13 @@ export function hideLoginSheet(navigateBack = true) {
 /**
  * Render Step 1: Phone number
  */
-function renderStep1(container, pendingActionDesc) {
+function renderStep1(container, pendingActionDesc = 'continue') {
   clearInterval(resendTimerInterval);
   isSendingOtp = false;
+  const authApi = activeSheetOptions.authHandlers || defaultAuthHandlers();
+  const adapter = authApi.getAuthAdapter();
+  const title = activeSheetOptions.title || 'Sign in to APEX';
+  const eyebrow = activeSheetOptions.eyebrow || 'ACCOUNT ACCESS';
 
   container.innerHTML = `
     <div class="bottom-sheet-backdrop visible" id="sheet-backdrop" aria-hidden="true"></div>
@@ -123,8 +151,8 @@ function renderStep1(container, pendingActionDesc) {
       
       <div class="sheet-header">
         <div>
-          <span class="label-upper">ACCOUNT ACCESS</span>
-          <h2 id="login-sheet-title" style="font-size: 1.35rem; margin-top: 2px;">Sign in to APEX</h2>
+          <span class="label-upper">${esc(eyebrow)}</span>
+          <h2 id="login-sheet-title" style="font-size: 1.35rem; margin-top: 2px;">${esc(title)}</h2>
           <p class="text-muted" style="font-size: 0.85rem; margin-top: 4px;">
             Sign in with your phone to ${esc(pendingActionDesc)}.
           </p>
@@ -134,18 +162,18 @@ function renderStep1(container, pendingActionDesc) {
         </button>
       </div>
 
-      ${getAuthAdapter().getDemoHint() ? `
+      ${adapter.getDemoHint() ? `
       <!-- Quick Test Mode Helper Pill -->
       <div style="margin: 12px 0 16px;">
         <button id="btn-quick-test" class="quick-test-pill" type="button">
           <span class="check-circle" style="width: 16px; height: 16px;">${icons.check}</span>
-          <span>${esc(getAuthAdapter().getDemoHint())}</span>
+          <span>${esc(adapter.getDemoHint())}</span>
         </button>
-        ${(getAuthAdapter().getDemoAccounts?.() || []).length ? `
+        ${(adapter.getDemoAccounts?.() || []).length ? `
           <div class="demo-accounts" aria-label="Demo accounts">
             <span class="label-upper" style="font-size: 0.62rem;">Quick demo accounts</span>
             <div class="demo-account-chips">
-              ${getAuthAdapter().getDemoAccounts().map((a) => `
+              ${adapter.getDemoAccounts().map((a) => `
                 <button type="button" class="place-chip demo-account-chip" data-phone="${esc(a.phone)}">${esc(a.label)}</button>
               `).join('')}
             </div>
@@ -188,9 +216,11 @@ function renderStep1(container, pendingActionDesc) {
 
   // Quick test button (active only when demoAuth is enabled)
   const phoneInput = container.querySelector('#phone-input');
-  if (getAuthAdapter().getDemoHint()) {
+  if (adapter.getDemoHint()) {
     container.querySelector('#btn-quick-test')?.addEventListener('click', () => {
-      const demoNum = Object.keys(TEST_PHONE_NUMBERS || {})[0] || '';
+      const nums = authApi.testPhoneNumbers || TEST_PHONE_NUMBERS || {};
+      const demoNum = Object.keys(nums)[0];
+      if (!demoNum) return;
       phoneInput.value = demoNum.replace(/^\+91/, '');
       phoneInput.focus();
     });
@@ -212,7 +242,7 @@ function renderStep1(container, pendingActionDesc) {
     if (isSendingOtp) return; // Prevent spamming / rapid repeated clicks (D7)
     errorEl.textContent = '';
     const rawVal = phoneInput.value.trim();
-    const formatted = normalizePhoneNumber(rawVal);
+    const formatted = (authApi.normalizePhoneNumber || normalizePhoneNumber)(rawVal);
 
     if (!formatted || formatted.length !== 13) {
       errorEl.textContent = 'Please enter a valid 10-digit mobile number.';
@@ -226,7 +256,7 @@ function renderStep1(container, pendingActionDesc) {
     sendBtn.innerHTML = `<span>Sending...</span>`;
 
     try {
-      await sendOtp(currentPhone);
+      await authApi.sendOtp(currentPhone);
       isSendingOtp = false;
       renderStep2(container);
     } catch (err) {
@@ -244,6 +274,9 @@ function renderStep1(container, pendingActionDesc) {
  * Render Step 2: 6-box OTP entry
  */
 function renderStep2(container) {
+  const authApi = activeSheetOptions.authHandlers || defaultAuthHandlers();
+  const adapter = authApi.getAuthAdapter();
+
   container.innerHTML = `
     <div class="bottom-sheet-backdrop visible" id="sheet-backdrop" aria-hidden="true"></div>
     <div class="bottom-sheet visible" role="dialog" aria-modal="true" aria-labelledby="otp-sheet-title">
@@ -254,7 +287,7 @@ function renderStep2(container) {
           <span class="label-upper">VERIFICATION</span>
           <h2 id="otp-sheet-title" style="font-size: 1.35rem; margin-top: 2px;">Enter 6-digit Code</h2>
           <p class="text-muted" style="font-size: 0.85rem; margin-top: 4px;">
-            Sent to <strong>${esc(currentPhone)}</strong>${getAuthAdapter().getDemoHint() ? ` · (${esc(getAuthAdapter().getDemoHint())})` : ''} · 
+            Sent to <strong>${esc(currentPhone)}</strong>${adapter.getDemoHint() ? ` · (${esc(adapter.getDemoHint())})` : ''} · 
             <button id="btn-change-number" class="link-btn" type="button">Change</button>
           </p>
         </div>
@@ -329,7 +362,7 @@ function renderStep2(container) {
       resendCountdown = 30;
       secondsEl.textContent = '30';
       errorEl.textContent = '';
-      await sendOtp(currentPhone);
+      await authApi.sendOtp(currentPhone);
       boxes[0]?.focus();
     } catch (err) {
       errorEl.textContent = 'Failed to resend code. Please try again.';
@@ -356,9 +389,16 @@ function renderStep2(container) {
     verifyBtn.innerHTML = `<span>Verifying...</span>`;
 
     try {
-      const res = await verifyOtp(currentPhone, code);
+      const res = await authApi.verifyOtp(currentPhone, code);
       clearInterval(resendTimerInterval);
       hideLoginSheet();
+
+      if (activeSheetOptions.skipPlayerProfileCheck) {
+        if (typeof pendingAction === 'function') {
+          pendingAction(res);
+        }
+        return;
+      }
 
       // Check profile completion status
       const profile = await getCurrentProfile(true);

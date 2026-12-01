@@ -597,6 +597,13 @@ p {
   width: 100%;
 }
 
+.btn-pill:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+  box-shadow: none;
+  transform: none;
+}
+
 /* Circular Green Check Mark */
 .check-circle {
   width: 24px;
@@ -1011,6 +1018,14 @@ p {
   height: 48px;
   color: var(--muted);
   margin-bottom: var(--space-xs);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.empty-state-icon svg {
+  width: 34px;
+  height: 34px;
 }
 
 .error-state {
@@ -3299,10 +3314,61 @@ body:has(.modal-dialog.visible) .demo-mode-pill { display: none; }
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 10px;
   margin-top: auto;
   padding-top: 10px;
   border-top: 1px dashed var(--outline-subtle);
+}
+
+.turf-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.turf-name-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.turf-name-link:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--accent-pressed);
+  text-underline-offset: 3px;
+}
+
+.turf-hours {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.turf-hours svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.turf-activity-pill {
+  font-family: var(--font-heading);
+  font-size: 0.66rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-light);
+  border: 1.5px solid var(--accent-pressed);
+  color: #1E5128;
+  white-space: nowrap;
+}
+
+.turf-activity-pill.booked {
+  background: var(--accent);
+  border-color: var(--ink);
+  color: var(--ink);
 }
 
 .turf-price b { font-family: var(--font-heading); font-size: 1.25rem; }
@@ -4412,4 +4478,229 @@ body:has(.modal-dialog.visible) .demo-mode-pill { display: none; }
 
 .celebration-dismiss-link:hover {
   color: var(--text);
+}
+
+/* ==========================================================================
+   PARTNER VENUE PAGE & UI POLISH
+   ========================================================================== */
+@media (max-width: 480px) {
+  .modal-dialog {
+    padding: var(--space-md);
+    width: calc(100% - 20px);
+  }
+}
+
+.skeleton-post-card {
+  min-height: 170px;
+  justify-content: center;
+}
+
+.partner-top-bar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.partner-hero-card {
+  border: 2.5px solid var(--ink);
+  box-shadow: 5px 5px 0 var(--ink);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.partner-desc {
+  font-size: 0.9rem;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.partner-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px;
+  background: var(--bg);
+  border: 1.5px solid var(--outline-subtle);
+  border-radius: var(--radius-md);
+}
+
+@media (max-width: 520px) {
+  .partner-meta-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.partner-meta-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.partner-meta-val {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 0.84rem;
+  color: var(--text);
+  line-height: 1.35;
+}
+
+.partner-meta-val svg {
+  width: 15px;
+  height: 15px;
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.partner-pay-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--accent-light);
+  border: 1.5px solid var(--accent-pressed);
+  border-radius: var(--radius-md);
+  font-size: 0.84rem;
+}
+
+.partner-section {
+  margin-top: var(--space-lg);
+}
+
+.partner-sports-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.partner-sport-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 14px;
+}
+
+.partner-sport-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.partner-slots-card {
+  padding: var(--space-md);
+}
+
+.partner-activity-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+}
+
+@media (min-width: 768px) {
+  .partner-activity-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.partner-activity-card {
+  padding: 14px;
+}
+
+.partner-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed var(--outline-subtle);
+}
+
+.partner-empty-inline {
+  padding: 14px 4px 4px;
+  text-align: center;
+}
+
+.partner-match-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-light);
+  border: 1.5px solid var(--accent-pressed);
+  text-decoration: none;
+  color: var(--text);
+  font-size: 0.86rem;
+}
+
+.partner-open-post {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--outline-subtle);
+}
+
+/* Uploaded Venue Photos Strip (only shown when partner uploaded real photos) */
+.turf-photos-strip {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  padding-bottom: 4px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.turf-photo-card {
+  flex: 0 0 220px;
+  aspect-ratio: 16 / 10;
+  border-radius: var(--radius-md);
+  border: 2px solid var(--ink);
+  overflow: hidden;
+  scroll-snap-align: start;
+  background: var(--bg);
+}
+
+.turf-photo-card img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.turf-card-photo-row {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  margin-top: 8px;
+}
+
+.turf-card-photo-thumb {
+  width: 78px;
+  height: 54px;
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--ink);
+  object-fit: cover;
+  display: block;
+}
+
+.stale-notice-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--bg);
+  border: 1px solid var(--outline-subtle);
+  border-radius: var(--radius-pill);
+  padding: 3px 10px;
 }

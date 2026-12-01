@@ -1,6 +1,6 @@
 // APEX Service Worker
 // Cache-first for offline app shell, network-first for dynamic requests with fallback to offline.html
-const CACHE_NAME = 'apex-shell-v13';
+const CACHE_NAME = 'apex-shell-v14';
 
 // Every module the app imports at boot must be listed, otherwise an offline
 // cold start fails. Demo-only modules (auth/demo-adapter.js, demo-seed.js) are
@@ -21,7 +21,6 @@ const APP_SHELL = [
   './assets/sports/tennis.gif',
   './assets/sports/pickleball.gif',
   './assets/sports/bowling.gif',
-  './assets/sports/squash.gif',
   './assets/sports/tabletennis.gif',
   './assets/sports/snooker.gif',
   './icons/favicon-32.png',

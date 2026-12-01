@@ -22,7 +22,11 @@ const suites = [
   { name: 'Phase 3 fault injection', file: 'test-phase3-fault-injection.js' },
   { name: 'Phase 4 parallel 10-account UI', file: 'test-phase4-parallel-ui.js' },
   { name: 'Phase 5 performance & load', file: 'test-phase5-performance.js' },
-  { name: 'REAL UI end-to-end (two players, phone/tablet/desktop)', file: 'test-e2e-real-ui.js' }
+  { name: 'REAL UI end-to-end (two players, phone/tablet/desktop)', file: 'test-e2e-real-ui.js' },
+  { name: 'Partner Portal Phase 1 (Auth, Wizard & Verification)', file: 'test-partner-phase1.js' },
+  { name: 'Partner Portal Phase 2 (Venue Management & Player Wiring)', file: 'test-partner-phase2.js' },
+  { name: 'Partner Portal Phase 3 (Today, Bookings Check-In & Blocks)', file: 'test-partner-phase3.js' },
+  { name: 'Partner Portal Phase 4 (Insights, Account, PWA & Tight Sync)', file: 'test-partner-phase4.js' }
 ];
 
 console.log('====================================================');

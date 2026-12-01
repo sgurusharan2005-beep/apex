@@ -84,7 +84,7 @@ export function hideNotificationsPanel() {
   panelCleanupTimer = setTimeout(() => (c.innerHTML = ''), 250);
 }
 
-export async function showNotificationsPanel() {
+export async function showNotificationsPanel(options = {}) {
   clearTimeout(panelCleanupTimer);
   let c = document.getElementById('notif-panel-container');
   if (!c) {
@@ -93,7 +93,14 @@ export async function showNotificationsPanel() {
     document.body.appendChild(c);
   }
 
-  const notifs = await getUserNotifications(30);
+  const fetchList = options.getNotifications || (() => getUserNotifications(30));
+  const markRead = options.markRead || markNotificationAsRead;
+  const markAllRead = options.markAllRead || markAllNotificationsAsRead;
+  const resolveHash = options.resolveHash || targetHashFor;
+  const emptyMessage = options.emptyMessage || 'Match requests, accepted games and result updates will show up here.';
+  const onRefresh = options.onRefresh || refreshBadges;
+
+  const notifs = await fetchList();
 
   c.innerHTML = `
     <div class="bottom-sheet-backdrop visible" id="notif-backdrop" aria-hidden="true"></div>
@@ -113,11 +120,11 @@ export async function showNotificationsPanel() {
         ${notifs.length === 0
           ? renderEmptyState({
               title: 'You are all caught up',
-              message: 'Match requests, accepted games and result updates will show up here.',
+              message: emptyMessage,
               icon: icons.alert
             })
           : notifs.map((n) => `
-            <button type="button" class="notif-item ${n.is_read ? '' : 'unread'}" data-id="${esc(n.id)}" data-hash="${esc(targetHashFor(n))}">
+            <button type="button" class="notif-item ${n.is_read ? '' : 'unread'}" data-id="${esc(n.id)}" data-hash="${esc(resolveHash(n))}">
               <span class="notif-dot" aria-hidden="true"></span>
               <span class="notif-body">
                 <strong>${esc(n.title)}</strong>
@@ -134,15 +141,15 @@ export async function showNotificationsPanel() {
   c.querySelector('#notif-backdrop')?.addEventListener('click', hideNotificationsPanel);
   c.querySelector('#btn-notif-close')?.addEventListener('click', hideNotificationsPanel);
   c.querySelector('#btn-notif-read-all')?.addEventListener('click', async () => {
-    await markAllNotificationsAsRead();
-    await refreshBadges();
-    showNotificationsPanel();
+    await markAllRead();
+    await onRefresh();
+    showNotificationsPanel(options);
   });
   c.querySelectorAll('.notif-item').forEach((item) => {
     item.addEventListener('click', async () => {
-      await markNotificationAsRead(item.getAttribute('data-id'));
+      await markRead(item.getAttribute('data-id'));
       hideNotificationsPanel();
-      refreshBadges();
+      onRefresh();
       window.location.hash = item.getAttribute('data-hash');
     });
   });

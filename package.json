@@ -4,9 +4,12 @@
   "description": "APEX – 1v1 sports partner matching PWA",
   "main": "index.js",
   "scripts": {
-    "start": "node apex-pwa/server.js",
+    "start": "node server.js",
+    "start:player": "node apex-pwa/server.js",
     "test": "node apex-pwa/run-all-tests.js",
     "test:e2e": "node apex-pwa/test-e2e-real-ui.js",
+    "test:daily": "node apex-pwa/test-daily-e2e.js",
+    "test:partner": "node apex-pwa/test-partner-phase1.js && node apex-pwa/test-partner-phase2.js && node apex-pwa/test-partner-phase3.js && node apex-pwa/test-partner-phase4.js",
     "build": "node apex-pwa/build-production.js"
   },
   "keywords": [],

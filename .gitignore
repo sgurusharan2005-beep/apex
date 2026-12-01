@@ -18,10 +18,12 @@ apex-pwa/demo-otp-screen.png
 # Build output
 dist/
 apex-pwa/dist/
+apex-partner/dist/
 
 # OS metadata
 .DS_Store
 Thumbs.db
 
-# E2E test screenshots
+# E2E test screenshots & reports
 apex-pwa/test-screenshots/
+apex-pwa/test-reports/

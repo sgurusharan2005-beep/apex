@@ -67,6 +67,23 @@ export class DemoOtpAuthAdapter extends AuthAdapter {
   constructor(options = {}) {
     super();
     this.otpExpiryMs = options.otpExpiryMs || 300000;
+    const prefix = options.storagePrefix || 'apex_';
+    this.storagePrefix = prefix;
+    this.localSessionKey = prefix === 'apex_' ? LOCAL_SESSION_KEY : `${prefix}test_session`;
+    this.tabSessionKey = `${prefix}tab_session`;
+    this.tabGuestKey = `${prefix}tab_guest`;
+    this.registryKey = `${prefix}active_sessions`;
+  }
+
+  _readRegistry() {
+    const list = readJson(localStorage, this.registryKey);
+    return Array.isArray(list) ? list : [];
+  }
+
+  _writeRegistry(list) {
+    try {
+      localStorage.setItem(this.registryKey, JSON.stringify([...new Set(list)]));
+    } catch (e) {}
   }
 
   isDemo() {
@@ -78,7 +95,7 @@ export class DemoOtpAuthAdapter extends AuthAdapter {
   }
 
   getDemoAccounts() {
-    return DEMO_ACCOUNTS;
+    return this.storagePrefix === 'apex_' ? DEMO_ACCOUNTS : [];
   }
 
   getDemoCode() {
@@ -87,24 +104,24 @@ export class DemoOtpAuthAdapter extends AuthAdapter {
 
   async sendCode(phone) {
     const code = DEMO_TEST_PHONE_NUMBERS[phone] || DEMO_OTP_CODE;
-    sessionStorage.removeItem('apex_used_otp_code');
-    sessionStorage.setItem('apex_pending_otp_phone', phone);
-    sessionStorage.setItem('apex_pending_otp_code', code);
-    sessionStorage.setItem('apex_pending_otp_time', String(Date.now()));
+    sessionStorage.removeItem(`${this.storagePrefix}used_otp_code`);
+    sessionStorage.setItem(`${this.storagePrefix}pending_otp_phone`, phone);
+    sessionStorage.setItem(`${this.storagePrefix}pending_otp_code`, code);
+    sessionStorage.setItem(`${this.storagePrefix}pending_otp_time`, String(Date.now()));
     return { success: true, isTest: true };
   }
 
   async verifyCode(phone, code) {
     const cleanToken = String(code).trim();
-    const expectedOtp = sessionStorage.getItem('apex_pending_otp_code') || DEMO_TEST_PHONE_NUMBERS[phone] || DEMO_OTP_CODE;
+    const expectedOtp = sessionStorage.getItem(`${this.storagePrefix}pending_otp_code`) || DEMO_TEST_PHONE_NUMBERS[phone] || DEMO_OTP_CODE;
 
     // Single-use: a code that was already consumed cannot be replayed
-    const usedCode = sessionStorage.getItem('apex_used_otp_code');
+    const usedCode = sessionStorage.getItem(`${this.storagePrefix}used_otp_code`);
     if (usedCode === cleanToken) {
       throw new Error('This verification code has already been used. Please request a new code.');
     }
 
-    const sentTime = Number(sessionStorage.getItem('apex_pending_otp_time') || 0);
+    const sentTime = Number(sessionStorage.getItem(`${this.storagePrefix}pending_otp_time`) || 0);
     const expiryMs = config.otpExpiryMs || this.otpExpiryMs || 300000;
     if (sentTime > 0 && Date.now() - sentTime > expiryMs) {
       throw new Error('This verification code has expired. Please request a new code.');
@@ -114,8 +131,8 @@ export class DemoOtpAuthAdapter extends AuthAdapter {
       throw new Error('Invalid verification code. Please check and try again.');
     }
 
-    sessionStorage.setItem('apex_used_otp_code', cleanToken);
-    sessionStorage.removeItem('apex_pending_otp_code');
+    sessionStorage.setItem(`${this.storagePrefix}used_otp_code`, cleanToken);
+    sessionStorage.removeItem(`${this.storagePrefix}pending_otp_code`);
 
     const user = {
       id: `test-user-${phone.replace(/\D/g, '')}`,
@@ -125,10 +142,10 @@ export class DemoOtpAuthAdapter extends AuthAdapter {
     };
 
     const serialized = JSON.stringify(user);
-    sessionStorage.removeItem(TAB_GUEST_KEY);
-    sessionStorage.setItem(TAB_SESSION_KEY, serialized);
-    localStorage.setItem(LOCAL_SESSION_KEY, serialized);
-    writeRegistry([...readRegistry(), user.id]);
+    sessionStorage.removeItem(this.tabGuestKey);
+    sessionStorage.setItem(this.tabSessionKey, serialized);
+    localStorage.setItem(this.localSessionKey, serialized);
+    this._writeRegistry([...this._readRegistry(), user.id]);
     return { success: true, user };
   }
 
@@ -139,43 +156,41 @@ export class DemoOtpAuthAdapter extends AuthAdapter {
   }
 
   async getCurrentUser() {
-    // 1. A tab where someone logged in keeps that player (lets two tabs be two
-    //    different players), as long as the account is still signed in here
-    const tabUser = readJson(sessionStorage, TAB_SESSION_KEY);
+    // 1. A tab where someone logged in keeps that player/partner, as long as still active
+    const tabUser = readJson(sessionStorage, this.tabSessionKey);
     if (tabUser && tabUser.id) {
-      if (readRegistry().includes(tabUser.id)) return tabUser;
-      sessionStorage.removeItem(TAB_SESSION_KEY);
+      if (this._readRegistry().includes(tabUser.id)) return tabUser;
+      sessionStorage.removeItem(this.tabSessionKey);
     }
 
     // 2. A tab that chose "Switch player" / signed out stays a guest
-    if (sessionStorage.getItem(TAB_GUEST_KEY) === '1') return null;
+    if (sessionStorage.getItem(this.tabGuestKey) === '1') return null;
 
     // 3. Otherwise follow the device's current session (persisted login).
-    //    A tab is only pinned to a player when someone logs in IN that tab.
-    const localUser = readJson(localStorage, LOCAL_SESSION_KEY);
+    const localUser = readJson(localStorage, this.localSessionKey);
     if (localUser && localUser.id) return localUser;
     return null;
   }
 
   /**
    * Demo helper: make THIS tab a guest without signing the account out of
-   * other tabs, so the tab can sign in as a different player.
+   * other tabs, so the tab can sign in as a different user.
    */
   async switchAccount() {
-    sessionStorage.removeItem(TAB_SESSION_KEY);
-    sessionStorage.setItem(TAB_GUEST_KEY, '1');
+    sessionStorage.removeItem(this.tabSessionKey);
+    sessionStorage.setItem(this.tabGuestKey, '1');
   }
 
   async signOut() {
-    const me = readJson(sessionStorage, TAB_SESSION_KEY) || readJson(localStorage, LOCAL_SESSION_KEY);
-    if (me && me.id) writeRegistry(readRegistry().filter((id) => id !== me.id));
-    const local = readJson(localStorage, LOCAL_SESSION_KEY);
-    if (!me || !local || local.id === me.id) localStorage.removeItem(LOCAL_SESSION_KEY);
-    sessionStorage.removeItem(TAB_SESSION_KEY);
-    sessionStorage.setItem(TAB_GUEST_KEY, '1');
-    sessionStorage.removeItem('apex_pending_otp_code');
-    sessionStorage.removeItem('apex_pending_otp_phone');
-    sessionStorage.removeItem('apex_pending_otp_time');
-    sessionStorage.removeItem('apex_used_otp_code');
+    const me = readJson(sessionStorage, this.tabSessionKey) || readJson(localStorage, this.localSessionKey);
+    if (me && me.id) this._writeRegistry(this._readRegistry().filter((id) => id !== me.id));
+    const local = readJson(localStorage, this.localSessionKey);
+    if (!me || !local || local.id === me.id) localStorage.removeItem(this.localSessionKey);
+    sessionStorage.removeItem(this.tabSessionKey);
+    sessionStorage.setItem(this.tabGuestKey, '1');
+    sessionStorage.removeItem(`${this.storagePrefix}pending_otp_code`);
+    sessionStorage.removeItem(`${this.storagePrefix}pending_otp_phone`);
+    sessionStorage.removeItem(`${this.storagePrefix}pending_otp_time`);
+    sessionStorage.removeItem(`${this.storagePrefix}used_otp_code`);
   }
 }

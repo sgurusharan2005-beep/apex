@@ -1,10 +1,15 @@
-# Netlify: deploy the static PWA folder as-is (demo mode when js/env.js keys are empty)
+# Netlify: compile unified cloud dist/ (Customer App at / + Partner Portal at /apex-partner/)
 [build]
-  publish = "apex-pwa"
-  command = ""
+  publish = "dist"
+  command = "node apex-pwa/build-production.js"
 
 [[headers]]
   for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/apex-partner/sw.js"
   [headers.values]
     Cache-Control = "no-cache"
 

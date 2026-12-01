@@ -140,6 +140,85 @@ export function renderCheckMark(size = 24) {
 }
 
 /**
+ * Circular SVG completion progress ring (shared by Player & Partner wizards)
+ */
+export function renderProgressRing({ percent = 0, radius = 45 } = {}) {
+  const clamped = Math.max(0, Math.min(100, Number(percent) || 0));
+  const is100 = clamped >= 100;
+  const circumference = Number((2 * Math.PI * radius).toFixed(2));
+  const strokeOffset = Number((circumference - (circumference * clamped) / 100).toFixed(2));
+
+  return `
+    <div class="progress-ring-wrap">
+      <svg class="progress-ring-svg" viewBox="0 0 100 100">
+        <circle class="progress-ring-track" cx="50" cy="50" r="${radius}" />
+        <circle
+          class="progress-ring-indicator"
+          cx="50"
+          cy="50"
+          r="${radius}"
+          style="stroke-dasharray: ${circumference}; stroke-dashoffset: ${strokeOffset};"
+        />
+      </svg>
+      <div class="progress-ring-center">
+        ${is100 ? renderCheckMark(28) : `<span class="progress-percent">${clamped}%</span>`}
+      </div>
+    </div>`;
+}
+
+/**
+ * Compress an image File on-device to JPEG under maxBytes
+ */
+export function compressImageFile(file, { maxWidth = 1080, maxHeight = 1080, squareCrop = false, quality = 0.84, maxBytes = 1024 * 1024 } = {}) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read image file.'));
+    reader.onload = (event) => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Invalid image file.'));
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        let sx = 0, sy = 0, sw = img.width, sh = img.height;
+        let tw = img.width, th = img.height;
+
+        if (squareCrop) {
+          const minDim = Math.min(img.width, img.height);
+          sx = (img.width - minDim) / 2;
+          sy = (img.height - minDim) / 2;
+          sw = minDim;
+          sh = minDim;
+          tw = Math.min(maxWidth, minDim);
+          th = tw;
+        } else {
+          const ratio = Math.min(1, maxWidth / img.width, maxHeight / img.height);
+          tw = Math.max(1, Math.round(img.width * ratio));
+          th = Math.max(1, Math.round(img.height * ratio));
+        }
+
+        canvas.width = tw;
+        canvas.height = th;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, sx, sy, sw, sh, 0, 0, tw, th);
+
+        const tryEncode = (q) => {
+          canvas.toBlob((blob) => {
+            if (!blob) return reject(new Error('Could not compress image.'));
+            if (blob.size <= maxBytes || q <= 0.45) {
+              resolve(blob);
+            } else {
+              tryEncode(Number((q - 0.12).toFixed(2)));
+            }
+          }, 'image/jpeg', q);
+        };
+        tryEncode(quality);
+      };
+      img.src = event.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+/**
  * Render Initials Avatar (NO fake photo images)
  * Photo is rendered ONLY if an uploaded URL is provided
  */

@@ -13,7 +13,7 @@
 
 import { getAllSports } from '../sports.js';
 import { icons } from '../icons.js';
-import { esc, renderAvatar, renderEmptyState, formatDateLabel, formatSlotLabel } from '../components.js';
+import { esc, renderAvatar, renderEmptyState, renderErrorState, formatDateLabel, formatSlotLabel } from '../components.js';
 import { getCurrentUser, isDemoMode } from '../auth.js';
 import { showLoginSheet } from '../auth/login-sheet.js';
 import { getOpenPostsCountBySport, getRecentPosts } from '../services/posts.js';
@@ -138,23 +138,15 @@ export async function renderHomeView(container) {
       </div>
 
       <div class="h-scroll-row" id="recent-posts-row" role="region" aria-label="Recent open posts">
-        <div style="min-width: 100%; width: 100%;">
-          ${renderEmptyState({
-            title: 'No open games right now',
-            message: 'Be the first to post a game and find an opponent nearby!',
-            actionLabel: 'Post a game',
-            actionId: 'empty-post-cta',
-            icon: icons.matches
-          })}
-          ${isDemoMode() ? `
-            <div class="demo-seed-cta">
-              <span class="text-muted">Demo mode · want to see it in action?</span>
-              <div style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 6px;">
-                <button id="btn-load-sample" class="btn-pill btn-outline btn-sm" type="button">Load sample games</button>
-                <button id="btn-demo-celebration" class="btn-pill btn-outline btn-sm" type="button">Preview Match Pop</button>
-              </div>
-            </div>
-          ` : ''}
+        <div class="post-card skeleton-post-card" aria-busy="true" aria-label="Loading open games">
+          <div class="skeleton skeleton-title"></div>
+          <div class="skeleton skeleton-text"></div>
+          <div class="skeleton skeleton-text" style="width: 85%;"></div>
+        </div>
+        <div class="post-card skeleton-post-card" aria-hidden="true">
+          <div class="skeleton skeleton-title"></div>
+          <div class="skeleton skeleton-text"></div>
+          <div class="skeleton skeleton-text" style="width: 75%;"></div>
         </div>
       </div>
     </section>
@@ -213,23 +205,6 @@ export async function renderHomeView(container) {
   // Attach "+ Post a game" handlers
   container.querySelector('#btn-post-game')?.addEventListener('click', () => {
     showPostGameModal({ onComplete: () => renderHomeView(container) });
-  });
-
-  container.querySelector('#empty-post-cta')?.addEventListener('click', () => {
-    showPostGameModal({ onComplete: () => renderHomeView(container) });
-  });
-
-  container.querySelector('#btn-load-sample')?.addEventListener('click', async () => {
-    const { loadSampleGames } = await import('../demo-seed.js');
-    const added = loadSampleGames();
-    showToast(added ? `Loaded ${added} sample games` : 'Sample games already loaded');
-    renderHomeView(container);
-  });
-
-  container.querySelector('#btn-demo-celebration')?.addEventListener('click', () => {
-    if (window.apexTriggerCelebration) {
-      window.apexTriggerCelebration();
-    }
   });
 
   // Size the 6 sport tiles so they all fit on the first screen
@@ -366,7 +341,42 @@ async function loadRecentPostsRow(container) {
 
   try {
     const [{ posts }, me] = await Promise.all([getRecentPosts(10), getCurrentUser()]);
-    if (!posts || posts.length === 0) return; // leave empty state
+    if (!posts || posts.length === 0) {
+      row.innerHTML = `
+        <div style="min-width: 100%; width: 100%;">
+          ${renderEmptyState({
+            title: 'No open games right now',
+            message: 'Be the first to post a game and find an opponent nearby!',
+            actionLabel: 'Post a game',
+            actionId: 'empty-post-cta',
+            icon: icons.matches
+          })}
+          ${isDemoMode() ? `
+            <div class="demo-seed-cta">
+              <span class="text-muted">Demo mode · want to see it in action?</span>
+              <div style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 6px;">
+                <button id="btn-load-sample" class="btn-pill btn-outline btn-sm" type="button">Load sample games</button>
+                <button id="btn-demo-celebration" class="btn-pill btn-outline btn-sm" type="button">Preview Match Pop</button>
+              </div>
+            </div>
+          ` : ''}
+        </div>
+      `;
+      row.querySelector('#empty-post-cta')?.addEventListener('click', () => {
+        showPostGameModal({ onComplete: () => renderHomeView(container) });
+      });
+      row.querySelector('#btn-load-sample')?.addEventListener('click', async () => {
+        const { loadSampleGames } = await import('../demo-seed.js');
+        const added = loadSampleGames();
+        showToast(added ? `Loaded ${added} sample games` : 'Sample games already loaded');
+        renderHomeView(container);
+      });
+      row.querySelector('#btn-demo-celebration')?.addEventListener('click', () => {
+        if (window.apexTriggerCelebration) window.apexTriggerCelebration();
+      });
+      requestAnimationFrame(updateArrowState);
+      return;
+    }
     const pendingIds = new Set();
     if (me) {
       const { sent } = await getRequestsInbox();
@@ -463,5 +473,14 @@ async function loadRecentPostsRow(container) {
     requestAnimationFrame(updateArrowState);
   } catch (err) {
     console.warn('[APEX Home] Could not load recent posts:', err);
+    row.innerHTML = `
+      <div style="min-width: 100%; width: 100%;">
+        ${renderErrorState({
+          message: 'Could not load open games. Please check your connection.',
+          onRetryId: 'btn-retry-recent'
+        })}
+      </div>
+    `;
+    row.querySelector('#btn-retry-recent')?.addEventListener('click', () => loadRecentPostsRow(container));
   }
 }

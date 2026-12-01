@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>APEX Partner – Venue &amp; Court Management</title>
+  <meta name="description" content="Register your sports venue, manage court availability and check in APEX players.">
+  <meta name="theme-color" content="#5BC87A">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="APEX Partner">
+
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" href="../apex-pwa/icons/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="../apex-pwa/icons/apple-touch-icon.png">
+
+  <link rel="preload" href="../apex-pwa/fonts/space-grotesk-700.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../apex-pwa/fonts/space-grotesk-600.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../apex-pwa/fonts/space-grotesk-400.woff2" as="font" type="font/woff2" crossorigin>
+
+  <!-- Shared APEX Design System + Minimal Partner Extensions -->
+  <link rel="stylesheet" href="../apex-pwa/css/styles.css">
+  <link rel="stylesheet" href="./css/partner.css">
+</head>
+<body>
+  <div class="bg" aria-hidden="true">
+    <svg class="bg-court bg-badminton" viewBox="-3 -3 128 274">
+      <g class="draw">
+        <path pathLength="1" d="M0 0H122V268H0Z"/>
+        <path pathLength="1" d="M9.2 0V268M112.8 0V268"/>
+        <path pathLength="1" d="M0 94.4H122M0 173.6H122"/>
+        <path pathLength="1" d="M0 15.2H122M0 252.8H122"/>
+        <path pathLength="1" d="M61 0V94.4M61 173.6V268"/>
+      </g>
+      <path class="net" d="M-3 134H125"/>
+    </svg>
+    <svg class="bg-court bg-turf" viewBox="-3 -3 206 126">
+      <g class="draw">
+        <path pathLength="1" d="M0 0H200V120H0Z"/>
+        <path pathLength="1" d="M100 0V120"/>
+        <path pathLength="1" d="M100 42A18 18 0 1 1 100 78A18 18 0 1 1 100 42"/>
+      </g>
+    </svg>
+    <svg class="ring" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46"/></svg>
+  </div>
+
+  <!-- Splash Screen -->
+  <div id="splash-screen" class="splash-screen" aria-hidden="true">
+    <img src="../apex-pwa/assets/logo.png" alt="APEX" class="splash-logo">
+    <div class="splash-tagline">APEX PARTNER · VENUE PORTAL</div>
+  </div>
+  <script>
+    setTimeout(function() {
+      var s = document.getElementById('splash-screen');
+      if (s) { s.classList.add('hidden'); s.style.display = 'none'; }
+    }, 450);
+
+    window.toggleDesktopDropdown = function(event) {
+      if (event && event.stopPropagation) event.stopPropagation();
+      var dropdown = document.getElementById('desktop-dropdown');
+      var btn = document.getElementById('desktop-hamburger');
+      if (!dropdown) return;
+      var isOpen = dropdown.classList.contains('show');
+      dropdown.classList.toggle('show', !isOpen);
+      if (btn) btn.setAttribute('aria-expanded', isOpen ? 'false' : 'true');
+    };
+
+    window.closeDesktopDropdown = function() {
+      var dropdown = document.getElementById('desktop-dropdown');
+      var btn = document.getElementById('desktop-hamburger');
+      if (dropdown) dropdown.classList.remove('show');
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+    };
+
+    document.addEventListener('click', function(e) {
+      var wrap = document.getElementById('desktop-menu-wrap');
+      if (wrap && !wrap.contains(e.target)) window.closeDesktopDropdown();
+    });
+
+    document.addEventListener('keydown', function(e) {
+      if (e.key === 'Escape') window.closeDesktopDropdown();
+    });
+  </script>
+
+  <div id="status-banner" class="status-banner" role="status" aria-live="polite"></div>
+
+  <!-- Sticky Partner Topbar -->
+  <header class="topbar">
+    <div class="topbar-content">
+      <div class="topbar-left">
+        <div class="desktop-menu-wrap" id="desktop-menu-wrap">
+          <button id="desktop-hamburger" class="desktop-hamburger-btn" type="button" aria-label="Toggle navigation menu" aria-haspopup="true" aria-expanded="false" onclick="window.toggleDesktopDropdown(event)">
+            <svg class="hamburger-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+              <line x1="4" y1="7" x2="20" y2="7"/>
+              <line x1="4" y1="12" x2="20" y2="12"/>
+              <line x1="4" y1="17" x2="20" y2="17"/>
+            </svg>
+          </button>
+          <div id="desktop-dropdown" class="desktop-dropdown-menu" role="menu" aria-label="Partner Navigation">
+            <header class="dropdown-header">
+              <span class="dropdown-section-title">Partner Portal</span>
+            </header>
+            <a href="#/today" class="dropdown-item" role="menuitem" data-route="today" onclick="window.closeDesktopDropdown()">
+              <span class="dropdown-icon-box">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="4" width="18" height="17" rx="2"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
+                </svg>
+              </span>
+              <span class="dropdown-text">Today</span>
+            </a>
+            <a href="#/bookings" class="dropdown-item" role="menuitem" data-route="bookings" onclick="window.closeDesktopDropdown()">
+              <span class="dropdown-icon-box">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+                </svg>
+              </span>
+              <span class="dropdown-text">Bookings</span>
+              <span class="count-badge" data-badge="bookings" hidden>0</span>
+            </a>
+            <a href="#/schedule" class="dropdown-item" role="menuitem" data-route="schedule" onclick="window.closeDesktopDropdown()">
+              <span class="dropdown-icon-box">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="9"/><polyline points="12 6 12 12 15 15"/>
+                </svg>
+              </span>
+              <span class="dropdown-text">Schedule &amp; Blocks</span>
+            </a>
+            <a href="#/venue" class="dropdown-item" role="menuitem" data-route="venue" onclick="window.closeDesktopDropdown()">
+              <span class="dropdown-icon-box">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14M3 12h18"/><circle cx="12" cy="12" r="2.5"/>
+                </svg>
+              </span>
+              <span class="dropdown-text">Venue</span>
+            </a>
+            <a href="#/account" class="dropdown-item" role="menuitem" data-route="account" onclick="window.closeDesktopDropdown()">
+              <span class="dropdown-icon-box">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="7" r="4"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6"/>
+                </svg>
+              </span>
+              <span class="dropdown-text">Account</span>
+            </a>
+            <footer class="dropdown-footer">
+              <span>APEX Partner</span>
+            </footer>
+          </div>
+        </div>
+
+        <a href="#/" class="logo brand-wrapper brand-pill" aria-label="APEX Partner Home">
+          <img src="../apex-pwa/assets/logo.png" alt="APEX" class="brand-logo">
+          <span class="brand-title">APEX</span>
+          <span class="partner-brand-tag">PARTNER</span>
+        </a>
+      </div>
+
+      <div class="topbar-right">
+        <button id="btn-notifications" class="icon-btn notif-bell" type="button" aria-label="Notifications" hidden>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+          <span class="count-badge" id="notif-badge" hidden>0</span>
+        </button>
+
+        <a href="#/account" class="avatar header-avatar-btn" id="topbar-profile" aria-label="Partner Account">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c.8-4 3.8-5.6 7.5-5.6s6.7 1.6 7.5 5.6"/></svg>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="app-content" class="app-container" role="main" aria-live="polite"></main>
+
+  <!-- Mobile Bottom Navigation (Today, Bookings, Venue, Account) -->
+  <nav class="bottom-nav" id="partner-bottom-nav" aria-label="Partner Navigation">
+    <div class="nav-container">
+      <a href="#/today" class="nav-tab active" data-route="today" aria-label="Today tab">
+        <svg class="icon-2px" viewBox="0 0 24 24">
+          <rect x="3" y="4" width="18" height="17" rx="2"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
+        </svg>
+        <span>Today</span>
+      </a>
+
+      <a href="#/bookings" class="nav-tab" data-route="bookings" aria-label="Bookings tab">
+        <svg class="icon-2px" viewBox="0 0 24 24">
+          <path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+        </svg>
+        <span>Bookings</span>
+        <span class="count-badge tab-badge" data-badge="bookings" hidden>0</span>
+      </a>
+
+      <a href="#/venue" class="nav-tab" data-route="venue" aria-label="Venue tab">
+        <svg class="icon-2px" viewBox="0 0 24 24">
+          <rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14M3 12h18"/><circle cx="12" cy="12" r="2.5"/>
+        </svg>
+        <span>Venue</span>
+      </a>
+
+      <a href="#/account" class="nav-tab" data-route="account" aria-label="Account tab">
+        <svg class="icon-2px" viewBox="0 0 24 24">
+          <circle cx="12" cy="7" r="4"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6"/>
+        </svg>
+        <span>Account</span>
+      </a>
+    </div>
+  </nav>
+
+  <noscript>
+    <div style="padding: 24px; text-align: center; font-family: sans-serif;">
+      <h2>APEX Partner requires JavaScript</h2>
+      <p>Please enable JavaScript in your browser settings to run this app.</p>
+    </div>
+  </noscript>
+
+  <script src="../apex-pwa/js/env.js"></script>
+  <script src="../apex-pwa/js/vendor/supabase.js"></script>
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
