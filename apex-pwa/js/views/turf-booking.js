@@ -33,10 +33,10 @@ import {
   getTurfSportMeta,
   refreshTurfs,
   getTurfsMeta,
-  primeAvailability,
   getAvailability,
   getVenueActivity,
   primeBookingUser,
+  primeAvailability,
   createBooking,
   getMyBookings,
   cancelBooking,
@@ -270,7 +270,7 @@ export async function renderTurfSection(mount) {
   await refreshTurfs();
   const all = getTurfs();
   const preview = [...all].sort((a, b) => b.rating - a.rating).slice(0, previewLimit());
-  const { upcoming } = await getMyBookings();
+  const { upcoming } = await getMyBookings().catch(() => ({ upcoming: [] }));
 
   mount.innerHTML = `
     <div class="turf-preview-header">
@@ -943,7 +943,8 @@ export async function showBookingSheet({ turf, sport, onBooked = null, initialDa
       })
     );
     c.querySelector('#btn-confirm-booking').addEventListener('click', async (e) => {
-      e.currentTarget.disabled = true;
+      const btn = e.currentTarget; // currentTarget is null after the await below
+      btn.disabled = true;
       try {
         const booking = await createBooking({ turfId: turf.id, sport: selectedSport, date: selectedDate, slot: selectedSlot });
         renderSuccess(booking);
@@ -951,7 +952,7 @@ export async function showBookingSheet({ turf, sport, onBooked = null, initialDa
         if (typeof onBooked === 'function') onBooked(booking);
       } catch (err) {
         c.querySelector('#booking-error').textContent = err.message || 'Booking failed. Please try again.';
-        e.currentTarget.disabled = false;
+        btn.disabled = false;
       }
     });
   }
@@ -993,7 +994,7 @@ export async function showBookingSheet({ turf, sport, onBooked = null, initialDa
  */
 export async function renderMyBookings(mount) {
   if (!mount) return;
-  const { upcoming, past } = await getMyBookings();
+  const { upcoming, past } = await getMyBookings().catch(() => ({ upcoming: [], past: [] }));
   const row = (b, canCancel) => `
     <div class="booking-row ${b.status === 'cancelled' ? 'cancelled' : ''}">
       <div style="min-width: 0;">

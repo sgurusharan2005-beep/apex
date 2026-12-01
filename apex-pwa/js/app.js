@@ -20,7 +20,8 @@ import { renderProfileView } from './views/profile.js';
 import { renderSportDiscoveryView } from './views/sport-discovery.js';
 import { showPostGameModal } from './views/post-game.js';
 import { renderTurfsPage, renderTurfDetailPage } from './views/turf-booking.js';
-import { subscribeToUserNotifications, showNotificationToast } from './services/notifications.js';
+import { subscribeToUserNotifications, showNotificationToast, notificationTarget } from './services/notifications.js';
+import { renderAccountBanner } from './views/account-banner.js';
 import { showNotificationsPanel, refreshBadges } from './views/notifications-panel.js';
 import { checkAndShowMatchCelebration } from './views/match-celebration.js';
 import { onAuthStateChange } from './auth.js';
@@ -112,6 +113,7 @@ function handleRoute() {
   }
 
   refreshBadges();
+  renderAccountBanner();
 }
 
 /**
@@ -153,10 +155,14 @@ function initCrossTabSync() {
             showNotificationToast({
               title: n.title,
               body: n.body,
-              actionHash: n.data?.match_id ? `#/chat/${n.data.match_id}` : '#/matches?tab=requests'
+              actionHash: notificationTarget(n)
             })
           );
         } catch (err) {}
+      }
+      // Admin console (same origin in dev) changed this player's account or the rules
+      if (keys.some((k) => k === 'apex_admin_profile_meta' || k === 'apex_admin_matching_settings')) {
+        renderAccountBanner({ force: true });
       }
       lastNotifIds = await currentNotifIds();
       refreshBadges();
@@ -365,6 +371,14 @@ async function initApp() {
   onAuthStateChange(() => refreshBadges());
 
   initCrossTabSync();
+
+  // Admin decisions reach an open app: realtime account notices (live mode),
+  // and a re-check whenever the player comes back to the tab.
+  window.addEventListener('apex:account-changed', () => renderAccountBanner({ force: true }));
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') renderAccountBanner({ force: true });
+  });
+  onAuthStateChange(() => renderAccountBanner({ force: true }));
 
   // Listen to hash changes for routing
   window.addEventListener('hashchange', handleRoute);

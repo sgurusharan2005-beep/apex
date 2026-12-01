@@ -17,6 +17,7 @@ import { getCurrentUser, getCurrentProfile } from '../auth.js';
 import { getAllSports } from '../sports.js';
 import { localDateStr } from '../components.js';
 import { getBlockedUsers } from './safety.js';
+import { assertCanPlay, isRuleRejection } from './account.js';
 
 const LOCAL_POSTS_KEY = 'apex_local_posts';
 
@@ -297,6 +298,9 @@ export async function createPost({
     throw new Error('You must be signed in to post a game.');
   }
 
+  // Admin decisions: suspended / banned players can't post (DB trigger enforces too)
+  await assertCanPlay('post games');
+
   // Validate fields
   if (!sport) throw new Error('Please select a sport.');
   if (!skill_level) throw new Error('Please select a skill level.');
@@ -381,6 +385,7 @@ export async function createPost({
         postRecord.id = data.id;
       }
     } catch (err) {
+      if (isRuleRejection(err)) throw new Error(err.message);
       console.warn('[APEX Posts] Supabase insert error, persisting to local cache:', err);
     }
   }

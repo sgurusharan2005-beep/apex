@@ -1,6 +1,6 @@
 // APEX Service Worker
 // Cache-first for offline app shell, network-first for dynamic requests with fallback to offline.html
-const CACHE_NAME = 'apex-shell-v14';
+const CACHE_NAME = 'apex-shell-v16';
 
 // Every module the app imports at boot must be listed, otherwise an offline
 // cold start fails. Demo-only modules (auth/demo-adapter.js, demo-seed.js) are
@@ -56,7 +56,10 @@ const APP_SHELL = [
   './js/views/post-game.js',
   './js/views/notifications-panel.js',
   './js/views/turf-booking.js',
-  './js/services/turfs.js'
+  './js/services/turfs.js',
+  './js/turf-catalog.js',
+  './js/services/account.js',
+  './js/views/account-banner.js'
 ];
 
 self.addEventListener('install', (event) => {
@@ -86,6 +89,10 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
+
+  // The admin console and partner portal are separate apps. When served from one origin,
+  // never cache them or answer them with the player shell.
+  if (url.origin === location.origin && (url.pathname.startsWith('/admin') || url.pathname.startsWith('/apex-partner'))) return;
 
   // For app navigation requests (HTML pages)
   if (req.mode === 'navigate') {

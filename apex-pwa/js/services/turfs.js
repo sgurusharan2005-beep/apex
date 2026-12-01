@@ -6,13 +6,14 @@
  *   bookings/cancellations via `mutateWithTimeout` (`rpc_book_turf` / `rpc_cancel_turf_booking`).
  * - Demo mode (empty env.js): manages `apex_local_turfs`, `apex_local_turf_bookings`,
  *   and `apex_partner_slot_blocks` in localStorage so Partner Portal edits/pauses
- *   reflect live in the Player App on the same origin.
+ *   and admin console updates reflect live in the Player App on the same origin.
  * - Payment is strictly "pay at the venue"; no in-app payment processing.
  */
 
 import { isSupabaseConfigured } from '../config.js';
 import { getSupabase, ensureSessionReady, queryWithRetry, mutateWithTimeout, clearMemoryCache } from '../db.js';
 import { getCurrentUser } from '../auth.js';
+import { assertCanPlay } from './account.js';
 import { localDateStr } from '../components.js';
 import { createNotification } from './notifications.js';
 
@@ -355,6 +356,8 @@ export function formatHourPoint(hour) {
   const ampm = hour < 12 || hour === 24 ? 'AM' : 'PM';
   return `${hr}:00 ${ampm}`;
 }
+
+export const primeTurfs = refreshTurfs;
 
 function getAllActiveTurfs() {
   const list = isSupabaseConfigured() ? catalogCache : readDemoTurfsCatalog();
@@ -721,6 +724,7 @@ export async function getVenueActivity(turfId) {
 export async function createBooking({ turfId, sport, date, slot }) {
   const user = await getCurrentUser();
   if (!user) throw new Error('Please sign in to book a turf.');
+  await assertCanPlay('book turfs');
 
   const turf = getTurfById(turfId);
   if (!turf) throw new Error('This turf is no longer available.');
@@ -760,6 +764,23 @@ export async function createBooking({ turfId, sport, date, slot }) {
   if (!slotInfo) throw new Error('Please pick a valid time slot.');
   if (slotInfo.past) throw new Error('That time slot has already started.');
   if (slotInfo.left <= 0) throw new Error('That slot just got fully booked. Please pick another time.');
+
+  // Live: the database is authoritative (capacity lock, opening hours, restrictions)
+  const sb = getSupabase();
+  if (sb) {
+    const { data, error } = await sb.rpc('rpc_book_turf', { p_turf_id: turfId, p_sport: sport, p_date: date, p_hour: Number(String(slot).slice(0, 2)) });
+    if (error) throw new Error(error.message || 'Booking failed. Please try again.');
+    const booking = fromBookingRow(data, turf);
+    await primeAvailability(turfId, date, date).catch(() => {});
+    await createNotification({
+      userId: user.id,
+      type: 'booking_confirmed',
+      title: 'Turf booked ✅',
+      body: `${turf.name}, ${turf.area} · ${date} · ${formatHourSlot(slot)} · code ${booking.code}`,
+      data: { booking_id: booking.id }
+    });
+    return booking;
+  }
 
   const all = readBookings();
   const clash = all.find(
@@ -824,12 +845,45 @@ export async function createBooking({ turfId, sport, date, slot }) {
   return booking;
 }
 
+/** turf_bookings row -> the shape the views use */
+function fromBookingRow(r, turf = null) {
+  const t = turf || getTurfById(r.turf_id) || {};
+  return {
+    id: r.id,
+    code: r.code,
+    user_id: r.user_id,
+    turf_id: r.turf_id,
+    turf_name: r.turfs?.name || t.name || r.turf_id,
+    turf_area: r.turfs?.area || t.area || '',
+    sport: r.sport,
+    date: String(r.booking_date).slice(0, 10),
+    slot: `${String(r.slot_hour).padStart(2, '0')}:00`,
+    price: r.price,
+    payment: r.payment,
+    status: r.status,
+    created_at: r.created_at,
+    cancelled_at: r.cancelled_at || null
+  };
+}
+
+async function readMyBookings(userId) {
+  const sb = getSupabase();
+  if (!sb) return readBookings().filter((b) => b.user_id === userId);
+  const { data, error } = await sb
+    .from('turf_bookings')
+    .select('id, code, user_id, turf_id, sport, booking_date, slot_hour, price, payment, status, created_at, cancelled_at, turfs(name, area)')
+    .eq('user_id', userId)
+    .order('booking_date', { ascending: false })
+    .limit(200);
+  if (error) throw new Error(error.message || 'Could not load your bookings.');
+  return (data || []).map((r) => fromBookingRow(r));
+}
+
 export async function getMyBookings() {
   const user = await getCurrentUser();
   if (!user) return { upcoming: [], past: [] };
   const today = localDateStr();
   const nowHour = new Date().getHours();
-
   let mine = [];
   if (isSupabaseConfigured()) {
     const { data: rows } = await queryWithRetry({
@@ -855,7 +909,6 @@ export async function getMyBookings() {
       .filter((b) => b.user_id === user.id)
       .sort((a, b) => (a.date + a.slot).localeCompare(b.date + b.slot));
   }
-
   const isUpcoming = (b) =>
     ['confirmed', 'checked_in'].includes(b.status) &&
     (b.date > today || (b.date === today && Number(b.slot.slice(0, 2)) > nowHour) || b.status === 'checked_in');
@@ -868,7 +921,6 @@ export async function getMyBookings() {
 export async function cancelBooking(bookingId) {
   const user = await getCurrentUser();
   if (!user) throw new Error('Please sign in.');
-
   if (isSupabaseConfigured()) {
     const { data: row, error } = await mutateWithTimeout({
       table: 'turf_bookings',

@@ -9,7 +9,7 @@
 import { icons } from '../icons.js';
 import { esc, renderEmptyState } from '../components.js';
 import { getCurrentUser } from '../auth.js';
-import { getUserNotifications, markAllNotificationsAsRead, markNotificationAsRead } from '../services/notifications.js';
+import { getUserNotifications, markAllNotificationsAsRead, markNotificationAsRead, notificationTarget } from '../services/notifications.js';
 import { getRequestsInbox } from '../services/matches.js';
 import { getUnreadMessageCount } from '../services/chat.js';
 
@@ -23,12 +23,7 @@ function timeAgo(iso) {
   return `${Math.floor(hrs / 24)}d ago`;
 }
 
-function targetHashFor(n) {
-  if (n.type === 'booking_confirmed') return '#/profile';
-  if (n.data?.match_id) return `#/chat/${n.data.match_id}`;
-  if (n.type === 'new_request' || n.type === 'request_declined') return '#/matches?tab=requests';
-  return '#/matches';
-}
+const targetHashFor = (n) => notificationTarget(n) || '';
 
 function setBadge(el, count) {
   if (!el) return;
@@ -147,10 +142,18 @@ export async function showNotificationsPanel(options = {}) {
   });
   c.querySelectorAll('.notif-item').forEach((item) => {
     item.addEventListener('click', async () => {
-      await markRead(item.getAttribute('data-id'));
+      await markNotificationAsRead(item.getAttribute('data-id'));
+      const hash = item.getAttribute('data-hash');
+      if (!hash) {
+        // Announcements: reading it is the action; keep the panel open
+        item.classList.remove('unread');
+        refreshBadges();
+        return;
+      }
       hideNotificationsPanel();
       onRefresh();
-      window.location.hash = item.getAttribute('data-hash');
+      refreshBadges();
+      window.location.hash = hash;
     });
   });
 }

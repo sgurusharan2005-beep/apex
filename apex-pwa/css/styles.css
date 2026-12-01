@@ -4704,3 +4704,41 @@ body:has(.modal-dialog.visible) .demo-mode-pill { display: none; }
   border-radius: var(--radius-pill);
   padding: 3px 10px;
 }
+
+/* Account banner: admin decisions (suspended / banned), see js/views/account-banner.js */
+.account-banner {
+  position: relative;
+  z-index: 2;
+  max-width: calc(var(--max-width) - 2 * var(--space-md));
+  margin: var(--space-md) auto 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 2.5px solid var(--ink);
+  border-radius: var(--radius-md);
+  background: #FFF3D6;
+  box-shadow: 3px 3px 0 var(--ink);
+  font-size: 0.84rem;
+}
+.account-banner.is-banned { background: var(--error-light); }
+.account-banner strong { font-family: var(--font-heading); font-size: 0.95rem; }
+.account-banner em { font-style: normal; font-weight: 600; }
+.account-banner small { color: var(--muted); font-size: 0.74rem; }
+@media (max-width: 560px) { .account-banner { margin-left: var(--space-md); margin-right: var(--space-md); } }
+
+/* Verified by APEX (set by an admin) */
+.verified-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-heading);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid var(--ink);
+  background: var(--accent);
+}

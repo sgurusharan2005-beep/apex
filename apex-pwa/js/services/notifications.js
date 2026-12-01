@@ -33,6 +33,19 @@ function saveLocalNotifications(notifs) {
 }
 
 /**
+ * Where tapping a notification should take the player.
+ * Admin notices (account status, verification, rating, report outcome) open
+ * the profile; announcements have no destination: the text is the message.
+ */
+export function notificationTarget(n) {
+  if (n.type === 'announcement') return null;
+  if (n.type === 'account_notice' || n.type === 'booking_confirmed' || n.type === 'booking_cancelled') return '#/profile';
+  if (n.data?.match_id) return `#/chat/${n.data.match_id}`;
+  if (n.type === 'new_request' || n.type === 'request_declined') return '#/matches?tab=requests';
+  return '#/matches';
+}
+
+/**
  * Quick toast alias
  */
 export function showToast(msg, type = 'info') {
@@ -242,8 +255,10 @@ export function subscribeToUserNotifications(userId, onNotification) {
         showNotificationToast({
           title: notif.title,
           body: notif.body,
-          actionHash: notif.data?.match_id ? `#/chat/${notif.data.match_id}` : `#/matches`
+          actionHash: notificationTarget(notif)
         });
+        // An admin changed this player's account: let the app re-read standing
+        if (notif.type === 'account_notice') window.dispatchEvent(new CustomEvent('apex:account-changed'));
         if (typeof onNotification === 'function') {
           onNotification(notif);
         }
