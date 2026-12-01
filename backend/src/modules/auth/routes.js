@@ -1,0 +1,54 @@
+/**
+ * /v1/auth
+ *   POST /otp            { phone }                       → 200 { ok }          (sends SMS)
+ *   POST /verify         { phone, token }                → session
+ *   POST /token          { grant_type: 'password', email, password }      → session
+ *                        { grant_type: 'refresh_token', refresh_token }   → session (rotated)
+ *   GET  /user                                           → user            (Bearer)
+ *   POST /logout         { refresh_token? }              → 204             (revokes the session)
+ *
+ * session = { access_token, token_type, expires_in, expires_at, refresh_token, user }
+ */
+import express from 'express';
+import { wrap, limiter, requireUser } from '../../middleware/index.js';
+import { badRequest } from '../../lib/errors.js';
+import { sha256 } from '../../lib/security.js';
+
+export function authRoutes({ auth, db, config }) {
+  const r = express.Router();
+  const meta = (req) => ({ ip: req.ip, userAgent: req.get('user-agent') || '' });
+  r.use(limiter({ windowSeconds: config.limits.windowSeconds, max: config.limits.authMax, keyPrefix: 'auth:' }));
+
+  r.post('/otp', wrap(async (req, res) => {
+    await auth.requestOtp(req.body?.phone, meta(req));
+    res.json({ ok: true });
+  }));
+
+  r.post('/verify', wrap(async (req, res) => {
+    res.json(await auth.verifyOtp(req.body?.phone, req.body?.token, meta(req)));
+  }));
+
+  r.post('/token', wrap(async (req, res) => {
+    const grant = req.body?.grant_type || req.query.grant_type;
+    if (grant === 'password') return res.json(await auth.passwordLogin(req.body?.email, req.body?.password, meta(req)));
+    if (grant === 'refresh_token') return res.json(await auth.refresh(req.body?.refresh_token, meta(req)));
+    throw badRequest('grant_type must be password or refresh_token', 'UNSUPPORTED_GRANT');
+  }));
+
+  r.get('/user', requireUser, wrap(async (req, res) => {
+    res.json(await auth.getUser(req.claims.sub));
+  }));
+
+  // Works with an expired access token too (via the refresh token), so "sign out" always ends the session.
+  r.post('/logout', wrap(async (req, res) => {
+    let sessionId = req.claims?.session_id;
+    if (!sessionId && typeof req.body?.refresh_token === 'string') {
+      const { rows } = await db.query('SELECT id FROM apex_auth.sessions WHERE refresh_token_hash = $1', [sha256(req.body.refresh_token)]);
+      sessionId = rows[0]?.id;
+    }
+    await auth.logout(sessionId);
+    res.status(204).end();
+  }));
+
+  return r;
+}

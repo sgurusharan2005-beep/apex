@@ -164,8 +164,24 @@ ON public.notifications FOR UPDATE
 TO authenticated
 USING (auth.uid() = user_id);
 
--- 6. Add all to Supabase Realtime publication
-ALTER PUBLICATION supabase_realtime ADD TABLE public.requests;
-ALTER PUBLICATION supabase_realtime ADD TABLE public.matches;
-ALTER PUBLICATION supabase_realtime ADD TABLE public.messages;
-ALTER PUBLICATION supabase_realtime ADD TABLE public.notifications;
+-- 6. Add all to the Supabase Realtime publication (if present)
+-- Guarded so it is re-runnable and works on any Postgres. The APEX backend
+-- does not use this publication (it streams changes via 010_realtime_notify);
+-- it only matters if Supabase Realtime is used directly.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN
+    IF NOT EXISTS (SELECT 1 FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'requests') THEN
+      EXECUTE 'ALTER PUBLICATION supabase_realtime ADD TABLE public.requests';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'matches') THEN
+      EXECUTE 'ALTER PUBLICATION supabase_realtime ADD TABLE public.matches';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'messages') THEN
+      EXECUTE 'ALTER PUBLICATION supabase_realtime ADD TABLE public.messages';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'notifications') THEN
+      EXECUTE 'ALTER PUBLICATION supabase_realtime ADD TABLE public.notifications';
+    END IF;
+  END IF;
+END $$;

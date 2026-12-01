@@ -1,15 +1,15 @@
 /**
  * APEX Authentication & Profile Service
  * 
- * - Pluggable Auth Adapter pattern (Supabase SMS vs Demo OTP vs Custom Provider)
+ * - Pluggable Auth Adapter pattern (backend SMS OTP vs Demo OTP vs Custom Provider)
  * - Profile completion calculation & step-by-step saving
  * - Secure session management & RLS adherence
  */
 
-import { config, isSupabaseConfigured } from './config.js';
-import { getSupabase, ensureSessionReady, queryWithRetry, mutateWithTimeout, resetSessionReady, clearMemoryCache } from './db.js';
+import { config, isBackendConfigured } from './config.js';
+import { getApiClient, ensureSessionReady, queryWithRetry, mutateWithTimeout, resetSessionReady, clearMemoryCache } from './db.js';
 import { getAllSports } from './sports.js';
-import { SupabaseAuthAdapter } from './auth/supabase-adapter.js';
+import { BackendAuthAdapter } from './auth/backend-adapter.js';
 import { DemoOtpAuthAdapter, DEMO_TEST_PHONE_NUMBERS } from './auth/demo-adapter.js';
 
 // Pre-configured test phone numbers (active only in Demo mode)
@@ -34,10 +34,10 @@ let currentAuthAdapter = null;
 export function getAuthAdapter() {
   if (currentAuthAdapter) return currentAuthAdapter;
 
-  if (config.demoAuth || !isSupabaseConfigured()) {
+  if (config.demoAuth || !isBackendConfigured()) {
     currentAuthAdapter = new DemoOtpAuthAdapter();
   } else {
-    currentAuthAdapter = new SupabaseAuthAdapter();
+    currentAuthAdapter = new BackendAuthAdapter();
   }
   return currentAuthAdapter;
 }
@@ -210,7 +210,7 @@ export async function getCurrentProfile(forceRefresh = false) {
     return null;
   }
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb) {
     try {
       const { data } = await queryWithRetry({
@@ -298,7 +298,7 @@ export async function verifyOtp(phone, token) {
 }
 
 /**
- * Save profile step updates to Supabase (and local backup)
+ * Save profile step updates to the backend (and local backup)
  */
 export async function saveProfileStep(updates) {
   const user = await getCurrentUser();
@@ -346,7 +346,7 @@ export async function saveProfileStep(updates) {
 
   merged.completion_percentage = calculateProfileCompletion(merged);
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb) {
     try {
       const { error } = await mutateWithTimeout({
@@ -406,7 +406,7 @@ export function getLocalProfileById(userId) {
  * users from editing their own ratings directly.
  *
  * In production the opponent's rating must be written server-side
- * (Supabase RPC / trigger) because RLS only lets users update their own row.
+ * (database RPC / trigger) because RLS only lets users update their own row.
  */
 export async function applyConfirmedRating(userId, sport, newRating) {
   if (!userId || !sport || !Number.isFinite(Number(newRating))) return null;
@@ -426,7 +426,7 @@ export async function applyConfirmedRating(userId, sport, newRating) {
   const me = await getCurrentUser();
   if (me && me.id === userId) {
     activeProfile = updated;
-    const sb = getSupabase();
+    const sb = getApiClient();
     if (sb) {
       try {
         await mutateWithTimeout({
@@ -445,7 +445,7 @@ export async function applyConfirmedRating(userId, sport, newRating) {
 }
 
 /**
- * Upload profile photo blob to Supabase Storage bucket "avatars"
+ * Upload profile photo blob to the backend storage bucket "avatars"
  */
 export async function uploadAvatarBlob(blob, onProgress) {
   const user = await getCurrentUser();
@@ -456,7 +456,7 @@ export async function uploadAvatarBlob(blob, onProgress) {
   }
 
   const fileName = `${user.id}/avatar_${Date.now()}.jpg`;
-  const sb = getSupabase();
+  const sb = getApiClient();
 
   if (sb) {
     try {

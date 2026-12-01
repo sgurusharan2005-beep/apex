@@ -8,11 +8,11 @@
  * - In-memory cache fallback ("updated earlier") on failure or offline
  * - Safe null and missing fields handling
  * - Pagination support (20 per page)
- * - Supabase Realtime subscription with cleanup & reconnect
+ * - Realtime subscription with cleanup & reconnect
  * - Strict RLS adherence (only anon key on frontend)
  */
 
-import { queryWithRetry, mutateWithTimeout, subscribeToTable, getPaginationRange, getSupabase } from '../db.js';
+import { queryWithRetry, mutateWithTimeout, subscribeToTable, getPaginationRange, getApiClient } from '../db.js';
 import { getCurrentUser, getCurrentProfile } from '../auth.js';
 import { getAllSports } from '../sports.js';
 import { localDateStr } from '../components.js';
@@ -67,7 +67,7 @@ export async function getOpenPostsCountBySport() {
   const counts = {};
   sports.forEach((s) => (counts[s.id] = 0));
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb) {
     const { data } = await queryWithRetry({
       table: 'posts',
@@ -108,7 +108,7 @@ export async function getOpenPostsCountBySport() {
  * Get recent open posts across all sports (for Home horizontal snap scroll row)
  */
 export async function getRecentPosts(limit = 10) {
-  const sb = getSupabase();
+  const sb = getApiClient();
   const todayStr = localDateStr();
 
   if (sb) {
@@ -167,7 +167,7 @@ export async function getPostsBySport({
   page = 0,
   pageSize = 20
 }) {
-  const sb = getSupabase();
+  const sb = getApiClient();
   const today = new Date();
   const todayStr = localDateStr(today);
   const { from, to } = getPaginationRange(page, pageSize);
@@ -357,7 +357,7 @@ export async function createPost({
     updated_at: new Date().toISOString()
   };
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb) {
     try {
       const { data, error } = await mutateWithTimeout({
@@ -386,7 +386,7 @@ export async function createPost({
       }
     } catch (err) {
       if (isRuleRejection(err)) throw new Error(err.message);
-      console.warn('[APEX Posts] Supabase insert error, persisting to local cache:', err);
+      console.warn('[APEX Posts] backend insert error, persisting to local cache:', err);
     }
   }
 
@@ -417,7 +417,7 @@ export async function updatePost(postId, updates) {
     throw new Error('Cannot edit a post that has already been matched or cancelled.');
   }
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb) {
     try {
       await mutateWithTimeout({
@@ -454,7 +454,7 @@ export async function cancelPost(postId) {
   const user = await getCurrentUser();
   if (!user) throw new Error('Must be logged in to cancel a post.');
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb) {
     try {
       const { error: rpcErr } = await mutateWithTimeout({

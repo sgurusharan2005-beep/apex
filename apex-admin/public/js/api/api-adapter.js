@@ -1,15 +1,27 @@
 /**
- * Production data adapter (Supabase).
+ * Data adapter: everything the console reads or changes, through the APEX API.
  *
- * - Uses ONLY the public anon key + the signed-in admin's JWT.
+ * - The client is the APEX SDK (supabase-js-compatible surface): table reads go
+ *   to POST /v1/db/query and functions to POST /v1/rpc/:fn, with the admin's
+ *   access token. The API runs each call as `authenticated` under RLS.
  * - Reads are allowed by admin RLS policies (has_admin_permission()).
- * - Every write calls an admin_* SECURITY DEFINER RPC that re-checks the
- *   permission server-side and writes the audit row in the same transaction.
+ * - Every write calls an admin_* SECURITY DEFINER function that re-checks the
+ *   permission and writes the audit row in the same transaction.
  *
- * Contract: sql/migrations/02_admin_panel.sql
+ * Contract: backend/db/migrations/006_admin_panel.sql (+ 007)
  */
 
-import { DEFAULT_MATCHING_SETTINGS } from './local-adapter.js';
+// Same defaults as the matching_settings table (006_admin_panel.sql), used if the row is unreadable
+const DEFAULT_MATCHING_SETTINGS = {
+  skill_weight: 50,
+  distance_weight: 30,
+  schedule_weight: 20,
+  max_distance_km: 15,
+  rating_tolerance: 400,
+  request_expiry_hours: 48,
+  max_pending_requests: 30,
+  min_match_score: 0
+};
 
 const ROW_CAP = 5000; // Phase 1: client-side aggregation. Move to aggregate RPCs past this size.
 
@@ -41,11 +53,11 @@ async function softList(promise, label, warnings) {
   }
 }
 
-export function createSupabaseAdapter(client, can) {
+export function createApiAdapter(client, can) {
   const rpc = async (fn, args, context) => unwrap(await client.rpc(fn, args), context || fn);
 
   return {
-    mode: 'supabase',
+    mode: 'api',
 
     async snapshot() {
       const w = [];
@@ -144,11 +156,12 @@ export function createSupabaseAdapter(client, can) {
       const { data: s } = await client.auth.getSession();
       const exp = s?.session?.expires_at ? new Date(s.session.expires_at * 1000) : null;
       checks.push({ name: 'Admin session', status: s?.session ? 'ok' : 'fail', detail: exp ? `Token valid until ${exp.toLocaleTimeString()}` : 'No session' });
-      const { data: aal } = (await client.auth.mfa?.getAuthenticatorAssuranceLevel?.()) || {};
+      // The APEX API has no second factor yet (no client.auth.mfa): say so instead of guessing
+      const aal = client.auth.mfa ? (await client.auth.mfa.getAuthenticatorAssuranceLevel?.())?.data : null;
       checks.push({
         name: 'Two-factor (MFA)',
         status: aal?.currentLevel === 'aal2' ? 'ok' : 'warn',
-        detail: aal?.currentLevel === 'aal2' ? 'Session verified with a second factor' : 'Single-factor session. Enable TOTP MFA in Supabase Auth.'
+        detail: aal?.currentLevel === 'aal2' ? 'Session verified with a second factor' : client.auth.mfa ? 'Single-factor session' : 'MFA not available on the APEX API yet. Use strong, unique admin passwords.'
       });
       return checks;
     }

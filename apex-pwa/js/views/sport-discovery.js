@@ -6,7 +6,7 @@
  * - Horizontal filter chips: Skill, Place, Today / This Week
  * - User's own posts show "Your post" badge with Edit and Cancel actions
  * - Guests can view freely, but get Login Sheet when tapping "Request to play" or "Post a game"
- * - Live Supabase Realtime updates without refreshing
+ * - Live realtime updates without refreshing
  * - Empty state: "No one has posted for [sport] yet" + "+ Post a game" button
  * - Loading skeleton & error state with "Try again"
  */

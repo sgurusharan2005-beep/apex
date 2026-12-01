@@ -94,5 +94,15 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
--- 6. Enable Supabase Realtime for the posts table
-ALTER PUBLICATION supabase_realtime ADD TABLE public.posts;
+-- 6. Add the posts table to the Supabase Realtime publication (if present)
+-- Guarded so it is re-runnable and works on any Postgres. The APEX backend
+-- does not use this publication (it streams changes via 010_realtime_notify);
+-- it only matters if Supabase Realtime is used directly.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN
+    IF NOT EXISTS (SELECT 1 FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'posts') THEN
+      EXECUTE 'ALTER PUBLICATION supabase_realtime ADD TABLE public.posts';
+    END IF;
+  END IF;
+END $$;

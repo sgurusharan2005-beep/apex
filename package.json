@@ -6,13 +6,16 @@
   "scripts": {
     "start": "node apex-pwa/server.js",
     "dev": "node dev-server.js",
-    "test:link": "node apex-admin/test-customer-link.js",
     "test": "node apex-pwa/run-all-tests.js",
     "test:e2e": "node apex-pwa/test-e2e-real-ui.js",
     "build": "node apex-pwa/build-production.js",
     "admin": "node apex-admin/server.js",
     "admin:sync": "node apex-admin/sync-shared.js",
-    "test:admin": "node apex-admin/test-admin-console.js"
+    "test:admin": "node apex-admin/test-admin-console.js",
+    "backend": "npm --prefix backend run dev",
+    "backend:migrate": "npm --prefix backend run migrate",
+    "test:backend": "npm --prefix backend test",
+    "test:live": "node apex-pwa/test-live-backend.js"
   },
   "keywords": [],
   "author": "",

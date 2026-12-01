@@ -25,3 +25,6 @@ Thumbs.db
 
 # E2E test screenshots
 apex-pwa/test-screenshots/
+
+# Backend local file storage (STORAGE_DRIVER=local)
+backend/data/

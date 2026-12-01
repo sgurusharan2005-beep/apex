@@ -1,12 +1,12 @@
 /**
  * APEX 1-to-1 Chat Service
  * 
- * - Real-time messaging using Supabase Realtime
+ * - Real-time messaging via the backend realtime stream
  * - Timestamps, message history & unread counter
  * - In-memory and local cache fallback
  */
 
-import { queryWithRetry, mutateWithTimeout, subscribeToTable, getSupabase } from '../db.js';
+import { queryWithRetry, mutateWithTimeout, subscribeToTable, getApiClient } from '../db.js';
 import { getCurrentUser } from '../auth.js';
 import { getMatches } from './matches.js';
 
@@ -41,7 +41,7 @@ export async function getMatchMessages(matchId) {
     throw new Error('Unauthorized: You are not a participant in this match chat.');
   }
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb) {
     const { data } = await queryWithRetry({
       table: 'messages',
@@ -114,7 +114,7 @@ export async function sendChatMessage(matchId, content, options = {}) {
     created_at: options.createdAt || new Date().toISOString()
   };
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb) {
     try {
       const { data, error } = await mutateWithTimeout({
@@ -164,7 +164,7 @@ export async function markMatchMessagesRead(matchId) {
   });
   if (changed) saveLocalMessages(matchId, local);
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb && changed) {
     try {
       await mutateWithTimeout({
@@ -231,7 +231,7 @@ export async function getConversations() {
     }
   });
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb && matchIds.length > 0) {
     try {
       const { data } = await queryWithRetry({

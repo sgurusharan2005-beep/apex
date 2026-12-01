@@ -1,12 +1,20 @@
 # APEX Admin Console
 
-A separate app from the customer (player) app in `../apex-pwa`. It has its own folder, server, deploy config and URL, and nothing in `apex-pwa` references it. It uses the same stack (HTML, CSS, vanilla JS ES modules and Supabase), so there's no new framework and no build step.
+A separate app from the customer (player) app in `../apex-pwa`. It has its own folder, server, deploy config and URL, and nothing in `apex-pwa` references it. It uses the same stack (HTML, CSS and vanilla JS ES modules), so there's no new framework and no build step.
+
+**It talks only to the APEX API (`../backend`). There is no demo mode.** Without `apiUrl` in `public/js/env.js` the console shows a setup screen and nothing else. It never reaches the database or a cloud provider directly, ships no database client and holds no keys.
 
 ```
-npm run dev          →  player http://localhost:8080/  +  admin http://localhost:8080/admin/  (connected)
-npm run admin        →  admin alone on http://localhost:8081 (demo data starts empty)
-npm run test:admin   →  Playwright end-to-end test of the console (demo mode)
-npm run test:link    →  Playwright test: real player tab ↔ admin tab, both directions
+admin site ──HTTPS──▶ APEX API (backend/) ──▶ Postgres   (Supabase · AWS RDS/Aurora · GCP Cloud SQL/AlloyDB · local)
+                                         └──▶ files      (S3 · GCS · R2 · MinIO · Supabase Storage · local disk)
+```
+
+Changing cloud means changing the **API's** env (`DATABASE_URL`, `STORAGE_DRIVER`, `S3_*`). The admin's `apiUrl` and code stay the same.
+
+```
+npm run dev          →  player http://localhost:8080/  +  admin http://localhost:8080/admin/
+npm run admin        →  admin alone on http://localhost:8081
+npm run test:admin   →  Playwright e2e on the REAL stack: fresh Postgres DB → API → admin site (needs TEST_PG_ADMIN_URL)
 npm run admin:sync   →  re-copy shared files after changing them in apex-pwa
 ```
 
@@ -14,8 +22,7 @@ npm run admin:sync   →  re-copy shared files after changing them in apex-pwa
 
 The folders and deployments are separate; the **data** is shared.
 
-- **Live:** both apps use the same Supabase project. The admin writes through audited `admin_*` RPCs, the player app reads the same tables, and database triggers enforce the rules (migrations 02 + 03).
-- **Local demo:** both apps keep data in the browser's localStorage, which is per-origin. `npm run dev` serves them on one origin (`/` and `/admin/`), so they share it. Changes show up in the other tab without a reload.
+Both apps call the same APEX API, which uses one database. The admin writes through audited `admin_*` functions, the player app reads the same tables, and database triggers enforce the rules (migrations 006 + 007). The player app's own demo mode (no API) is untouched, but no admin can act on demo players.
 
 | Admin does | Player sees |
 |---|---|
@@ -27,53 +34,43 @@ The folders and deployments are separate; the **data** is shared.
 | Remove a post, cancel a match or booking, decide a result | The change, plus a notification with the reason |
 | Send an announcement | A bell notification. Tapping it doesn't navigate away. |
 | Set *max open requests* / *request expiry* | Enforced when sending a request (and by a DB trigger) |
-| Edit venues (live mode) | The turf list, prices, courts and hours players book against |
+| Edit venues | The turf list, prices, courts and hours players book against |
 
 | Player does | Admin sees |
 |---|---|
-| Signs up, posts, requests, plays, reports, blocks, books | Players, Matchmaking, Matches, Ratings, Safety and Bookings. Demo refreshes live; live mode refreshes on focus and with the reload button. |
+| Signs up, posts, requests, plays, reports, blocks, books | Players, Matchmaking, Matches, Ratings, Safety and Bookings. The console refreshes when its tab regains focus, after 20 s, or with the reload button. |
 
 Only `public/` is ever served or deployed. `server.js`, the test, this README and `sync-shared.js` sit outside it.
 
 ### Deploying (a second site, e.g. `admin.yourdomain.com`)
 - **Vercel:** new project, Root Directory `apex-admin` (uses `vercel.json`, publishes `public/`).
 - **Netlify:** new site, Base directory `apex-admin` (uses `netlify.toml`, publishes `public/`).
-- Put the same Supabase URL + anon key as the player app in `public/js/env.js`.
-- In Supabase Auth → URL Configuration, add the admin URL to the allowed redirect URLs.
+- Set `apiUrl` in `public/js/env.js` to the API's public address (the same one the player app uses).
+- Add the admin site's origin (e.g. `https://admin.yourdomain.com`) to the API's `CORS_ORIGINS`, next to the player app's origin. Browsers can't call the API from any other origin.
 
 A separate origin is a security win: admin sessions, storage and any XSS in the player app can't reach each other.
 
 ### Files shared with the player app
-`js/services/elo.js`, `js/sports.js` (+ `js/icons.js`), `js/turf-catalog.js`, the Supabase client and the brand fonts must behave exactly like the player app's. `sync-shared.js` copies them into `public/` (`js/shared/`, `js/vendor/`, `fonts/`). **Edit them in apex-pwa only**, then run `npm run admin:sync`. The test fails if a copy has drifted.
+`js/services/elo.js`, `js/sports.js` (+ `js/icons.js`), the APEX API client (`js/api/apex-client.js`, maintained with the backend) and the brand fonts must behave exactly like the player app's. `sync-shared.js` copies them into `public/` (`js/shared/`, `js/vendor/`, `fonts/`). **Edit them in apex-pwa only**, then run `npm run admin:sync`. The test fails if a copy has drifted.
 
-## Two modes
+## Sign-in
 
-| | Demo mode | Live mode |
-|---|---|---|
-| When | `public/js/env.js` has no Supabase keys | Supabase URL + anon key are set |
-| Data | `apex_*` localStorage on **this origin**. Use `npm run dev` to share it with the player app; on `npm run admin` (:8081) it starts empty. | Your Supabase Postgres database |
-| Sign-in | You pick a role. There is no password and the screen says so. | Email + password (Supabase Auth). The account must also be in `admin_users`. |
-| Writes | Local, and still audit-logged | `admin_*` RPCs only, checked and audited on the server |
-
-Demo mode never makes up numbers. An empty browser shows empty states.
+Email + password against the API (`POST /v1/auth/token`). The API returns a short-lived access token and a refresh token that rotates on every use. The account must also be an active row in `admin_users` (checked by `admin_whoami()`); player OTP accounts are refused. If the API ends the session (refresh token revoked or reused), the console returns to the login screen. Every write goes through an `admin_*` function that checks the permission and writes the audit row on the server.
 
 ## Going live (one-time setup)
 
-1. Run the SQL in order in the Supabase SQL editor. Both apps share one database, so the migrations stay together in `apex-pwa/sql/`: `phase2` → `phase3` → `phase4` → `phase6_turf_bookings` → `migrations/01_…` → **`migrations/02_admin_panel.sql`** → **`migrations/03_customer_admin_link.sql`**. Both are safe to run again. 03 seeds the venues, adds real turf availability, enforces the request rules and restricted-account bookings, and sends players the admin-decision notifications.
-2. In Supabase Auth → Users, invite each admin by email and have them set a password.
-3. Make the first Super Admin. Run this once, as `postgres`:
-   ```sql
-   INSERT INTO public.admin_users (user_id, email, full_name, role_id)
-   SELECT id, email, 'Founder', 'super_admin' FROM auth.users WHERE email = 'you@example.com';
-   ```
-   From then on, Super Admins add the rest of the team in **Settings & Roles**.
-4. Recommended: turn on TOTP MFA in Supabase Auth. The System Health card warns you about any session that only used one factor.
+1. Deploy the API (`backend/`, see its README) with `DATABASE_URL` pointing at your Postgres (Supabase, AWS or GCP) and `CORS_ORIGINS` including the admin site.
+2. Apply the migrations: `cd backend && npm run migrate`. They live in `backend/db/migrations/` and are safe to run again. 006 is the admin panel; 007 links the player app to it.
+3. Create the first Super Admin: `cd backend && npm run admin:create -- --email you@example.com --name "Founder" --role super_admin`. The same command adds more admins; **Settings & Roles** then changes roles or deactivates people.
+4. Set `apiUrl` in `public/js/env.js` and deploy this folder's `public/`.
+
+The API has no second factor (MFA) yet. The System Health card says so. Use strong, unique admin passwords until it exists.
 
 ## Security model
 
-- **The frontend never sees a `service_role` key.** The console uses the public anon key plus the admin's own JWT. `npm run test:admin` scans everything in `public/` for a `service_role` JWT or `sb_secret_` key and fails if it finds one.
+- **The frontend holds no keys at all.** It only knows the API address and the admin's own short-lived token. Database credentials, the JWT secret and bucket keys live in the API's env. `npm run test:admin` scans everything in `public/` for database URLs with passwords, signing secrets, `service_role` JWTs or `sb_secret_` keys, and fails if it finds one.
 - **Reads** go through RLS policies of the form `has_admin_permission('<perm>')`. Player phone numbers are masked on the server unless the role has `players.pii` (only Super Admin has it by default).
-- **Writes** only go through `SECURITY DEFINER` RPCs (`admin_set_player_status`, `admin_resolve_match`, …). Each RPC checks the permission again on the server, insists on a reason (at least 5 characters) for sensitive actions, and writes the audit row **in the same transaction**.
+- **Writes** only go through `SECURITY DEFINER` functions, called as `POST /v1/rpc/admin_*` (`admin_set_player_status`, `admin_resolve_match`, …). Each RPC checks the permission again on the server, insists on a reason (at least 5 characters) for sensitive actions, and writes the audit row **in the same transaction**.
 - The **audit log is append-only.** No UPDATE or DELETE policy exists, and only the internal `admin_log()` writes to it (normal clients can't execute it).
 - **Four-eyes rating corrections.** One admin requests a correction and a *different* admin approves it. A database CHECK constraint enforces this too.
 - **Confirmed match results are never overwritten.** An admin decision saves the original report in `match_resolutions`.
@@ -83,8 +80,8 @@ Demo mode never makes up numbers. An empty browser shows empty states.
 - The menu hides what a role can't use, but that's only for convenience. **The server is the real gate.**
 
 ### Pre-existing issues this migration fixes
-- `reports`, `blocked_users` and `rating_history` had been created **without RLS**, so anyone holding the anon key could read every report. RLS is now on, with policies that only let players see their own rows.
-- The `notifications.type` CHECK was missing types the app already sends (`match_cancelled`, `match_updated`, `result_disputed`, `booking_confirmed`), so those inserts failed in Supabase. The constraint now includes them.
+- `reports`, `blocked_users` and `rating_history` had been created **without RLS**, so anyone holding the public key could read every report. RLS is now on, with policies that only let players see their own rows.
+- The `notifications.type` CHECK was missing types the app already sends (`match_cancelled`, `match_updated`, `result_disputed`, `booking_confirmed`), so those inserts failed. The constraint now includes them.
 
 ## Roles
 
@@ -102,14 +99,13 @@ Roles are defined in **both** `public/js/core/rbac.js` (UI) and the `admin_roles
 
 ## Modules
 
-**Live**, with real data and working actions: Dashboard · Analytics · Players (list + detail: verify, suspend, ban, warn, notes, rating correction) · Sports · Matchmaking (posts, requests, integrity queue, engine settings) · Matches (review queue, resolve or void, cancel) · Ratings (per-sport leaderboards, history, four-eyes corrections, suspicious-activity flags) · Turfs (venues CRUD in live mode, bookings, utilisation) · Reports & Safety (cases, notes, enforcement, blocks) · Announcements · Audit Log · Settings & Roles.
+**Live**, with real data and working actions: Dashboard · Analytics · Players (list + detail: verify, suspend, ban, warn, notes, rating correction) · Sports · Matchmaking (posts, requests, integrity queue, engine settings) · Matches (review queue, resolve or void, cancel) · Ratings (per-sport leaderboards, history, four-eyes corrections, suspicious-activity flags) · Turfs (venues CRUD, bookings, utilisation) · Reports & Safety (cases, notes, enforcement, blocks) · Announcements · Audit Log · Settings & Roles.
 
 **Planned**: Payments · Subscriptions · Tournaments · Marketing · Support. Each of these pages says what exists today and what has to be built first. None of them show fake data or buttons that do nothing.
 
 ### Known gaps (by design, stated in the UI)
 - Of the matchmaking settings, only *max open requests* and *request expiry* are enforced. The score weights, distance, rating tolerance and minimum score are stored for a future ranking engine. The player app is a post-and-request marketplace and doesn't rank opponents yet.
-- In demo mode, venues come from `js/turf-catalog.js` and can't be edited. Venue editing needs Supabase.
-- Live mode has no realtime push to the admin console. It refreshes on focus, on navigation after 20 s, or with the reload button.
+- There is no realtime push to the admin console. It refreshes on focus, on navigation after 20 s, or with the reload button.
 - When a player disputes a result, the player app resets it to `none`. So the review queue shows results left in `pending_confirmation` for more than 48 hours.
 - Dashboards add up the numbers in the browser (up to 5,000 rows per table). Move to aggregate RPCs or materialised views as the data grows.
 
@@ -117,19 +113,19 @@ Roles are defined in **both** `public/js/core/rbac.js` (UI) and the `admin_roles
 
 ```
 apex/
-  apex-pwa/                 customer app (unchanged, knows nothing about admin)
+  apex-pwa/                 customer app (reads admin decisions from the shared database)
   apex-admin/
     server.js               local static server, serves public/ only (:8081)
     sync-shared.js          copies shared files from apex-pwa (+ --check)
-    test-admin-console.js   Playwright e2e
+    test-admin-console.js   Playwright e2e on the real stack (throwaway Postgres DB + API + browser)
     vercel.json · netlify.toml
     public/                 ← the only deployed folder
-      index.html            entry (js/env.js + Supabase UMD, then js/main.js)
+      index.html            entry (js/env.js, then js/main.js)
       css/admin.css         design system (navy / orange / green, Space Grotesk)
-      js/env.js             admin's own runtime config
+      js/env.js             apiUrl only (no keys)
       js/main.js            boot, login, shell, hash router, lazy module loading
       js/core/              rbac · session (auth, idle timeout) · store (cache) · domain · format
-      js/api/               local-adapter (demo) · supabase-adapter (live). Same interface for both.
+      js/api/               api-adapter: every read and audited admin_* call, via the APEX API client
       js/ui/                components (table, modal, confirm, toast, states) · charts · icons
       js/modules/           one file per page
       js/shared/ js/vendor/ fonts/   synced copies — don't edit here

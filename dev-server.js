@@ -1,17 +1,16 @@
 /**
- * APEX local dev server: player app + admin console on ONE origin.
+ * APEX local dev server: player app + admin console from one command.
  *
  *   npm run dev   ->  player app  http://localhost:8080/
  *                     admin       http://localhost:8080/admin/
  *
- * Why: in demo mode (no Supabase keys) both apps keep their data in the
- * browser's localStorage, which is per-origin. Serving them together lets the
- * admin see what players do, and players feel admin decisions (suspensions,
- * verification, announcements, rules) instantly, even across tabs.
+ * Convenience only: the two apps share data through the Supabase database,
+ * not the browser. The admin console has no demo mode, so it needs the
+ * Supabase keys in apex-admin/public/js/env.js to sign in.
  *
- * Development only. In production the apps deploy as two separate sites that
- * share one Supabase database (see apex-admin/README.md). The code stays in two
- * separate folders; this server just mounts both. Zero dependencies.
+ * In production the apps deploy as two separate sites (see apex-admin/README.md).
+ * The code stays in two separate folders; this server just mounts both.
+ * Zero dependencies.
  */
 const http = require('http');
 const fs = require('fs');

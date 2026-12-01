@@ -8,7 +8,7 @@
  * Demo mode: venues come from js/turf-catalog.js and bookings are stored in
  * this browser (localStorage), like the rest of the demo.
  *
- * Live mode (Supabase configured): venues come from the `turfs` table, so
+ * Live mode (backend configured): venues come from the `turfs` table, so
  * changes made in the admin console (price, courts, hours, closing a venue)
  * reach players. Bookings go through rpc_book_turf (row-locked capacity check)
  * and availability through rpc_turf_availability (migration 03). Admins see and
@@ -16,7 +16,7 @@
  */
 
 import { getCurrentUser } from '../auth.js';
-import { getSupabase } from '../db.js';
+import { getApiClient } from '../db.js';
 import { assertCanPlay } from './account.js';
 import { localDateStr } from '../components.js';
 import { createNotification } from './notifications.js';
@@ -83,7 +83,7 @@ const catalog = () => liveTurfs || TURFS;
  * unreachable, so the page never goes blank.
  */
 export async function primeTurfs() {
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (!sb) return catalog();
   try {
     const { data, error } = await sb
@@ -100,7 +100,7 @@ export async function primeTurfs() {
 
 /** Live mode: real booked-court counts for a turf over a date range (inclusive) */
 export async function primeAvailability(turfId, fromDate, toDate) {
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (!sb) return;
   const { data, error } = await sb.rpc('rpc_turf_availability', { p_turf_id: turfId, p_from: fromDate, p_to: toDate });
   if (error) throw new Error(error.message || 'Could not load availability.');
@@ -156,7 +156,7 @@ export function getAvailability(turfId, date) {
   if (!turf) return [];
   const today = localDateStr();
   const nowHour = new Date().getHours();
-  const live = Boolean(getSupabase());
+  const live = Boolean(getApiClient());
   const bookings = live ? [] : readBookings().filter((b) => b.turf_id === turfId && b.date === date && b.status === 'confirmed');
   const liveDay = liveLoad.get(`${turfId}|${date}`) || {};
   const me = getCachedUserId();
@@ -223,7 +223,7 @@ export async function createBooking({ turfId, sport, date, slot }) {
   if (slotInfo.left <= 0) throw new Error('That slot just got fully booked. Please pick another time.');
 
   // Live: the database is authoritative (capacity lock, opening hours, restrictions)
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb) {
     const { data, error } = await sb.rpc('rpc_book_turf', { p_turf_id: turfId, p_sport: sport, p_date: date, p_hour: Number(String(slot).slice(0, 2)) });
     if (error) throw new Error(error.message || 'Booking failed. Please try again.');
@@ -300,7 +300,7 @@ function fromBookingRow(r, turf = null) {
 }
 
 async function readMyBookings(userId) {
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (!sb) return readBookings().filter((b) => b.user_id === userId);
   const { data, error } = await sb
     .from('turf_bookings')
@@ -330,7 +330,7 @@ export async function getMyBookings() {
 export async function cancelBooking(bookingId) {
   const user = await getCurrentUser();
   if (!user) throw new Error('Please sign in.');
-  const sb = getSupabase();
+  const sb = getApiClient();
   const all = sb ? [] : readBookings();
   const b = sb ? (await readMyBookings(user.id)).find((x) => x.id === bookingId) : all.find((x) => x.id === bookingId);
   if (!b) throw new Error('Booking not found.');

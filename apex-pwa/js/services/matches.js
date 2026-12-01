@@ -9,7 +9,7 @@
  * - In-app notification triggers
  */
 
-import { queryWithRetry, mutateWithTimeout, getSupabase } from '../db.js';
+import { queryWithRetry, mutateWithTimeout, getApiClient } from '../db.js';
 import { getCurrentUser, getCurrentProfile, calculateProfileCompletion, getLocalProfileById, applyConfirmedRating } from '../auth.js';
 import { calculateEloChange } from './elo.js';
 import { localDateStr, formatDateLabel, formatSlotLabel } from '../components.js';
@@ -32,6 +32,19 @@ function saveLocal(key, val) {
   try {
     localStorage.setItem(key, JSON.stringify(val));
   } catch (e) {}
+}
+
+/**
+ * Live mode: merge rows just read from the server into the local cache.
+ * The guards in respondToRequest / sendChatMessage / report & confirm look
+ * rows up locally; without this, a request created on the OTHER player's
+ * device (or a match made there) was "not found" on this one.
+ */
+function mergeLocal(key, rows) {
+  if (!Array.isArray(rows) || !rows.length) return;
+  const byId = new Map(getLocal(key).map((r) => [r.id, r]));
+  rows.forEach((r) => r?.id && byId.set(r.id, { ...(byId.get(r.id) || {}), ...r }));
+  saveLocal(key, [...byId.values()]);
 }
 
 /**
@@ -139,7 +152,7 @@ export async function sendMatchRequest({ postId, posterId, sport, postDetails = 
     time_slot: postDetails.time_slot || 'Anytime'
   };
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb) {
     try {
       const { data, error } = await mutateWithTimeout({
@@ -204,7 +217,7 @@ export async function getRequestsInbox() {
   const user = await getCurrentUser();
   if (!user) return { incoming: [], sent: [] };
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb) {
     const { data } = await queryWithRetry({
       table: 'requests',
@@ -231,6 +244,10 @@ export async function getRequestsInbox() {
     });
 
     if (Array.isArray(data)) {
+      mergeLocal(
+        LOCAL_REQUESTS_KEY,
+        data.map(({ requester, poster, post, ...row }) => row)
+      );
       const incoming = [];
       const sent = [];
 
@@ -356,7 +373,7 @@ export async function respondToRequest(requestId, accept = true) {
 
   saveLocal(LOCAL_REQUESTS_KEY, localReqs);
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   let createdMatch = null;
 
   if (sb) {
@@ -489,7 +506,7 @@ export async function getMatches({ status = 'active' } = {}) {
   const user = await getCurrentUser();
   if (!user) return [];
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb) {
     const { data } = await queryWithRetry({
       table: 'matches',
@@ -536,6 +553,10 @@ export async function getMatches({ status = 'active' } = {}) {
     });
 
     if (Array.isArray(data)) {
+      mergeLocal(
+        LOCAL_MATCHES_KEY,
+        data.map(({ p1, p2, ...row }) => row)
+      );
       return data.map((m) => formatMatch(m, user.id));
     }
   }
@@ -607,7 +628,7 @@ export async function agreeVenueAndTime(matchId, { venue, scheduled_date, time_s
   }
   venue = venue !== undefined ? String(venue).trim().slice(0, 80) : venue;
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb) {
     try {
       await mutateWithTimeout({
@@ -686,7 +707,7 @@ export async function reportMatchResult(matchId, { winnerId }) {
     throw new Error('Cannot report match result before the scheduled match date.');
   }
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb) {
     try {
       await mutateWithTimeout({
@@ -763,6 +784,46 @@ export async function confirmMatchResult(matchId) {
   const winnerIsP1 = match.reported_winner_id === match.player1_id;
   const currentSport = match.sport;
 
+  // Live: the database is the ONLY Elo authority. The atomic RPC computes and
+  // stores both ratings, rating history and both players' notifications.
+  // Never compute Elo or write ratings from the browser here (doing both
+  // applied the change twice).
+  const live = getApiClient();
+  if (live) {
+    const { data: rpcRes, error: rpcErr } = await mutateWithTimeout({
+      table: 'matches',
+      mutationName: `rpc_confirm_match_result_${matchId}`,
+      cacheKeyToInvalidate: 'matches:',
+      mutateFn: (client) => client.rpc('rpc_confirm_match_result', { p_match_id: matchId })
+    });
+    if (rpcErr || !rpcRes?.success) {
+      throw new Error(rpcErr?.message || 'Could not confirm the result. Please try again.');
+    }
+    const { data: fresh } = await queryWithRetry({
+      table: 'matches',
+      queryName: `confirmedMatch_${matchId}`,
+      cacheKey: `match:${matchId}:confirmed`,
+      maxRetries: 2,
+      queryFn: (client) => client.from('matches').select('*').eq('id', matchId).maybeSingle()
+    });
+    Object.assign(match, fresh && fresh.id ? fresh : {
+      result_status: 'confirmed',
+      status: 'completed',
+      confirmed_by_id: user.id,
+      player1_rating_after: rpcRes.player1_rating,
+      player2_rating_after: rpcRes.player2_rating,
+      rating_delta: rpcRes.delta,
+      completed_at: new Date().toISOString()
+    });
+    saveLocal(LOCAL_MATCHES_KEY, local);
+    // Refresh my profile from the server; update only the LOCAL copy of the
+    // opponent (applyConfirmedRating writes remotely only for the current user).
+    const isP1 = match.player1_id === user.id;
+    await applyConfirmedRating(isP1 ? match.player2_id : match.player1_id, currentSport, isP1 ? rpcRes.player2_rating : rpcRes.player1_rating);
+    await getCurrentProfile(true);
+    return match;
+  }
+
   // Use BOTH players' real current ratings for this sport
   const p1Prof = getLocalProfileById(match.player1_id) || {};
   const p2Prof = getLocalProfileById(match.player2_id) || {};
@@ -787,8 +848,8 @@ export async function confirmMatchResult(matchId) {
   await applyConfirmedRating(match.player1_id, currentSport, eloResult.newRatingA);
   await applyConfirmedRating(match.player2_id, currentSport, eloResult.newRatingB);
 
-  // Update in Supabase
-  const sb = getSupabase();
+  // Update on the backend
+  const sb = getApiClient();
   if (sb) {
     try {
       // 2.1 & 2.4: Atomic Server-Side Elo confirmation RPC
@@ -823,7 +884,7 @@ export async function confirmMatchResult(matchId) {
         });
       }
     } catch (e) {
-      console.warn('[APEX Matches] confirmMatchResult supabase error:', e);
+      console.warn('[APEX Matches] confirmMatchResult backend error:', e);
     }
   }
 
@@ -867,7 +928,7 @@ export async function disputeMatchResult(matchId) {
   match.reported_by_id = null;
   saveLocal(LOCAL_MATCHES_KEY, local);
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb) {
     try {
       await mutateWithTimeout({
@@ -917,7 +978,7 @@ export async function cancelMatchRequest(requestId) {
   req.status = 'cancelled';
   saveLocal(LOCAL_REQUESTS_KEY, localReqs);
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb) {
     try {
       await mutateWithTimeout({

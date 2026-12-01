@@ -157,10 +157,6 @@ function initCrossTabSync() {
           );
         } catch (err) {}
       }
-      // Admin console (same origin in dev) changed this player's account or the rules
-      if (keys.some((k) => k === 'apex_admin_profile_meta' || k === 'apex_admin_matching_settings')) {
-        renderAccountBanner({ force: true });
-      }
       lastNotifIds = await currentNotifIds();
       refreshBadges();
 

@@ -1,7 +1,7 @@
 /**
  * APEX 1-to-1 Match Chat & Match Hub
  *
- * - 1v1 messaging (Supabase Realtime in production, cross-tab sync in demo)
+ * - 1v1 messaging (backend realtime in production, cross-tab sync in demo)
  * - Match plan: agree / edit venue, date and time slot (inline form)
  * - Result workflow (no browser dialogs):
  *     1. Either player reports the winner

@@ -5,7 +5,7 @@
  * - 4 Steps (25% each): NAME, AGE, EXPERIENCE, PHOTO
  * - Resumes at last incomplete step
  * - Client-side image canvas crop & compression (< 1 MB)
- * - Real-time save to Supabase upon each step completion
+ * - Real-time save to the backend upon each step completion
  * - Returns user straight to their initial action upon 100% completion
  */
 
@@ -590,7 +590,7 @@ function renderStepPhoto(stepContainer, rootContainer) {
         progressText.textContent = `Uploading photo... ${progress}%`;
       });
 
-      // Save photo URL to Supabase profile row
+      // Save photo URL to the profile row
       userDraft = await saveProfileStep({ photo_url: photoUrl });
       currentStep = 4;
       renderWizard(rootContainer);

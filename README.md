@@ -15,7 +15,7 @@ No build step. Plain HTML/CSS/ES modules in `apex-pwa/`.
 
 ## Demo mode (current)
 
-When `apex-pwa/js/env.js` has **empty** Supabase keys, the app runs in demo mode:
+When `apex-pwa/js/env.js` has an **empty** `apiUrl`, the app runs in demo mode:
 
 - Sign in with **any 10-digit number**, OTP **123456** (no real SMS).
 - All data (players, posts, matches, chats) is stored in **this browser** (localStorage).
@@ -48,7 +48,16 @@ Any static host works. Configs included:
 
 ## Going live (real OTP + cloud data)
 
-1. Create a Supabase project, run `apex-pwa/sql/phase2_schema.sql`, `phase3_schema.sql`, `phase4_schema.sql`, `migrations/`, then `phase6_turf_bookings.sql`.
-2. Enable Phone auth with an SMS provider (Twilio / MSG91) in Supabase.
-3. Put the project URL + **anon** key in `apex-pwa/js/env.js` (never the secret/service-role key).
+Everything server-side lives in [`backend/`](backend/README.md): a Node.js API in front of PostgreSQL, with pluggable SMS and file storage. The frontends only know the API URL. **Moving between Supabase, AWS and GCP means changing the backend's environment variables, never the app code.**
+
+1. Start the backend: `cd backend && npm install && cp .env.example .env`, point `DATABASE_URL` at any Postgres 14+ (Supabase, RDS, Cloud SQL or local), then `npm run migrate` and `npm run dev`.
+2. Pick an SMS provider (`SMS_PROVIDER=twilio | msg91 | sns`) and a storage driver (`STORAGE_DRIVER=s3` works for AWS S3, GCS, R2 and Supabase Storage).
+3. Set `window.APEX_CONFIG = { apiUrl: 'https://api.yourdomain.com' }` in `apex-pwa/js/env.js` (and in the admin console's). No keys or secrets ever go in the frontend.
 4. `npm run build` → deploy `apex-pwa/dist/` (demo login and test numbers are stripped and verified).
+
+```bash
+npm run backend            # API on :4000 (backend/.env)
+npm run backend:migrate    # apply backend/db/migrations
+npm run test:backend       # API tests against a real Postgres (TEST_DATABASE_URL)
+npm run test:live          # real player app ↔ API ↔ Postgres in Chromium (TEST_DATABASE_URL)
+```

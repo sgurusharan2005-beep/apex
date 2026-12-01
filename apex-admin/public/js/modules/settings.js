@@ -9,7 +9,6 @@ import { ROLES, PERMISSIONS, hasPermission } from '../core/rbac.js';
 
 export async function render(el, ctx) {
   const me = getAdmin();
-  const mode = api().mode;
   const roleIds = Object.keys(ROLES);
 
   el.innerHTML = `
@@ -34,9 +33,7 @@ export async function render(el, ctx) {
 
     <section class="card" id="team">
       <h2 class="card-title">Admin team</h2>
-      ${mode === 'demo'
-        ? notice('Demo mode has no real admin accounts: switch roles by signing out and choosing another role. With Supabase, Super Admins manage the team here.', 'info')
-        : can('admins.manage') ? '<p class="muted">Loading…</p>' : '<p class="muted">Only Super Admins can view and manage the admin team.</p>'}
+      ${can('admins.manage') ? '<p class="muted">Loading…</p>' : '<p class="muted">Only Super Admins can view and manage the admin team.</p>'}
     </section>`;
 
   api().health().then((checks) => {
@@ -47,7 +44,7 @@ export async function render(el, ctx) {
     if (h) h.textContent = e.message;
   });
 
-  if (mode === 'supabase' && can('admins.manage')) loadTeam(el.querySelector('#team'), ctx, me);
+  if (can('admins.manage')) loadTeam(el.querySelector('#team'), ctx, me);
 }
 
 async function loadTeam(host, ctx, me) {
@@ -60,12 +57,12 @@ async function loadTeam(host, ctx, me) {
         <td>${esc(ROLES[a.role_id]?.name || a.role_id)}</td><td>${badge(a.is_active ? 'active' : 'cancelled', a.is_active ? 'Active' : 'Disabled')}</td>
         <td>${esc(fmtDateTime(a.last_login_at))}</td><td>${esc(fmtDateTime(a.created_at))}</td></tr>`).join('')}
       </tbody></table>
-      <p class="muted small">New admins must first exist in Supabase Auth (invite them by email from the Supabase dashboard). You cannot change your own role.</p>`;
+      <p class="muted small">New admin accounts are created on the server with <code>npm run admin:create</code> (in <code>backend/</code>); use this to change roles or deactivate someone. You cannot change your own role.</p>`;
     host.querySelector('[data-add]').addEventListener('click', async () => {
       const ok = await modal({
         title: 'Add or change an admin',
         submitLabel: 'Save',
-        body: `<label class="field"><span>Email (existing Supabase Auth user)</span><input name="email" type="email" required></label>
+        body: `<label class="field"><span>Email (existing APEX admin account)</span><input name="email" type="email" required></label>
           <label class="field"><span>Full name</span><input name="name" maxlength="80"></label>
           <label class="field"><span>Role</span><select name="role">${Object.entries(ROLES).map(([id, r]) => `<option value="${id}">${esc(r.name)} — ${esc(r.description)}</option>`).join('')}</select></label>
           <label class="check"><input type="checkbox" name="active" checked> Active (uncheck to revoke access)</label>`,

@@ -1,15 +1,14 @@
 /**
  * APEX Admin runtime configuration — edit this file per deployment.
  *
- * Use the SAME Supabase project URL and anon (public) key as the player app.
- * Admin power comes from the signed-in admin's role in the database, never
- * from a key. NEVER put the service_role (secret) key here.
+ * apiUrl: base URL of the APEX API (backend/), the same one the player app uses,
+ * e.g. https://api.apex.example. The API decides where data lives (Supabase,
+ * AWS or GCP Postgres; S3/GCS buckets) through its own env, so this file never
+ * changes when the cloud does. No keys or secrets belong here.
+ * Admin power comes from the signed-in admin's role in the database.
  *
- * Leave both keys empty to run in DEMO MODE: data lives in this browser's
- * localStorage, so it only sees player-app demo data when both apps are
- * served from the same origin (see README).
+ * Required: the console has no demo mode and shows a setup screen until it is set.
  */
 window.APEX_CONFIG = window.APEX_CONFIG || {
-  supabaseUrl: '',
-  supabaseAnonKey: ''
+  apiUrl: ''
 };

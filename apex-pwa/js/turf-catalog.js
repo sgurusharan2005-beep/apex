@@ -1,7 +1,7 @@
 /**
  * APEX partner venue catalogue (pure data, no imports).
  * Shared by the player app (services/turfs.js) and the admin console.
- * Moves to the `turfs` table once booking is wired to Supabase.
+ * Moves to the `turfs` table once booking is wired to the backend.
  */
 
 export const TURFS = [

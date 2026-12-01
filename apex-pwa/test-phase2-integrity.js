@@ -340,7 +340,7 @@ async function runPhase2Tests() {
   );
 
   // Test 2.6: SQL Migration File Syntax & Content Verification
-  const sqlContent = fs.readFileSync(path.join(baseDir, 'sql/migrations/01_phase2_atomic_rpcs_constraints_security.sql'), 'utf8');
+  const sqlContent = fs.readFileSync(path.join(baseDir, '..', 'backend/db/migrations/005_atomic_rpcs_constraints_security.sql'), 'utf8');
   const hasAcceptRpc = sqlContent.includes('CREATE OR REPLACE FUNCTION public.rpc_accept_match_request');
   const hasConfirmRpc = sqlContent.includes('CREATE OR REPLACE FUNCTION public.rpc_confirm_match_result');
   const hasBlockRpc = sqlContent.includes('CREATE OR REPLACE FUNCTION public.rpc_block_user');

@@ -12,7 +12,7 @@ const PLANS = {
     title: 'Payments & revenue',
     today: 'Turf bookings are “pay at venue”. APEX does not collect money yet, so there are no transactions to show.',
     needs: [
-      'Payment gateway account (e.g. Razorpay / Cashfree) and a server-side webhook (Supabase Edge Function) that verifies signatures',
+      'Payment gateway account (e.g. Razorpay / Cashfree) and a webhook endpoint on the APEX API that verifies signatures',
       '`payments` table written only by the webhook — the UI never marks a payment successful on its own',
       '`refund_requests` table and an approval workflow with audit',
       'GST invoice numbering and CSV / Excel export'

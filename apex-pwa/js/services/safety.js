@@ -10,7 +10,7 @@
  * - X6: Safety Reminder Component
  */
 
-import { getSupabase, mutateWithTimeout } from '../db.js';
+import { getApiClient, mutateWithTimeout } from '../db.js';
 import { getCurrentUser, signOut } from '../auth.js';
 import { createNotification } from './notifications.js';
 
@@ -46,7 +46,7 @@ export async function blockUser(targetUserId) {
     saveBlockedList(list);
   }
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb) {
     try {
       const { error: rpcErr } = await mutateWithTimeout({
@@ -125,7 +125,7 @@ export async function reportUser({ targetUserId, reason, details = '' }) {
     localStorage.setItem(LOCAL_REPORTS_KEY, JSON.stringify(reports));
   } catch (e) {}
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb) {
     try {
       await mutateWithTimeout({
@@ -168,7 +168,7 @@ export async function unmatch(matchId, reason = 'Unmatched by player') {
   match.cancellation_reason = reason;
   localStorage.setItem('apex_local_matches', JSON.stringify(localMatches));
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb) {
     try {
       await mutateWithTimeout({
@@ -207,7 +207,7 @@ export async function deleteAccount() {
   const user = await getCurrentUser();
   if (!user) throw new Error('No active user to delete.');
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb) {
     try {
       // Anonymize profile data

@@ -28,7 +28,7 @@ const requiredFiles = [
   'js/views/matches.js',
   'js/views/chat.js',
   'js/views/profile.js',
-  'js/vendor/supabase.js'
+  'js/api/apex-client.js'
 ];
 
 let allExist = true;
@@ -149,7 +149,7 @@ server.listen(0, '127.0.0.1', async () => {
     '/js/views/matches.js',
     '/js/views/chat.js',
     '/js/views/profile.js',
-    '/js/vendor/supabase.js'
+    '/js/api/apex-client.js'
   ];
 
   let passed = true;

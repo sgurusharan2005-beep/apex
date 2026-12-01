@@ -1,77 +1,76 @@
 /**
- * Admin authentication + session lifecycle.
+ * Admin authentication + session lifecycle, through the APEX API.
  *
- * Production (Supabase configured): email + password via Supabase Auth, then
- * admin_whoami() must succeed (active row in admin_users). The admin session
- * uses its own storage key so it never mixes with a player session in the
- * same browser.
+ * Email + password → POST /v1/auth/token (via the APEX client SDK), then
+ * admin_whoami() must succeed (an active row in admin_users). The access token
+ * is short-lived and refreshed by the SDK; refresh tokens rotate on every use.
+ * The admin session uses its own storage key, so it never mixes with a player
+ * session in the same browser.
  *
- * Demo (no Supabase keys): a clearly labelled, password-less demo console
- * that acts on this browser's demo data only. Session is per tab.
+ * The console never talks to the database or a cloud provider directly: the
+ * API's own env decides Supabase / AWS / GCP. Without apiUrl in js/env.js the
+ * console shows a setup screen and nothing else.
  */
 
-import { ROLES } from './rbac.js';
-
 const IDLE_LIMIT_MS = 30 * 60 * 1000;
-const DEMO_SESSION_KEY = 'apex_admin_demo_session';
 const ADMIN_AUTH_STORAGE_KEY = 'apex-admin-auth';
 
 let client = null;
 let idleTimer = null;
 let lastActivity = Date.now();
+let endedHandler = null;
 
-function readConfig() {
-  const cfg = window.APEX_CONFIG || {};
-  const url = cfg.supabaseUrl || localStorage.getItem('apex_supabase_url') || '';
-  const key = cfg.supabaseAnonKey || localStorage.getItem('apex_supabase_anon_key') || '';
-  return { url, key };
+function apiUrl() {
+  const url = String(window.APEX_CONFIG?.apiUrl || '').trim().replace(/\/+$/, '');
+  return /^https?:\/\//.test(url) ? url : '';
 }
 
+/** 'api' when an API URL is configured, otherwise 'unconfigured' */
 export function getMode() {
-  const { url, key } = readConfig();
-  return url && key && window.supabase ? 'supabase' : 'demo';
+  return apiUrl() ? 'api' : 'unconfigured';
 }
 
+/** The client created by ensureClient() (null before sign-in / without apiUrl) */
 export function getClient() {
-  if (client || getMode() !== 'supabase') return client;
-  const { url, key } = readConfig();
-  client = window.supabase.createClient(url, key, {
-    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: ADMIN_AUTH_STORAGE_KEY }
+  return client;
+}
+
+/**
+ * Load the APEX API client on demand: the setup screen must render even when
+ * no apiUrl is configured or the SDK file is missing from this deploy.
+ */
+async function ensureClient() {
+  if (client || getMode() !== 'api') return client;
+  let createClient;
+  try {
+    ({ createClient } = await import('../vendor/apex-client.js'));
+  } catch (e) {
+    throw new Error('The APEX API client is missing from this deploy (js/vendor/apex-client.js). Run npm run admin:sync and redeploy.');
+  }
+  client = createClient(apiUrl(), { auth: { storageKey: ADMIN_AUTH_STORAGE_KEY, persistSession: true, autoRefreshToken: true } });
+  // The API can end a session on its own (refresh token revoked or reused,
+  // account removed). Tell the shell so it returns to the login screen.
+  client.auth.onAuthStateChange((event) => {
+    if (event === 'SIGNED_OUT' && endedHandler) endedHandler();
   });
   return client;
 }
 
-function demoAdmin(roleId) {
-  const role = ROLES[roleId];
-  if (!role) throw new Error('Unknown role');
-  return {
-    user_id: `demo-admin-${roleId}`,
-    email: `${roleId.replace(/_/g, '.')}@demo.apex`,
-    full_name: `Demo ${role.name}`,
-    role_id: roleId,
-    role_name: role.name,
-    permissions: role.permissions,
-    demo: true
-  };
+/** Called when the API ends the session without the admin pressing "Sign out" */
+export function onSessionEnded(fn) {
+  endedHandler = fn;
 }
 
 /** Restore an existing session (page reload). Returns admin or null. */
 export async function restoreSession() {
-  if (getMode() === 'demo') {
-    try {
-      const saved = JSON.parse(sessionStorage.getItem(DEMO_SESSION_KEY) || 'null');
-      return saved?.role_id ? demoAdmin(saved.role_id) : null;
-    } catch (e) {
-      return null;
-    }
-  }
-  const sb = getClient();
+  const sb = await ensureClient();
+  if (!sb) return null;
   const { data } = await sb.auth.getSession();
   if (!data?.session) return null;
   try {
     return await whoami(sb);
   } catch (e) {
-    await sb.auth.signOut();
+    await quietSignOut(sb);
     return null;
   }
 }
@@ -79,39 +78,44 @@ export async function restoreSession() {
 async function whoami(sb) {
   const { data, error } = await sb.rpc('admin_whoami');
   if (error || !data) throw new Error('This account is not an active APEX admin.');
-  return { ...data, permissions: data.permissions || [], demo: false };
+  return { ...data, permissions: data.permissions || [] };
+}
+
+async function quietSignOut(sb) {
+  const handler = endedHandler;
+  endedHandler = null; // a deliberate sign-out is not "session ended"
+  try {
+    await sb.auth.signOut();
+  } catch (e) {
+    /* ignore: local state is dropped either way */
+  } finally {
+    endedHandler = handler;
+  }
 }
 
 export async function signInWithPassword(email, password) {
-  const sb = getClient();
+  const sb = await ensureClient();
+  if (!sb) throw new Error('The APEX API is not configured.');
   const { error } = await sb.auth.signInWithPassword({ email: String(email).trim(), password });
-  if (error) throw new Error(error.message === 'Invalid login credentials' ? 'Incorrect email or password.' : error.message);
+  if (error) {
+    const bad = error.code === 'INVALID_CREDENTIALS' || /invalid login credentials/i.test(error.message || '');
+    if (bad) throw new Error('Incorrect email or password.');
+    if (error.code === 'RATE_LIMITED') throw new Error('Too many sign-in attempts. Wait a minute and try again.');
+    throw new Error(error.message || 'Sign-in failed.');
+  }
   try {
     const admin = await whoami(sb);
     await sb.rpc('admin_record_login');
     return admin;
   } catch (e) {
-    await sb.auth.signOut();
+    await quietSignOut(sb);
     throw e;
   }
 }
 
-export function signInDemo(roleId) {
-  const admin = demoAdmin(roleId);
-  sessionStorage.setItem(DEMO_SESSION_KEY, JSON.stringify({ role_id: roleId, at: Date.now() }));
-  return admin;
-}
-
 export async function signOut() {
   stopIdleWatch();
-  sessionStorage.removeItem(DEMO_SESSION_KEY);
-  if (getMode() === 'supabase' && client) {
-    try {
-      await client.auth.signOut();
-    } catch (e) {
-      /* ignore: we still drop local state */
-    }
-  }
+  if (client) await quietSignOut(client);
 }
 
 /** Sign out automatically after 30 minutes without interaction */

@@ -11,7 +11,7 @@
  * - Realtime push & in-memory caching
  */
 
-import { queryWithRetry, mutateWithTimeout, subscribeToTable, getSupabase, clearMemoryCache } from '../db.js';
+import { queryWithRetry, mutateWithTimeout, subscribeToTable, getApiClient, clearMemoryCache } from '../db.js';
 import { getCurrentUser } from '../auth.js';
 import { esc } from '../components.js';
 
@@ -109,25 +109,21 @@ export async function createNotification({ userId, type, title, body, data = {} 
     created_at: new Date().toISOString()
   };
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb) {
+    // Players can't insert notifications directly (RLS). rpc_notify checks the
+    // recipient is you or someone you share a request/match with.
     try {
-      await mutateWithTimeout({
+      const { error } = await mutateWithTimeout({
         table: 'notifications',
         mutationName: 'createNotification',
         cacheKeyToInvalidate: `notifs:${userId}`,
         mutateFn: (client) =>
-          client.from('notifications').insert({
-            user_id: userId,
-            type,
-            title,
-            body,
-            data,
-            is_read: false
-          })
+          client.rpc('rpc_notify', { p_user_id: userId, p_type: type, p_title: title, p_body: body || '', p_data: data || {} })
       });
+      if (error) console.warn('[APEX Notifications] could not deliver notification:', error.message);
     } catch (e) {
-      console.warn('[APEX Notifications] Supabase insert warning:', e);
+      console.warn('[APEX Notifications] backend notify warning:', e);
     }
   }
 
@@ -146,7 +142,7 @@ export async function getUserNotifications(limit = 20) {
   const user = await getCurrentUser();
   if (!user) return [];
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb) {
     const { data } = await queryWithRetry({
       table: 'notifications',
@@ -178,7 +174,7 @@ export async function markNotificationAsRead(id) {
   const user = await getCurrentUser();
   if (!user) return;
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb) {
     try {
       await mutateWithTimeout({
@@ -209,7 +205,7 @@ export async function markAllNotificationsAsRead() {
   const user = await getCurrentUser();
   if (!user) return;
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb) {
     try {
       await mutateWithTimeout({
