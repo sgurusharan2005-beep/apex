@@ -14,6 +14,7 @@ import { getCurrentUser, getCurrentProfile, calculateProfileCompletion, getLocal
 import { calculateEloChange } from './elo.js';
 import { localDateStr, formatDateLabel, formatSlotLabel } from '../components.js';
 import { createNotification } from './notifications.js';
+import { assertCanPlay, getPlatformRules, isRuleRejection } from './account.js';
 
 const LOCAL_REQUESTS_KEY = 'apex_local_requests';
 const LOCAL_MATCHES_KEY = 'apex_local_matches';
@@ -40,6 +41,9 @@ export async function sendMatchRequest({ postId, posterId, sport, postDetails = 
   const user = await getCurrentUser();
   const profile = await getCurrentProfile();
   if (!user || !profile) throw new Error('Must be signed in to request a match.');
+
+  // Admin decisions: suspended / banned players can't send requests (DB trigger enforces too)
+  await assertCanPlay('send match requests');
 
   // Resolve poster + game details from the post itself (single source of truth)
   const sourcePost = getLocal('apex_local_posts').find((p) => p.id === postId) || null;
@@ -107,6 +111,17 @@ export async function sendMatchRequest({ postId, posterId, sport, postDetails = 
     throw new Error('Rate limit reached: Maximum 30 match requests per hour.');
   }
 
+  // Admin rule (Matchmaking → Engine settings): cap on open requests per player.
+  // A request only counts while it is younger than the admin's expiry window.
+  const rules = await getPlatformRules();
+  const expiryCutoff = Date.now() - rules.request_expiry_hours * 3600000;
+  const openMine = local.filter(
+    (r) => r.requester_id === user.id && r.status === 'pending' && new Date(r.created_at).getTime() > expiryCutoff
+  ).length;
+  if (openMine >= rules.max_pending_requests) {
+    throw new Error(`You already have ${openMine} open request${openMine === 1 ? '' : 's'} (limit ${rules.max_pending_requests}). Wait for replies or cancel one first.`);
+  }
+
   const reqRecord = {
     id: `req-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
     post_id: postId,
@@ -148,6 +163,7 @@ export async function sendMatchRequest({ postId, posterId, sport, postDetails = 
       if (error) throw error;
       if (data) reqRecord.id = data.id;
     } catch (e) {
+      if (isRuleRejection(e)) throw new Error(e.message);
       console.warn('[APEX Matches] Remote request insert warning, saving locally:', e);
     }
   }

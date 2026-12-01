@@ -25,12 +25,15 @@ import { showLoginSheet } from '../auth/login-sheet.js';
 import { showProfileSetup } from '../auth/profile-setup.js';
 import { getMatches } from '../services/matches.js';
 import { renderMyBookings } from './turf-booking.js';
+import { getAccountStanding } from '../services/account.js';
 
 export async function renderProfileView(container) {
   const sports = getAllSports();
   const user = await getCurrentUser();
   const profile = user ? await getCurrentProfile(true) : null;
   const isGuest = !user;
+  // Verification is granted by an APEX admin (not the same as a complete profile)
+  const standing = user ? await getAccountStanding({ force: true }) : null;
   const completion = profile ? calculateProfileCompletion(profile) : 0;
   const isIncomplete = user && completion < 100;
 
@@ -125,6 +128,7 @@ export async function renderProfileView(container) {
             <div style="display: flex; align-items: center; gap: 6px;">
               <h3 style="font-size: 1.2rem;">${esc(profile?.full_name || (isGuest ? 'Guest Player' : 'Player'))}</h3>
               ${completion >= 100 ? renderCheckMark(18) : ''}
+              ${standing?.verified ? '<span class="verified-pill" title="Verified by the APEX team">✓ Verified</span>' : ''}
             </div>
             
             ${isGuest ? `

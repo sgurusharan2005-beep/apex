@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta name="theme-color" content="#14234F">
+  <title>APEX Admin</title>
+  <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="preload" href="fonts/space-grotesk-600.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/admin.css">
+</head>
+<body>
+  <div id="app" aria-live="polite"></div>
+  <noscript><p style="padding:24px">The APEX admin console needs JavaScript.</p></noscript>
+
+  <!-- Admin's own runtime config (anon key only) + Supabase client -->
+  <script src="js/env.js"></script>
+  <script src="js/vendor/supabase.js"></script>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

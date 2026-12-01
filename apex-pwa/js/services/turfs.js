@@ -5,113 +5,30 @@
  * - Hourly slot availability per turf, date and sport (court capacity aware)
  * - Book, list and cancel bookings with a short booking code
  *
- * Demo mode: bookings are stored in this browser (localStorage), like the rest
- * of the demo. The matching Supabase schema is in sql/phase6_turf_bookings.sql.
- * Payment is "pay at venue" for now; online payment is a later phase.
+ * Demo mode: venues come from js/turf-catalog.js and bookings are stored in
+ * this browser (localStorage), like the rest of the demo.
+ *
+ * Live mode (Supabase configured): venues come from the `turfs` table, so
+ * changes made in the admin console (price, courts, hours, closing a venue)
+ * reach players. Bookings go through rpc_book_turf (row-locked capacity check)
+ * and availability through rpc_turf_availability (migration 03). Admins see and
+ * cancel the same rows. Payment is "pay at venue" for now.
  */
 
 import { getCurrentUser } from '../auth.js';
+import { getSupabase } from '../db.js';
+import { assertCanPlay } from './account.js';
 import { localDateStr } from '../components.js';
 import { createNotification } from './notifications.js';
+import { TURFS } from '../turf-catalog.js';
 
 const LOCAL_BOOKINGS_KEY = 'apex_local_turf_bookings';
 
 export const OPEN_HOUR = 6; // first slot 06:00
 export const CLOSE_HOUR = 22; // last slot starts 21:00
 
-/**
- * Partner venues (fictional demo listings)
- */
-export const TURFS = [
-  {
-    id: 'turf-adyar-smash',
-    name: 'Smash Arena',
-    area: 'Adyar',
-    sports: ['badminton', 'tabletennis'],
-    pricePerHour: 350,
-    courts: 4,
-    rating: 4.7,
-    surface: 'Wooden indoor courts',
-    amenities: ['AC', 'Parking', 'Racket rental', 'Showers']
-  },
-  {
-    id: 'turf-guindy-ace',
-    name: 'Ace Tennis Centre',
-    area: 'Guindy',
-    sports: ['tennis'],
-    pricePerHour: 600,
-    courts: 3,
-    rating: 4.6,
-    surface: 'Synthetic hard court',
-    amenities: ['Floodlights', 'Parking', 'Ball machine']
-  },
-  {
-    id: 'turf-velachery-paddle',
-    name: 'Paddle Hub',
-    area: 'Velachery',
-    sports: ['pickleball', 'tennis'],
-    pricePerHour: 450,
-    courts: 3,
-    rating: 4.5,
-    surface: 'Cushioned acrylic',
-    amenities: ['Floodlights', 'Paddle rental', 'Cafe']
-  },
-  {
-    id: 'turf-annanagar-wall',
-    name: 'Strike & Spare Bowling Lounge',
-    area: 'Anna Nagar',
-    sports: ['bowling'],
-    pricePerHour: 400,
-    courts: 4,
-    rating: 4.8,
-    surface: 'Hardwood 10-pin bowling lanes',
-    amenities: ['AC', 'Shoe rental', 'Cafe']
-  },
-  {
-    id: 'turf-tnagar-spin',
-    name: 'Spin Point TT Academy',
-    area: 'T. Nagar',
-    sports: ['tabletennis'],
-    pricePerHour: 200,
-    courts: 6,
-    rating: 4.4,
-    surface: 'ITTF tables, sprung floor',
-    amenities: ['AC', 'Bat rental', 'Coaching']
-  },
-  {
-    id: 'turf-adyar-cue',
-    name: 'Cue Masters Lounge',
-    area: 'Adyar',
-    sports: ['snooker'],
-    pricePerHour: 300,
-    courts: 5,
-    rating: 4.6,
-    surface: 'Full-size snooker tables',
-    amenities: ['AC', 'Cafe', 'Parking']
-  },
-  {
-    id: 'turf-omr-multisport',
-    name: 'OMR Multi-Sport Dome',
-    area: 'OMR',
-    sports: ['badminton', 'bowling', 'pickleball'],
-    pricePerHour: 380,
-    courts: 6,
-    rating: 4.5,
-    surface: 'Indoor dome, mixed courts',
-    amenities: ['AC', 'Parking', 'Showers', 'Cafe']
-  },
-  {
-    id: 'turf-guindy-shuttle',
-    name: 'Shuttle Republic',
-    area: 'Guindy',
-    sports: ['badminton'],
-    pricePerHour: 300,
-    courts: 5,
-    rating: 4.3,
-    surface: 'Synthetic mat courts',
-    amenities: ['Parking', 'Shuttle sales']
-  }
-];
+// Venue catalogue lives in a pure module so the admin console can share it
+export { TURFS };
 
 function readBookings() {
   try {
@@ -139,18 +56,83 @@ export function formatHourSlot(slot) {
   return a.ampm === b.ampm ? `${a.hr}–${b.hr} ${b.ampm}` : `${a.hr} ${a.ampm}–${b.hr} ${b.ampm}`;
 }
 
+// ---------------------------------------------------------------- live venues
+let liveTurfs = null; // venues from the turfs table (live mode)
+const liveLoad = new Map(); // "turfId|date" -> { [hour]: confirmed bookings }
+const liveMine = new Set(); // "turfId|date|hour" booked by me
+
+const fromRow = (t) => ({
+  id: t.id,
+  name: t.name,
+  area: t.area,
+  sports: t.sports || [],
+  pricePerHour: Number(t.price_per_hour),
+  courts: Number(t.courts),
+  rating: Number(t.rating ?? 4.5),
+  surface: t.surface || '',
+  amenities: t.amenities || [],
+  openHour: t.open_hour ?? OPEN_HOUR,
+  closeHour: t.close_hour ?? CLOSE_HOUR
+});
+
+const catalog = () => liveTurfs || TURFS;
+
+/**
+ * Live mode: load venues managed in the admin console. Call before rendering
+ * venue lists. Falls back to the built-in catalogue if the table is empty or
+ * unreachable, so the page never goes blank.
+ */
+export async function primeTurfs() {
+  const sb = getSupabase();
+  if (!sb) return catalog();
+  try {
+    const { data, error } = await sb
+      .from('turfs')
+      .select('id, name, area, sports, price_per_hour, courts, rating, surface, amenities, open_hour, close_hour')
+      .eq('is_active', true)
+      .order('name');
+    if (!error && Array.isArray(data) && data.length) liveTurfs = data.map(fromRow);
+  } catch (e) {
+    console.warn('[APEX Turfs] Could not load venues, using built-in list:', e);
+  }
+  return catalog();
+}
+
+/** Live mode: real booked-court counts for a turf over a date range (inclusive) */
+export async function primeAvailability(turfId, fromDate, toDate) {
+  const sb = getSupabase();
+  if (!sb) return;
+  const { data, error } = await sb.rpc('rpc_turf_availability', { p_turf_id: turfId, p_from: fromDate, p_to: toDate });
+  if (error) throw new Error(error.message || 'Could not load availability.');
+  for (const key of [...liveLoad.keys()]) {
+    const d = key.split('|')[1];
+    if (key.startsWith(`${turfId}|`) && d >= fromDate && d <= toDate) liveLoad.delete(key);
+  }
+  for (const key of [...liveMine]) {
+    const d = key.split('|')[1];
+    if (key.startsWith(`${turfId}|`) && d >= fromDate && d <= toDate) liveMine.delete(key);
+  }
+  (data || []).forEach((r) => {
+    const key = `${turfId}|${String(r.booking_date).slice(0, 10)}`;
+    const day = liveLoad.get(key) || {};
+    day[r.slot_hour] = Number(r.booked) || 0;
+    liveLoad.set(key, day);
+    if (r.mine) liveMine.add(`${key}|${r.slot_hour}`);
+  });
+}
+
 export function getTurfs({ sport = 'all', area = 'all' } = {}) {
-  return TURFS.filter(
+  return catalog().filter(
     (t) => (sport === 'all' || t.sports.includes(sport)) && (area === 'all' || t.area === area)
   );
 }
 
 export function getTurfById(id) {
-  return TURFS.find((t) => t.id === id) || null;
+  return catalog().find((t) => t.id === id) || null;
 }
 
 export function getTurfAreas() {
-  return [...new Set(TURFS.map((t) => t.area))];
+  return [...new Set(catalog().map((t) => t.area))];
 }
 
 /**
@@ -174,22 +156,26 @@ export function getAvailability(turfId, date) {
   if (!turf) return [];
   const today = localDateStr();
   const nowHour = new Date().getHours();
-  const bookings = readBookings().filter((b) => b.turf_id === turfId && b.date === date && b.status === 'confirmed');
+  const live = Boolean(getSupabase());
+  const bookings = live ? [] : readBookings().filter((b) => b.turf_id === turfId && b.date === date && b.status === 'confirmed');
+  const liveDay = liveLoad.get(`${turfId}|${date}`) || {};
   const me = getCachedUserId();
 
   const slots = [];
-  for (let hour = OPEN_HOUR; hour < CLOSE_HOUR; hour++) {
+  for (let hour = turf.openHour ?? OPEN_HOUR; hour < (turf.closeHour ?? CLOSE_HOUR); hour++) {
     const slot = `${String(hour).padStart(2, '0')}:00`;
-    const appBooked = bookings.filter((b) => b.slot === slot).length;
-    const others = Math.max(0, Math.min(turf.courts - 1, externalLoad(turfId, date, hour)));
-    const left = Math.max(0, turf.courts - appBooked - others);
+    // Live: real confirmed bookings from every player. Demo: this browser + a simulated load.
+    const taken = live
+      ? liveDay[hour] || 0
+      : bookings.filter((b) => b.slot === slot).length + Math.max(0, Math.min(turf.courts - 1, externalLoad(turfId, date, hour)));
+    const left = Math.max(0, turf.courts - taken);
     const past = date < today || (date === today && hour <= nowHour);
     slots.push({
       slot,
       label: formatHourSlot(slot),
       left,
       past,
-      mine: Boolean(me && bookings.some((b) => b.slot === slot && b.user_id === me)),
+      mine: live ? liveMine.has(`${turfId}|${date}|${hour}`) : Boolean(me && bookings.some((b) => b.slot === slot && b.user_id === me)),
       available: !past && left > 0
     });
   }
@@ -221,6 +207,7 @@ function bookingCode() {
 export async function createBooking({ turfId, sport, date, slot }) {
   const user = await getCurrentUser();
   if (!user) throw new Error('Please sign in to book a turf.');
+  await assertCanPlay('book turfs');
 
   const turf = getTurfById(turfId);
   if (!turf) throw new Error('This turf is no longer available.');
@@ -234,6 +221,23 @@ export async function createBooking({ turfId, sport, date, slot }) {
   if (!slotInfo) throw new Error('Please pick a valid time slot.');
   if (slotInfo.past) throw new Error('That time slot has already started.');
   if (slotInfo.left <= 0) throw new Error('That slot just got fully booked. Please pick another time.');
+
+  // Live: the database is authoritative (capacity lock, opening hours, restrictions)
+  const sb = getSupabase();
+  if (sb) {
+    const { data, error } = await sb.rpc('rpc_book_turf', { p_turf_id: turfId, p_sport: sport, p_date: date, p_hour: Number(String(slot).slice(0, 2)) });
+    if (error) throw new Error(error.message || 'Booking failed. Please try again.');
+    const booking = fromBookingRow(data, turf);
+    await primeAvailability(turfId, date, date).catch(() => {});
+    await createNotification({
+      userId: user.id,
+      type: 'booking_confirmed',
+      title: 'Turf booked ✅',
+      body: `${turf.name}, ${turf.area} · ${date} · ${formatHourSlot(slot)} · code ${booking.code}`,
+      data: { booking_id: booking.id }
+    });
+    return booking;
+  }
 
   const all = readBookings();
   const clash = all.find(
@@ -274,13 +278,46 @@ export async function createBooking({ turfId, sport, date, slot }) {
   return booking;
 }
 
+/** turf_bookings row -> the shape the views use */
+function fromBookingRow(r, turf = null) {
+  const t = turf || getTurfById(r.turf_id) || {};
+  return {
+    id: r.id,
+    code: r.code,
+    user_id: r.user_id,
+    turf_id: r.turf_id,
+    turf_name: r.turfs?.name || t.name || r.turf_id,
+    turf_area: r.turfs?.area || t.area || '',
+    sport: r.sport,
+    date: String(r.booking_date).slice(0, 10),
+    slot: `${String(r.slot_hour).padStart(2, '0')}:00`,
+    price: r.price,
+    payment: r.payment,
+    status: r.status,
+    created_at: r.created_at,
+    cancelled_at: r.cancelled_at || null
+  };
+}
+
+async function readMyBookings(userId) {
+  const sb = getSupabase();
+  if (!sb) return readBookings().filter((b) => b.user_id === userId);
+  const { data, error } = await sb
+    .from('turf_bookings')
+    .select('id, code, user_id, turf_id, sport, booking_date, slot_hour, price, payment, status, created_at, cancelled_at, turfs(name, area)')
+    .eq('user_id', userId)
+    .order('booking_date', { ascending: false })
+    .limit(200);
+  if (error) throw new Error(error.message || 'Could not load your bookings.');
+  return (data || []).map((r) => fromBookingRow(r));
+}
+
 export async function getMyBookings() {
   const user = await getCurrentUser();
   if (!user) return { upcoming: [], past: [] };
   const today = localDateStr();
   const nowHour = new Date().getHours();
-  const mine = readBookings()
-    .filter((b) => b.user_id === user.id)
+  const mine = (await readMyBookings(user.id))
     .sort((a, b) => (a.date + a.slot).localeCompare(b.date + b.slot));
   const isUpcoming = (b) =>
     b.status === 'confirmed' && (b.date > today || (b.date === today && Number(b.slot.slice(0, 2)) > nowHour));
@@ -293,8 +330,9 @@ export async function getMyBookings() {
 export async function cancelBooking(bookingId) {
   const user = await getCurrentUser();
   if (!user) throw new Error('Please sign in.');
-  const all = readBookings();
-  const b = all.find((x) => x.id === bookingId);
+  const sb = getSupabase();
+  const all = sb ? [] : readBookings();
+  const b = sb ? (await readMyBookings(user.id)).find((x) => x.id === bookingId) : all.find((x) => x.id === bookingId);
   if (!b) throw new Error('Booking not found.');
   if (b.user_id !== user.id) throw new Error('You can only cancel your own bookings.');
   if (b.status !== 'confirmed') throw new Error('This booking is already cancelled.');
@@ -304,6 +342,12 @@ export async function cancelBooking(bookingId) {
   }
   b.status = 'cancelled';
   b.cancelled_at = new Date().toISOString();
+  if (sb) {
+    // RLS: players may only flip their own booking to 'cancelled'
+    const { error } = await sb.from('turf_bookings').update({ status: 'cancelled', cancelled_at: b.cancelled_at }).eq('id', bookingId).eq('user_id', user.id);
+    if (error) throw new Error(error.message || 'Could not cancel. Please try again.');
+    return b;
+  }
   saveBookings(all);
   return b;
 }
