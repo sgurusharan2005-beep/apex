@@ -615,7 +615,7 @@ BEGIN
 
   v_pct := public.calculate_partner_completion(v_uid);
   IF v_pct < 100 THEN
-    RAISE EXCEPTION 'Registration must be 100%% complete before submission (currently %%)', v_pct;
+    RAISE EXCEPTION 'Registration must be 100%% complete before submission (currently %%%)', v_pct;
   END IF;
 
   PERFORM set_config('apex.allow_partner_status_write', 'true', true);
