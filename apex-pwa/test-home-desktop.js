@@ -126,7 +126,7 @@ assert(homeJs.includes('Bala Roshini'), 'About APEX contains author "Bala Roshin
 assert(homeJs.includes('Rajavinothan M.R'), 'About APEX contains author "Rajavinothan M.R"');
 assert(homeJs.includes('Skill-based matching'), 'About APEX contains "Skill-based matching" card');
 assert(homeJs.includes('Elo rating'), 'About APEX contains "Elo rating" card');
-assert(homeJs.includes('Safe &amp; verified'), 'About APEX contains "Safe &amp; verified" card');
+assert(homeJs.includes('Can’t find a partner?'), 'About APEX contains "Can’t find a partner?" card');
 
 console.log('\n====================================================');
 console.log('--- TEST 4: Verifying js/app.js Navigation Wiring ---');

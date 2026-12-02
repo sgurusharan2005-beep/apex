@@ -169,11 +169,11 @@ export async function renderHomeView(container) {
         </div>
         <div class="about-card highlight">
           <div class="about-card-badge">02</div>
-          <div><h3>Elo rating</h3><p>Win to climb and unlock tougher opponents.</p></div>
+          <div><h3>Can’t find a partner?</h3><p>Post your game. Your next opponent is one tap away.</p></div>
         </div>
         <div class="about-card">
           <div class="about-card-badge">03</div>
-          <div><h3>Safe &amp; verified</h3><p>Phone OTP sign-in and private 1v1 chat.</p></div>
+          <div><h3>Elo rating</h3><p>Win to climb and unlock tougher opponents.</p></div>
         </div>
       </div>
 

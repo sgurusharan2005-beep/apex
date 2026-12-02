@@ -2287,6 +2287,12 @@ p {
 
 .about-header .chip {
   margin-bottom: 4px;
+  /* same green label as the other section headers */
+  background: var(--g);
+  color: var(--ink);
+  border: 1.5px solid var(--ink);
+  padding: 4px 12px;
+  box-shadow: 2px 2px 0 var(--ink);
 }
 
 .about-header h2 {
@@ -4706,17 +4712,18 @@ body:has(.modal-dialog.visible) .demo-mode-pill { display: none; }
    matching the hero and About APEX headers. */
 .section-kicker {
   display: inline-block;
-  background: var(--ink);
-  color: var(--g);
+  background: var(--g);
+  color: var(--ink);
+  border: 1.5px solid var(--ink);
   border-radius: 999px;
-  padding: 5px 12px;
+  padding: 4px 12px;
   font-family: var(--font-heading);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.2em;
   text-transform: uppercase;
   transform: rotate(-2deg);
-  box-shadow: 2px 2px 0 var(--g);
+  box-shadow: 2px 2px 0 var(--ink);
 }
 
 .section-title,
