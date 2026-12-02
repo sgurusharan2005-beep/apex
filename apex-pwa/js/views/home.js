@@ -28,7 +28,7 @@ const SPORTS_DATA = [
     id: 'badminton',
     name: 'Badminton',
     svg: '<circle cx="24" cy="39" r="5" class="a"/><path d="M20 35 13 9M28 35l7-26M24 34V9M13 9Q24 3 35 9M16.5 22h15"/>',
-    gif: 'assets/sports/badminton.png',
+    gif: 'assets/sports/badminton.gif',
     cls: '',
     bg: 'var(--bg)'
   },
@@ -36,7 +36,7 @@ const SPORTS_DATA = [
     id: 'tennis',
     name: 'Tennis',
     svg: '<circle cx="24" cy="24" r="17"/><path class="a" d="M9 14q11 10 0 20M39 14q-11 10 0 20"/>',
-    gif: 'assets/sports/tennis.png',
+    gif: 'assets/sports/tennis.gif',
     cls: 'g',
     bg: 'var(--accent)'
   },
@@ -44,7 +44,7 @@ const SPORTS_DATA = [
     id: 'pickleball',
     name: 'Pickleball',
     svg: '<circle cx="24" cy="24" r="17"/><g class="a"><circle cx="24" cy="14" r="1.6"/><circle cx="16" cy="20" r="1.6"/><circle cx="32" cy="20" r="1.6"/><circle cx="24" cy="25" r="1.6"/><circle cx="15" cy="30" r="1.6"/><circle cx="33" cy="30" r="1.6"/><circle cx="24" cy="35" r="1.6"/></g>',
-    gif: 'assets/sports/pickleball.png',
+    gif: 'assets/sports/pickleball.gif',
     cls: 'k',
     bg: 'var(--text)'
   },
@@ -52,7 +52,7 @@ const SPORTS_DATA = [
     id: 'bowling',
     name: 'Bowling',
     svg: '<circle cx="16" cy="30" r="11"/><circle class="a" cx="13" cy="27" r="1.5"/><circle class="a" cx="17" cy="25" r="1.5"/><circle class="a" cx="16" cy="31" r="1.5"/><path d="M34 6a4 4 0 0 1 4 4c0 2.4-1.2 4.6-2 7l2 17a4 4 0 0 1-4 4h-2a4 4 0 0 1-4-4l2-17c-.8-2.4-2-4.6-2-7a4 4 0 0 1 4-4z"/><line x1="29" y1="16" x2="37" y2="16"/><line x1="29" y1="20" x2="37" y2="20"/>',
-    gif: 'assets/sports/bowling.png',
+    gif: 'assets/sports/bowling.gif',
     cls: 'g',
     bg: 'var(--accent)'
   },
@@ -60,7 +60,7 @@ const SPORTS_DATA = [
     id: 'tabletennis',
     name: 'Table Tennis',
     svg: '<circle cx="20" cy="20" r="12"/><path d="M29 29l9 10"/><circle class="a" cx="38" cy="11" r="3.5"/>',
-    gif: 'assets/sports/tabletennis.png',
+    gif: 'assets/sports/tabletennis.gif',
     cls: 'k',
     bg: 'var(--text)'
   },
@@ -68,7 +68,7 @@ const SPORTS_DATA = [
     id: 'snooker',
     name: 'Snooker',
     svg: '<circle cx="31" cy="31" r="9"/><circle class="a" cx="31" cy="31" r="3"/><path d="M6 6l13 13"/><circle cx="35" cy="12" r="5"/>',
-    gif: 'assets/sports/snooker.png',
+    gif: 'assets/sports/snooker.gif',
     cls: '',
     bg: 'var(--bg)'
   }
