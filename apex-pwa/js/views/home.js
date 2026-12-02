@@ -84,8 +84,7 @@ export async function renderHomeView(container) {
           <svg class="icon-2px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M3 9.5 5 4h14l2 5.5"/><path d="M3 9.5a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/><path d="M5 12.5V20h14v-7.5"/><path d="M10 20v-4h4v4"/>
           </svg>
-          <span class="hero-partner-full">Partner portal login</span>
-          <span class="hero-partner-short">Partner login</span>
+          <span>Partner login</span>
         </a>
       </div>
       <h1>Pick a sport, find <span>your player.</span></h1>

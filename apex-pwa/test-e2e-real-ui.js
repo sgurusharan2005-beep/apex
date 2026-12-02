@@ -126,10 +126,10 @@ async function run() {
     const A = await ctx.newPage();
     watchErrors(A, 'A', errors);
     await A.goto(BASE);
-    await A.waitForSelector('#btn-post-game');
+    await A.waitForSelector('#btn-header-post');
     await A.screenshot({ path: path.join(SHOTS, 'phone-01-home-guest.png') });
 
-    await A.click('#btn-post-game');
+    await A.click('#btn-header-post');
     await A.waitForSelector('#btn-quick-test');
     await A.screenshot({ path: path.join(SHOTS, 'phone-02-login-sheet.png') });
     check(await A.isVisible('.demo-account-chip'), 'Login sheet shows demo quick-pick accounts');

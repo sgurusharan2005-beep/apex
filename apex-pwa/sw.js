@@ -1,6 +1,6 @@
 // APEX Service Worker
 // Cache-first for offline app shell, network-first for dynamic requests with fallback to offline.html
-const CACHE_NAME = 'apex-shell-v16';
+const CACHE_NAME = 'apex-shell-v17';
 
 // Every module the app imports at boot must be listed, otherwise an offline
 // cold start fails. Demo-only modules (auth/demo-adapter.js, demo-seed.js) are
@@ -102,7 +102,7 @@ self.addEventListener('fetch', (event) => {
   // For app navigation requests (HTML pages)
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch(req).catch(() => {
+      fetch(req, { cache: 'no-cache' }).catch(() => {
         return caches.match('./index.html').then((match) => {
           return match || caches.match('./offline.html');
         });
@@ -111,10 +111,13 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Same-origin static assets: Network-first, fallback to cache
+  // Same-origin static assets: Network-first, fallback to cache.
+  // cache: 'no-cache' revalidates with the server every time, so a new
+  // deploy shows up on the next load instead of after the host's HTTP
+  // cache (10 min on GitHub Pages) expires.
   if (url.origin === location.origin) {
     event.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-cache' })
         .then((networkResponse) => {
           if (!networkResponse || networkResponse.status !== 200 || networkResponse.type !== 'basic') {
             return networkResponse;

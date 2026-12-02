@@ -80,6 +80,7 @@
 html {
   -webkit-text-size-adjust: 100%;
   background-color: var(--bg);
+  scroll-padding-top: var(--topbar-h, 64px); /* anchors land below the fixed top bar */
   overflow-x: hidden;
   overflow-x: clip; /* clip (unlike hidden) keeps the sticky topbar working */
   max-width: 100vw;
@@ -91,6 +92,7 @@ body {
   color: var(--text);
   line-height: 1.45;
   min-height: 100vh;
+  padding-top: var(--topbar-h, 64px);
   padding-bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom) + 16px);
   overflow-x: hidden;
   overflow-x: clip;
@@ -182,8 +184,12 @@ p {
 
 /* Header & Topbar: Fixed / Sticky at top for both mobile & desktop */
 .topbar {
-  position: sticky;
+  /* fixed (not sticky) so it stays put on every browser, whatever the page
+     overflow settings; body is padded by its measured height (--topbar-h) */
+  position: fixed;
   top: 0;
+  left: 0;
+  right: 0;
   z-index: 60;
   background-color: rgba(243, 246, 241, 0.96);
   backdrop-filter: blur(12px);
@@ -2291,7 +2297,8 @@ p {
   margin-bottom: 4px;
   /* same green label as the other section headers */
   background: var(--g);
-  color: var(--ink);
+  color: #fff;
+  text-shadow: 1px 1px 0 var(--ink);
   border: 1.5px solid var(--ink);
   padding: 4px 12px;
   box-shadow: 2px 2px 0 var(--ink);
@@ -2936,7 +2943,7 @@ p {
 .chat-header-bar {
   gap: 8px;
   position: sticky;
-  top: 62px;
+  top: var(--topbar-h, 62px);
   z-index: 5;
   background: rgba(243, 246, 241, 0.97);
   -webkit-backdrop-filter: blur(8px);
@@ -4715,7 +4722,8 @@ body:has(.modal-dialog.visible) .demo-mode-pill { display: none; }
 .section-kicker {
   display: inline-block;
   background: var(--g);
-  color: var(--ink);
+  color: #fff;
+  text-shadow: 1px 1px 0 var(--ink);
   border: 1.5px solid var(--ink);
   border-radius: 999px;
   padding: 4px 12px;
@@ -4943,60 +4951,27 @@ body:has(.modal-dialog.visible) .demo-mode-pill { display: none; }
   text-shadow: 1px 1px 0 var(--ink);
 }
 
-/* Hero partner portal login (replaces the hero "Post a game" button) */
+/* Hero partner login (same slot and style as the old hero "Post a game") */
 .hero-partner-btn {
   text-decoration: none;
-  box-shadow: 3px 3px 0 var(--g);
 }
 .hero-partner-btn svg { width: 16px; height: 16px; }
-.hero-partner-short { display: none; }
-@media (max-width: 420px) {
-  .hero-partner-full { display: none; }
-  .hero-partner-short { display: inline; }
-}
 
-/* Mobile floating "Post a game", docked above the bottom nav like a cart bar */
-.post-fab { display: none; }
 
+/* Phones: "Post a game" is a round + icon in the top bar (cart-style),
+   sized and styled like the profile button next to it. */
 @media (max-width: 767px) {
-  .post-fab {
-    position: fixed;
-    right: 16px;
-    bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom) + 12px);
-    z-index: 55; /* above content + bottom nav, below sheets/modals */
-    display: inline-flex;
-    align-items: center;
-    gap: 10px;
-    padding: 8px 18px 8px 8px;
-    background: var(--ink);
-    color: #fff;
-    border: 2px solid var(--ink);
-    border-radius: 999px;
-    box-shadow: 3px 3px 0 var(--g);
-    font-family: var(--font-heading);
-    font-size: 0.92rem;
-    font-weight: 700;
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-  }
-  .post-fab:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--g); }
-  .post-fab-plus {
-    display: grid;
-    place-items: center;
-    width: 30px;
-    height: 30px;
+  #btn-header-post {
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    gap: 0;
+    justify-content: center;
     border-radius: 50%;
-    background: var(--g);
-    color: var(--ink);
+    border: 2.5px solid var(--ink);
+    box-shadow: 3px 3px 0 var(--g);
+    flex-shrink: 0;
   }
-  .post-fab-plus svg { width: 16px; height: 16px; }
-
-  /* Chat has its own input bar at the bottom */
-  body[data-route="chat-detail"] .post-fab { display: none; }
-
-  /* The floating button replaces the header "+" on phones */
-  #btn-header-post { display: none; }
-
-  /* Room so the button never covers the last content */
-  body { padding-bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom) + 72px); }
+  #btn-header-post svg { width: 18px !important; height: 18px !important; }
+  #btn-header-post .header-post-text { display: none; }
 }
