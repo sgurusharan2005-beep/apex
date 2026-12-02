@@ -92,7 +92,12 @@ self.addEventListener('fetch', (event) => {
 
   // The admin console and partner portal are separate apps. When served from one origin,
   // never cache them or answer them with the player shell.
-  if (url.origin === location.origin && (url.pathname.startsWith('/admin') || url.pathname.startsWith('/apex-partner'))) return;
+  // Resolve against the SW scope so this also works when hosted under a
+  // sub-path (e.g. GitHub Pages serves the app at /<repo>/).
+  const scopePath = new URL(self.registration.scope).pathname;
+  if (url.origin === location.origin && (
+    url.pathname.startsWith('/admin') || url.pathname.startsWith(scopePath + 'admin') ||
+    url.pathname.startsWith('/apex-partner') || url.pathname.startsWith(scopePath + 'apex-partner'))) return;
 
   // For app navigation requests (HTML pages)
   if (req.mode === 'navigate') {
