@@ -4905,7 +4905,7 @@ body:has(.modal-dialog.visible) .demo-mode-pill { display: none; }
   .post-plus-fab {
     position: fixed;
     left: 50%;
-    bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom) + 10px);
+    bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom) + 16px);
     transform: translateX(-50%);
     z-index: 55; /* above page + bottom nav, below sheets and modals */
     display: grid;
@@ -4917,12 +4917,13 @@ body:has(.modal-dialog.visible) .demo-mode-pill { display: none; }
     color: #fff;
     border: 2px solid var(--ink);
     border-radius: 14px;
-    box-shadow: 3px 3px 0 var(--g);
+    /* even green ring all round + small ink offset shadow (card style) */
+    box-shadow: 0 0 0 3px var(--g), 3px 3px 0 3px var(--ink);
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
   }
   .post-plus-fab svg { width: 20px; height: 20px; }
-  .post-plus-fab:active { transform: translate(calc(-50% + 2px), 2px); box-shadow: 1px 1px 0 var(--g); }
+  .post-plus-fab:active { transform: translate(calc(-50% + 2px), 2px); box-shadow: 0 0 0 3px var(--g), 1px 1px 0 3px var(--ink); }
 
   body[data-route="chat-detail"] .post-plus-fab { display: none; }
 
