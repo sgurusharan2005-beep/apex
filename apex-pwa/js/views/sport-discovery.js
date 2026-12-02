@@ -17,7 +17,7 @@ import { esc, renderAvatar, renderSkeletonList, renderEmptyState, renderErrorSta
 import { getCurrentUser } from '../auth.js';
 import { showLoginSheet } from '../auth/login-sheet.js';
 import { getPostsBySport, cancelPost, subscribeToSportPosts, getPostById } from '../services/posts.js';
-import { sendMatchRequest } from '../services/matches.js';
+import { requestMatch } from '../services/matches.js';
 import { showNotificationToast, showToast } from '../services/notifications.js';
 import { getRequestsInbox } from '../services/matches.js';
 import { showPostGameModal } from './post-game.js';
@@ -252,14 +252,11 @@ export async function renderSportDiscoveryView(container, sportId) {
         const sportKey = btn.getAttribute('data-sport');
         const card = btn.closest('.post-discovery-card');
 
+        // requestMatch also looks the post up in Supabase when it isn't in
+        // this phone's cache (posts made on another player's phone)
         const send = async () => {
           const post = getPostById(postId);
-          await sendMatchRequest({
-            postId,
-            posterId: post?.user_id,
-            sport: sportKey,
-            postDetails: post ? { place: post.place, scheduled_date: post.scheduled_date, time_slot: post.time_slot } : {}
-          });
+          await requestMatch(postId, sportKey, post?.user_id || null);
         };
 
         if (!user) {
@@ -268,7 +265,9 @@ export async function renderSportDiscoveryView(container, sportId) {
             onComplete: async () => {
               const me = await getCurrentUser();
               const post = getPostById(postId);
-              if (me && post && post.user_id !== me.id) {
+              // post may be missing from the cache; requestMatch fetches it
+              // and itself refuses requests to your own post
+              if (me && (!post || post.user_id !== me.id)) {
                 try {
                   await send();
                   showNotificationToast({ title: 'Match request sent! 🏸', body: 'The poster has been notified.', actionHash: '#/matches?tab=requests' });

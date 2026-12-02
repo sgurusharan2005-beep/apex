@@ -43,6 +43,23 @@ function saveLocalPosts(posts) {
 }
 
 /**
+ * Keep posts loaded from Supabase in the local cache. Request/cancel flows
+ * look posts up there, and posts made on another player's phone would
+ * otherwise be missing.
+ */
+function cacheRemotePosts(posts) {
+  if (!Array.isArray(posts) || !posts.length) return;
+  const local = getLocalPosts();
+  posts.forEach((post) => {
+    if (!post?.id) return;
+    const i = local.findIndex((x) => x.id === post.id);
+    if (i === -1) local.push(post);
+    else local[i] = { ...local[i], ...post };
+  });
+  saveLocalPosts(local);
+}
+
+/**
  * Filter out expired posts (scheduled_date < today)
  */
 export function isPostExpired(post) {
@@ -142,6 +159,7 @@ export async function getRecentPosts(limit = 10) {
 
     if (Array.isArray(data) && data.length > 0) {
       const sanitized = data.map((p) => formatPostData(p));
+      cacheRemotePosts(sanitized);
       return { posts: sanitized, fromCache, cachedAt };
     }
   }
@@ -220,6 +238,7 @@ export async function getPostsBySport({
 
     if (!error && Array.isArray(data)) {
       const posts = data.map((p) => formatPostData(p));
+      cacheRemotePosts(posts);
       return {
         posts,
         hasMore: data.length === pageSize,
