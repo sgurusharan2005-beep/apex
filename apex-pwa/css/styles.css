@@ -4746,3 +4746,57 @@ body:has(.modal-dialog.visible) .demo-mode-pill { display: none; }
   border-radius: 3px;
   z-index: -1;
 }
+
+/* About APEX on phones: one compact strip, minimal scrolling.
+   Three points side by side as small tiles; descriptions and lead hidden
+   (titles say it), credits on one small line. */
+@media (max-width: 767px) {
+  .about-apex-section {
+    margin: 24px 0 16px;
+    padding: 14px 12px 12px;
+    border-radius: 18px;
+  }
+  .about-header h2 {
+    font-size: 18px;
+    margin: 6px 0 0;
+  }
+  .about-lead,
+  .about-card p {
+    display: none;
+  }
+  .about-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin: 12px 0 10px;
+  }
+  .about-card {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 8px;
+    border-radius: 12px;
+    box-shadow: 2px 2px 0 var(--ink);
+  }
+  .about-card.highlight {
+    box-shadow: 2px 2px 0 var(--g);
+  }
+  .about-card-badge {
+    width: 22px;
+    height: 22px;
+    font-size: 10px;
+  }
+  .about-card h3 {
+    font-size: 12px;
+    line-height: 1.25;
+    margin: 0;
+  }
+  .about-team {
+    gap: 2px 6px;
+  }
+  .team-label {
+    font-size: 9px;
+  }
+  .team-names {
+    font-size: 11px;
+  }
+}
