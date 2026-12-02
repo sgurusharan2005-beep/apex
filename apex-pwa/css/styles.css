@@ -4818,69 +4818,6 @@ body:has(.modal-dialog.visible) .demo-mode-pill { display: none; }
   }
 }
 
-/* "Own a venue?" partner entry below the turf preview: dark ink strip,
-   the counterpart of the green "Your next booking" strip. */
-.partner-cta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 16px;
-  padding: 12px 14px;
-  background: var(--ink);
-  color: #fff;
-  border: 2px solid var(--ink);
-  border-radius: var(--radius-md);
-  box-shadow: 3px 3px 0 var(--accent);
-  text-decoration: none;
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
-}
-
-.partner-cta:hover,
-.partner-cta:focus-visible {
-  transform: translate(-1px, -1px);
-  box-shadow: 4px 4px 0 var(--accent);
-}
-
-.partner-cta-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.partner-cta-kicker {
-  font-family: var(--font-heading);
-  font-size: 0.62rem;
-  font-weight: 700;
-  letter-spacing: 0.16em;
-  color: var(--accent);
-}
-
-.partner-cta-text strong {
-  font-family: var(--font-heading);
-  font-size: 0.92rem;
-  font-weight: 700;
-}
-
-.partner-cta-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  flex-shrink: 0;
-  padding: 6px 8px 6px 12px;
-  background: var(--accent);
-  color: var(--ink);
-  border: 1.5px solid var(--ink);
-  border-radius: 999px;
-  font-family: var(--font-heading);
-  font-size: 0.78rem;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.partner-cta-btn svg { width: 14px; height: 14px; }
-
 /* Partner entry inside the phone sign-in sheet */
 .partner-signin-line {
   margin: 14px 0 0;
@@ -4958,20 +4895,54 @@ body:has(.modal-dialog.visible) .demo-mode-pill { display: none; }
 .hero-partner-btn svg { width: 16px; height: 16px; }
 
 
-/* Phones: "Post a game" is a round + icon in the top bar (cart-style),
-   sized and styled like the profile button next to it. */
+/* Phones: small black "+" (Post a game) docked above the bottom nav,
+   centred between Matches and Messages. Replaces the header button. */
+.post-plus-fab { display: none; }
+
 @media (max-width: 767px) {
-  #btn-header-post {
-    width: 40px;
-    height: 40px;
+  #btn-header-post { display: none; }
+
+  .post-plus-fab {
+    position: fixed;
+    left: 50%;
+    bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom) + 10px);
+    transform: translateX(-50%);
+    z-index: 55; /* above page + bottom nav, below sheets and modals */
+    display: grid;
+    place-items: center;
+    width: 46px;
+    height: 46px;
     padding: 0;
-    gap: 0;
-    justify-content: center;
-    border-radius: 50%;
-    border: 2.5px solid var(--ink);
+    background: var(--ink);
+    color: #fff;
+    border: 2px solid var(--ink);
+    border-radius: 14px;
     box-shadow: 3px 3px 0 var(--g);
-    flex-shrink: 0;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
   }
-  #btn-header-post svg { width: 18px !important; height: 18px !important; }
-  #btn-header-post .header-post-text { display: none; }
+  .post-plus-fab svg { width: 20px; height: 20px; }
+  .post-plus-fab:active { transform: translate(calc(-50% + 2px), 2px); box-shadow: 1px 1px 0 var(--g); }
+
+  body[data-route="chat-detail"] .post-plus-fab { display: none; }
+
+  /* room so the last content isn't hidden behind the "+" */
+  body { padding-bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom) + 64px); }
+}
+
+/* Section labels (FIND YOUR MATCH, DISCOVERY, PARTNER VENUES, WHY APEX):
+   body font so the letters sit centred, slightly bigger box. */
+.hero-top-row .chip,
+.about-header .chip,
+.section-kicker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-body);
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  line-height: 1;
+  padding: 8px 16px;
+  text-transform: uppercase;
 }

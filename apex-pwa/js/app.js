@@ -67,6 +67,8 @@ function handleRoute() {
   const segments = hash.split('/');
   const baseRoute = segments[0];
   const container = document.getElementById('app-content') || $appContent;
+  // Lets CSS hide the floating "+" inside an open chat (it has its own input bar)
+  document.body.dataset.route = (baseRoute === 'chat' || baseRoute === 'messages') && segments[1] ? 'chat-detail' : (baseRoute || 'home');
 
   if (container) {
     if (baseRoute === 'sport') {
@@ -264,6 +266,11 @@ function initDesktopNavigation() {
       showPostGameModal({ onComplete: () => handleRoute() });
     });
   }
+
+  // Phones: small "+" above the bottom nav
+  document.getElementById('btn-post-game')?.addEventListener('click', () => {
+    showPostGameModal({ onComplete: () => handleRoute() });
+  });
 }
 
 /**

@@ -95,7 +95,7 @@ async function runDemoOtpTests() {
     await page.reload({ waitUntil: 'networkidle' });
 
     // 2. Open login sheet via "+ Post a game"
-    await page.click('#btn-header-post');
+    await page.click('#btn-post-game');
     await page.waitForSelector('.bottom-sheet.visible', { timeout: 3000 });
     console.log('2. Login sheet opened.');
 
