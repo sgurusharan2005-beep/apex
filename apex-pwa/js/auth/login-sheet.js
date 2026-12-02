@@ -10,7 +10,7 @@
 
 import { config } from '../config.js';
 import { icons } from '../icons.js';
-import { esc } from '../components.js';
+import { esc, partnerPortalUrl } from '../components.js';
 import { sendOtp, verifyOtp, getCurrentProfile, calculateProfileCompletion, normalizePhoneNumber, getAuthAdapter, TEST_PHONE_NUMBERS } from '../auth.js';
 import { showProfileSetup } from './profile-setup.js';
 
@@ -207,6 +207,10 @@ function renderStep1(container, pendingActionDesc = 'continue') {
           ${icons.chevronRight}
         </button>
       </form>
+
+      <p class="partner-signin-line">
+        Own a venue? <a href="${partnerPortalUrl()}">Sign in as a venue partner</a>
+      </p>
     </div>
   `;
 
@@ -261,7 +265,15 @@ function renderStep1(container, pendingActionDesc = 'continue') {
       renderStep2(container);
     } catch (err) {
       isSendingOtp = false;
-      errorEl.textContent = err.message || 'Failed to send OTP. Please check the number and try again.';
+      // Provider errors (e.g. Twilio account misconfigured) are not useful to
+      // players and leak internals, so show a plain message instead.
+      const raw = String(err?.message || '');
+      console.error('[APEX Login] sendOtp failed:', raw);
+      errorEl.textContent = /provider|twilio|sms/i.test(raw)
+        ? "We couldn't send the SMS code right now. Please try again in a little while."
+        : /rate|too many|seconds/i.test(raw)
+          ? 'Too many attempts. Please wait a minute and try again.'
+          : raw || 'Failed to send OTP. Please check the number and try again.';
       sendBtn.disabled = false;
       sendBtn.innerHTML = `<span>Send OTP</span> ${icons.chevronRight}`;
     }

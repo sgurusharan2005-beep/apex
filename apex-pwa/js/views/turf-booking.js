@@ -12,6 +12,7 @@
 import { icons } from '../icons.js';
 import {
   esc,
+  partnerPortalUrl,
   localDateStr,
   formatDateLabel,
   formatSlotLabel,
@@ -287,6 +288,14 @@ export async function renderTurfSection(mount) {
     <div class="turf-mini-grid">
       ${preview.map(renderTurfMini).join('')}
     </div>
+
+    <a href="${partnerPortalUrl()}" class="partner-cta" aria-label="Own a venue? Sign in to the APEX Partner Portal">
+      <span class="partner-cta-text">
+        <span class="partner-cta-kicker">OWN A VENUE?</span>
+        <strong>List your courts on APEX</strong>
+      </span>
+      <span class="partner-cta-btn">Partner sign in ${icons.chevronRight}</span>
+    </a>
   `;
 
   mount.querySelectorAll('.turf-mini').forEach((box) => {

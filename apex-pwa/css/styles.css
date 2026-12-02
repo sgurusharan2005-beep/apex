@@ -4800,3 +4800,85 @@ body:has(.modal-dialog.visible) .demo-mode-pill { display: none; }
     font-size: 11px;
   }
 }
+
+/* "Own a venue?" partner entry below the turf preview: dark ink strip,
+   the counterpart of the green "Your next booking" strip. */
+.partner-cta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 12px 14px;
+  background: var(--ink);
+  color: #fff;
+  border: 2px solid var(--ink);
+  border-radius: var(--radius-md);
+  box-shadow: 3px 3px 0 var(--accent);
+  text-decoration: none;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.partner-cta:hover,
+.partner-cta:focus-visible {
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 var(--accent);
+}
+
+.partner-cta-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.partner-cta-kicker {
+  font-family: var(--font-heading);
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: var(--accent);
+}
+
+.partner-cta-text strong {
+  font-family: var(--font-heading);
+  font-size: 0.92rem;
+  font-weight: 700;
+}
+
+.partner-cta-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  padding: 6px 8px 6px 12px;
+  background: var(--accent);
+  color: var(--ink);
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  font-family: var(--font-heading);
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.partner-cta-btn svg { width: 14px; height: 14px; }
+
+/* Partner entry inside the phone sign-in sheet */
+.partner-signin-line {
+  margin: 14px 0 0;
+  padding-top: 12px;
+  border-top: 1.5px dashed rgba(17, 21, 18, 0.18);
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.partner-signin-line a {
+  color: var(--ink);
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 3px;
+  text-underline-offset: 3px;
+}
