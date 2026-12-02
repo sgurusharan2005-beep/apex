@@ -154,50 +154,32 @@ export async function renderHomeView(container) {
     <!-- Turf & Court Booking -->
     <section class="turf-section" id="turf-booking-section" aria-label="Turf and court booking"></section>
 
-    <!-- About APEX Section (Visible in both Mobile and Desktop) -->
+    <!-- About APEX Section (compact: fits one screen on phone and desktop) -->
     <section class="about-apex-section" id="about-apex-section" aria-label="About APEX">
       <div class="about-header">
-        <span class="chip">WHY WE BUILT APEX</span>
-        <h2>Your game shouldn’t wait.<br><span>Discover. Match. Compete.</span></h2>
-        <p class="about-lead">
-          Despite the growing number of people eager to play sports, solo players struggle to find nearby partners with similar skill levels and matching schedules. APEX bridges this gap — transforming solo enthusiasts into active competitors through balanced 1v1 matchmaking.
-        </p>
+        <span class="chip">WHY APEX</span>
+        <h2>Your game shouldn’t wait. <span>Discover. Match. Compete.</span></h2>
+        <p class="about-lead">Find a nearby 1v1 partner at your level, on your schedule.</p>
       </div>
 
       <div class="about-grid">
         <div class="about-card">
-          <div class="about-card-badge">01 · MATCHMAKING</div>
-          <h3>Smart Skill-Based Matching</h3>
-          <p>Connects solo players instantly based on <b>Sport · Skill · Place · Time</b> so every match is competitive, balanced, and fun.</p>
+          <div class="about-card-badge">01</div>
+          <div><h3>Skill-based matching</h3><p>By <b>sport, skill, place and time</b>.</p></div>
         </div>
-
         <div class="about-card highlight">
-          <div class="about-card-badge">02 · ELO PROGRESSION</div>
-          <h3>Chess-Inspired Rating</h3>
-          <p>Every win elevates your ranking. As your game sharpens, you unlock higher-level opponents and climb the local leaderboard.</p>
+          <div class="about-card-badge">02</div>
+          <div><h3>Elo rating</h3><p>Win to climb and unlock tougher opponents.</p></div>
         </div>
-
         <div class="about-card">
-          <div class="about-card-badge">03 · SAFE & INCLUSIVE</div>
-          <h3>Verified 1v1 Community</h3>
-          <p>Seamless phone OTP onboarding, zero friction, and safe direct communication — built for urban professionals, students, and newcomers.</p>
+          <div class="about-card-badge">03</div>
+          <div><h3>Safe &amp; verified</h3><p>Phone OTP sign-in and private 1v1 chat.</p></div>
         </div>
       </div>
 
-      <div class="about-footer-card">
-        <div class="about-quote">
-          “Turning solo sports enthusiasts into active, connected competitors — one match at a time.”
-        </div>
-        <div class="about-team">
-          <span class="team-label">FOUNDED & CRAFTED BY</span>
-          <div class="team-names">
-            <span class="team-member">Muni Chandrasekar Reddy</span>
-            <span class="team-dot">•</span>
-            <span class="team-member">Bala Roshini</span>
-            <span class="team-dot">•</span>
-            <span class="team-member">Rajavinothan M.R</span>
-          </div>
-        </div>
+      <div class="about-team">
+        <span class="team-label">Built by</span>
+        <span class="team-names">Muni Chandrasekar Reddy · Bala Roshini · Rajavinothan M.R</span>
       </div>
     </section>
   `;

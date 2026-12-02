@@ -120,13 +120,13 @@ assert(homeJs.includes('loadRecentPostsRow'), 'Real Supabase database fetching w
 
 // 6. About APEX Section (Visible in both mobile and desktop)
 assert(homeJs.includes('id="about-apex-section"'), 'About APEX section (#about-apex-section) is present below recent posts');
-assert(homeJs.includes('WHY WE BUILT APEX'), 'About APEX contains "WHY WE BUILT APEX" chip');
+assert(homeJs.includes('WHY APEX'), 'About APEX contains "WHY APEX" chip');
 assert(homeJs.includes('Muni Chandrasekar Reddy'), 'About APEX contains author "Muni Chandrasekar Reddy"');
 assert(homeJs.includes('Bala Roshini'), 'About APEX contains author "Bala Roshini"');
 assert(homeJs.includes('Rajavinothan M.R'), 'About APEX contains author "Rajavinothan M.R"');
-assert(homeJs.includes('Smart Skill-Based Matching'), 'About APEX contains "Smart Skill-Based Matching" card');
-assert(homeJs.includes('Chess-Inspired Rating'), 'About APEX contains "Chess-Inspired Rating" card');
-assert(homeJs.includes('Verified 1v1 Community'), 'About APEX contains "Verified 1v1 Community" card');
+assert(homeJs.includes('Skill-based matching'), 'About APEX contains "Skill-based matching" card');
+assert(homeJs.includes('Elo rating'), 'About APEX contains "Elo rating" card');
+assert(homeJs.includes('Safe &amp; verified'), 'About APEX contains "Safe &amp; verified" card');
 
 console.log('\n====================================================');
 console.log('--- TEST 4: Verifying js/app.js Navigation Wiring ---');
