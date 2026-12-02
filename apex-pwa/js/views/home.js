@@ -13,7 +13,7 @@
 
 import { getAllSports } from '../sports.js';
 import { icons } from '../icons.js';
-import { esc, renderAvatar, renderEmptyState, renderErrorState, formatDateLabel, formatSlotLabel } from '../components.js';
+import { esc, partnerPortalUrl, renderAvatar, renderEmptyState, renderErrorState, formatDateLabel, formatSlotLabel } from '../components.js';
 import { getCurrentUser, isDemoMode } from '../auth.js';
 import { showLoginSheet } from '../auth/login-sheet.js';
 import { getOpenPostsCountBySport, getRecentPosts } from '../services/posts.js';
@@ -80,10 +80,13 @@ export async function renderHomeView(container) {
     <section class="hero">
       <div class="hero-top-row">
         <span class="chip">FIND YOUR MATCH</span>
-        <button id="btn-post-game" class="btn-pill btn-sm" aria-label="Post a game">
-          ${icons.plus}
-          <span>Post a game</span>
-        </button>
+        <a href="${partnerPortalUrl()}" id="btn-hero-partner" class="btn-pill btn-sm hero-partner-btn" aria-label="Partner portal login">
+          <svg class="icon-2px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 9.5 5 4h14l2 5.5"/><path d="M3 9.5a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/><path d="M5 12.5V20h14v-7.5"/><path d="M10 20v-4h4v4"/>
+          </svg>
+          <span class="hero-partner-full">Partner portal login</span>
+          <span class="hero-partner-short">Partner login</span>
+        </a>
       </div>
       <h1>Pick a sport, find <span>your player.</span></h1>
     </section>
@@ -184,10 +187,6 @@ export async function renderHomeView(container) {
     </section>
   `;
 
-  // Attach "+ Post a game" handlers
-  container.querySelector('#btn-post-game')?.addEventListener('click', () => {
-    showPostGameModal({ onComplete: () => renderHomeView(container) });
-  });
 
   // Size the 6 sport tiles so they all fit on the first screen
   requestAnimationFrame(() => fitSportGrid(container));

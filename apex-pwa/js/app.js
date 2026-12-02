@@ -55,6 +55,7 @@ function handleRoute() {
   const segments = hash.split('/');
   const baseRoute = segments[0];
   const container = document.getElementById('app-content') || $appContent;
+  document.body.dataset.route = (baseRoute === 'chat' || baseRoute === 'messages') && segments[1] ? 'chat-detail' : (baseRoute || 'home');
 
   if (container) {
     if (baseRoute === 'sport') {
@@ -252,6 +253,11 @@ function initDesktopNavigation() {
       showPostGameModal({ onComplete: () => handleRoute() });
     });
   }
+
+  // Mobile floating "Post a game" button (above the bottom nav)
+  document.getElementById('btn-post-game')?.addEventListener('click', () => {
+    showPostGameModal({ onComplete: () => handleRoute() });
+  });
 }
 
 /**

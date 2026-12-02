@@ -84,7 +84,7 @@ async function runTests() {
   await pageD.waitForTimeout(600);
 
   // Open login sheet
-  await pageD.click('#btn-post-game');
+  await pageD.click('#btn-header-post');
   await pageD.waitForSelector('.bottom-sheet.visible', { timeout: 3000 });
 
   // D8: Phone validation tests (letters, spaces, symbols, leading 0, +91 typed inside box, fewer/more digits)
@@ -180,7 +180,7 @@ async function runTests() {
   await pageD.evaluate(() => localStorage.clear());
   await pageD.reload();
   await pageD.waitForTimeout(650);
-  await pageD.click('#btn-post-game');
+  await pageD.click('#btn-header-post');
   await pageD.waitForSelector('#phone-input', { timeout: 4000 });
   await pageD.locator('#phone-input').fill('9000000002');
   await pageD.click('#btn-send-otp');
@@ -189,7 +189,7 @@ async function runTests() {
   // Refresh while in step 2 (mid-OTP)
   await pageD.reload();
   await pageD.waitForTimeout(650);
-  await pageD.click('#btn-post-game');
+  await pageD.click('#btn-header-post');
   await pageD.waitForSelector('#phone-input', { timeout: 4000 });
   assert(await pageD.locator('#phone-input').isVisible(), 'D10: Page refresh mid-OTP returns safely to step 1');
 
@@ -206,7 +206,7 @@ async function runTests() {
   await pageA.waitForTimeout(500);
 
   // Click "+ Post a game" as guest
-  await pageA.click('#btn-post-game');
+  await pageA.click('#btn-header-post');
   await pageA.waitForSelector('.bottom-sheet.visible', { timeout: 3000 });
   await pageA.locator('#phone-input').fill('9000000001');
   await pageA.click('#btn-send-otp');
