@@ -9,6 +9,6 @@
  * SMS OTP + cloud database. NEVER put the secret (admin) key here.
  */
 window.APEX_CONFIG = window.APEX_CONFIG || {
-  supabaseUrl: '',
-  supabaseAnonKey: ''
+  supabaseUrl: 'https://sfvucemhjmniknubvzck.supabase.co',
+  supabaseAnonKey: 'sb_publishable_SvgT62rAVCK5mqq8MbBNpw_zPP6TQko',
 };

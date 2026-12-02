@@ -4,7 +4,22 @@
  */
 
 const { execSync } = require('child_process');
+const fs = require('fs');
 const path = require('path');
+
+const ENV_PATH = path.join(__dirname, 'js', 'env.js');
+const ORIGINAL_ENV = fs.existsSync(ENV_PATH) ? fs.readFileSync(ENV_PATH, 'utf8') : null;
+const DEMO_ENV = `window.APEX_CONFIG = window.APEX_CONFIG || {\n  supabaseUrl: '',\n  supabaseAnonKey: ''\n};\n`;
+
+function restoreEnv() {
+  if (ORIGINAL_ENV !== null) {
+    fs.writeFileSync(ENV_PATH, ORIGINAL_ENV, 'utf8');
+  }
+}
+
+process.on('SIGINT', () => { restoreEnv(); process.exit(130); });
+process.on('SIGTERM', () => { restoreEnv(); process.exit(143); });
+process.on('exit', restoreEnv);
 
 const suites = [
   { name: 'Groups A & B (Setup, Guest & Sheet)', file: 'test-group-a-b.js' },
@@ -35,17 +50,22 @@ console.log('====================================================\n');
 
 let allPassed = true;
 
-for (const suite of suites) {
-  console.log(`▶ Running ${suite.name} (${suite.file})...`);
-  try {
-    const fullPath = path.join(__dirname, suite.file);
-    execSync(`node "${fullPath}"`, { stdio: 'inherit', env: process.env });
-    console.log(`✅ ${suite.name} PASSED\n`);
-  } catch (err) {
-    console.error(`❌ ${suite.name} FAILED!`);
-    allPassed = false;
-    process.exit(1);
+try {
+  fs.writeFileSync(ENV_PATH, DEMO_ENV, 'utf8');
+  for (const suite of suites) {
+    console.log(`▶ Running ${suite.name} (${suite.file})...`);
+    try {
+      const fullPath = path.join(__dirname, suite.file);
+      execSync(`node "${fullPath}"`, { stdio: 'inherit', env: process.env });
+      console.log(`✅ ${suite.name} PASSED\n`);
+    } catch (err) {
+      console.error(`❌ ${suite.name} FAILED!`);
+      allPassed = false;
+      process.exit(1);
+    }
   }
+} finally {
+  restoreEnv();
 }
 
 if (allPassed) {

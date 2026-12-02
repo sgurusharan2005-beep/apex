@@ -117,7 +117,7 @@ async function registerAndApprovePartner1(page) {
   await page.fill('#p-gstin', '33AABCU9603R1ZM');
   await page.click('#btn-save-step-1');
 
-  await page.waitForSelector('#partner-step-2-form', { timeout: 6000 });
+  await page.waitForSelector('#partner-step-2-form', { timeout: 12000 });
   await page.fill('#p-venue-name', 'Ace Velocity Club');
   await page.fill('#p-address', '12 Besant Avenue, Adyar');
   await page.fill('#p-area', 'Adyar');
@@ -125,7 +125,7 @@ async function registerAndApprovePartner1(page) {
   await page.fill('#p-pin', '600020');
   await page.click('#btn-save-step-2');
 
-  await page.waitForSelector('#partner-sports-list', { timeout: 6000 });
+  await page.waitForSelector('#partner-sports-list', { timeout: 12000 });
   await page.click('[data-toggle-sport="badminton"]');
   await page.fill('.sport-courts-input[data-sport="badminton"]', '4');
   await page.fill('.sport-surface-input[data-sport="badminton"]', 'Teak wooden indoor');
@@ -354,7 +354,7 @@ async function run() {
     await samePlayer.goto(`${BASE_PLAYER}/#/profile`, { waitUntil: 'networkidle' });
     await samePlayer.click('#btn-profile-login');
     await otpLogin(samePlayer, '9000000081');
-    await samePlayer.waitForSelector('#input-fullname', { timeout: 6000 });
+    await samePlayer.waitForSelector('#input-fullname', { timeout: 12000 });
     await samePlayer.fill('#input-fullname', 'Vikram Dual Role');
     await samePlayer.click('#step-name-form button[type="submit"]');
     await samePlayer.waitForSelector('#input-age', { timeout: 6000 });

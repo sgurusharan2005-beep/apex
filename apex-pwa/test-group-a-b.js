@@ -156,6 +156,7 @@ async function runTests() {
   await page.goto('http://127.0.0.1:8088/#/', { waitUntil: 'networkidle' });
   await page.waitForTimeout(600); // Allow splash screen auto-dismiss
 
+  if (consoleErrors.length) console.error('Console errors:', consoleErrors);
   assert(consoleErrors.length === 0, `A1: App loaded with zero console errors (errors count: ${consoleErrors.length})`);
 
   // B1: Guest opens app: home shows 6 sports and open posts section
