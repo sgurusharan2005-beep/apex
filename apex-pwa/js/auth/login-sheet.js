@@ -10,7 +10,7 @@
 
 import { config } from '../config.js';
 import { icons } from '../icons.js';
-import { esc } from '../components.js';
+import { esc, partnerPortalUrl } from '../components.js';
 import { sendOtp, verifyOtp, getCurrentProfile, calculateProfileCompletion, normalizePhoneNumber, getAuthAdapter, TEST_PHONE_NUMBERS } from '../auth.js';
 import { showProfileSetup } from './profile-setup.js';
 
@@ -207,6 +207,10 @@ function renderStep1(container, pendingActionDesc = 'continue') {
           ${icons.chevronRight}
         </button>
       </form>
+
+      <p class="partner-signin-line">
+        Own a venue? <a href="${partnerPortalUrl()}">Sign in as a venue partner</a>
+      </p>
     </div>
   `;
 
@@ -261,7 +265,15 @@ function renderStep1(container, pendingActionDesc = 'continue') {
       renderStep2(container);
     } catch (err) {
       isSendingOtp = false;
-      errorEl.textContent = err.message || 'Failed to send OTP. Please check the number and try again.';
+      // Provider errors (e.g. Twilio account misconfigured) are not useful to
+      // players and leak internals, so show a plain message instead.
+      const raw = String(err?.message || '');
+      console.error('[APEX Login] sendOtp failed:', raw);
+      errorEl.textContent = /provider|twilio|sms/i.test(raw)
+        ? "We couldn't send the SMS code right now. Please try again in a little while."
+        : /rate|too many|seconds/i.test(raw)
+          ? 'Too many attempts. Please wait a minute and try again.'
+          : raw || 'Failed to send OTP. Please check the number and try again.';
       sendBtn.disabled = false;
       sendBtn.innerHTML = `<span>Send OTP</span> ${icons.chevronRight}`;
     }
@@ -287,7 +299,7 @@ function renderStep2(container) {
           <span class="label-upper">VERIFICATION</span>
           <h2 id="otp-sheet-title" style="font-size: 1.35rem; margin-top: 2px;">Enter 6-digit Code</h2>
           <p class="text-muted" style="font-size: 0.85rem; margin-top: 4px;">
-            Sent to <strong>${esc(currentPhone)}</strong>${adapter.getDemoHint() ? ` · (${esc(adapter.getDemoHint())})` : ''} · 
+            ${adapter.getIssuedCode?.() ? 'Code for' : 'Sent to'} <strong>${esc(currentPhone)}</strong>${adapter.getDemoHint() ? ` · (${esc(adapter.getDemoHint())})` : ''} · 
             <button id="btn-change-number" class="link-btn" type="button">Change</button>
           </p>
         </div>
@@ -295,6 +307,14 @@ function renderStep2(container) {
           ${icons.close}
         </button>
       </div>
+
+      ${adapter.getIssuedCode?.() ? `
+      <button type="button" class="issued-code-pill" id="btn-fill-issued-code" aria-label="Fill in your sign-in code">
+        <span class="issued-code-label">YOUR CODE</span>
+        <strong class="issued-code-value" id="issued-code-value">${esc(adapter.getIssuedCode())}</strong>
+        <span class="issued-code-hint">Tap to fill</span>
+      </button>
+      ` : ''}
 
       <!-- 6 OTP Boxes with Autofocus -->
       <div class="otp-container" style="margin: 24px 0 16px;">
@@ -363,12 +383,23 @@ function renderStep2(container) {
       secondsEl.textContent = '30';
       errorEl.textContent = '';
       await authApi.sendOtp(currentPhone);
+      const fresh = adapter.getIssuedCode?.();
+      const codeEl = container.querySelector('#issued-code-value');
+      if (fresh && codeEl) codeEl.textContent = fresh;
       boxes[0]?.focus();
     } catch (err) {
       errorEl.textContent = 'Failed to resend code. Please try again.';
       resendBtn.style.display = 'inline-block';
       timerText.style.display = 'none';
     }
+  });
+
+  // On-screen code: tap the pill to fill all six boxes and verify
+  container.querySelector('#btn-fill-issued-code')?.addEventListener('click', () => {
+    const code = String(adapter.getIssuedCode?.() || '');
+    if (code.length !== 6) return;
+    boxes.forEach((b, i) => { b.value = code[i]; });
+    triggerVerification();
   });
 
   // Collect full token

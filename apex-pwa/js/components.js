@@ -13,6 +13,16 @@ import { icons } from './icons.js';
 /**
  * Escape HTML to prevent XSS
  */
+/**
+ * URL of the Partner Portal relative to the player app. In the deployed
+ * bundle it lives in ./apex-partner/; the multi-app dev server serves the
+ * player app at /apex-pwa/ with the portal beside it.
+ */
+export function partnerPortalUrl() {
+  const path = (typeof location !== 'undefined' && location.pathname) || '/';
+  return path.includes('/apex-pwa/') ? '../apex-partner/' : './apex-partner/';
+}
+
 export function esc(str) {
   if (str === null || str === undefined) return '';
   return String(str).replace(/[&<>"']/g, (c) => ({

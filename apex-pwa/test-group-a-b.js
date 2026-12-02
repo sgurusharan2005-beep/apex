@@ -175,7 +175,7 @@ async function runTests() {
   assert(containsRealUserLeaks, 'B2: Guest network responses contain no exposed user phone numbers or emails');
 
   // B4: Post a game opens login sheet for guests
-  await page.click('#btn-post-game');
+  await page.click('#btn-header-post');
   await page.waitForSelector('.bottom-sheet.visible', { timeout: 3000 });
   const sheetVisiblePost = await page.locator('.bottom-sheet.visible').isVisible();
   const backdropVisiblePost = await page.locator('.bottom-sheet-backdrop.visible').isVisible();

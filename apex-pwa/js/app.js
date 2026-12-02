@@ -50,11 +50,25 @@ const routes = {
 /**
  * Router dispatcher
  */
+/** The top bar is position:fixed; keep --topbar-h equal to its real height
+ *  so the page (and sticky chat header) start right below it. */
+function trackTopbarHeight() {
+  const bar = document.querySelector('.topbar');
+  if (!bar) return;
+  const apply = () => document.documentElement.style.setProperty('--topbar-h', `${Math.ceil(bar.getBoundingClientRect().height)}px`);
+  apply();
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(apply).observe(bar);
+  else window.addEventListener('resize', apply);
+}
+trackTopbarHeight();
+
 function handleRoute() {
   const hash = window.location.hash.replace('#/', '').replace('#', '').split('?')[0].trim();
   const segments = hash.split('/');
   const baseRoute = segments[0];
   const container = document.getElementById('app-content') || $appContent;
+  // Lets CSS hide the floating "+" inside an open chat (it has its own input bar)
+  document.body.dataset.route = (baseRoute === 'chat' || baseRoute === 'messages') && segments[1] ? 'chat-detail' : (baseRoute || 'home');
 
   if (container) {
     if (baseRoute === 'sport') {
@@ -252,6 +266,11 @@ function initDesktopNavigation() {
       showPostGameModal({ onComplete: () => handleRoute() });
     });
   }
+
+  // Phones: small "+" above the bottom nav
+  document.getElementById('btn-post-game')?.addEventListener('click', () => {
+    showPostGameModal({ onComplete: () => handleRoute() });
+  });
 }
 
 /**

@@ -10,7 +10,7 @@
  */
 
 import { queryWithRetry, mutateWithTimeout, getSupabase } from '../db.js';
-import { getCurrentUser, getCurrentProfile, calculateProfileCompletion, getLocalProfileById, applyConfirmedRating } from '../auth.js';
+import { getCurrentUser, getCurrentProfile, isDemoMode, calculateProfileCompletion, getLocalProfileById, applyConfirmedRating } from '../auth.js';
 import { calculateEloChange } from './elo.js';
 import { localDateStr, formatDateLabel, formatSlotLabel } from '../components.js';
 import { createNotification } from './notifications.js';
@@ -32,6 +32,88 @@ function saveLocal(key, val) {
   try {
     localStorage.setItem(key, JSON.stringify(val));
   } catch (e) {}
+}
+
+const isUuid = (v) => typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v);
+
+/** Upsert rows into a local cache by id (remote fields win). */
+function mergeLocal(key, rows) {
+  if (!rows.length) return;
+  const local = getLocal(key);
+  rows.forEach((row) => {
+    const i = local.findIndex((x) => x.id === row.id);
+    if (i === -1) local.unshift(row);
+    else local[i] = { ...local[i], ...row };
+  });
+  saveLocal(key, local);
+}
+
+const MATCH_COLUMNS = 'id, post_id, player1_id, player2_id, sport, venue, scheduled_date, time_slot, status, result_status, reported_winner_id, reported_by_id, confirmed_by_id, rating_delta, player1_rating_before, player1_rating_after, player2_rating_before, player2_rating_after, created_at, completed_at';
+
+function matchRowToLocal(m) {
+  const { p1, p2, ...rest } = m;
+  return {
+    ...rest,
+    player1_name: p1?.full_name || undefined,
+    player1_photo: p1?.photo_url || null,
+    player2_name: p2?.full_name || undefined,
+    player2_photo: p2?.photo_url || null
+  };
+}
+
+/**
+ * Pull the latest copy of a match from Supabase into the local cache.
+ * Matches created on the other player's phone, or changed by them, are
+ * otherwise missing or stale here, and every match action reads the cache.
+ */
+export async function syncMatchToLocal(matchId) {
+  const sb = getSupabase();
+  if (!sb || !isUuid(matchId)) return;
+  try {
+    const { data } = await sb
+      .from('matches')
+      .select(`${MATCH_COLUMNS}, p1:public_profiles!matches_player1_id_fkey(full_name, photo_url), p2:public_profiles!matches_player2_id_fkey(full_name, photo_url)`)
+      .eq('id', matchId)
+      .maybeSingle();
+    if (data) mergeLocal(LOCAL_MATCHES_KEY, [matchRowToLocal(data)]);
+  } catch (e) {
+    console.warn('[APEX Matches] syncMatchToLocal failed:', e);
+  }
+}
+
+/** Same as syncMatchToLocal, for a match request. */
+async function syncRequestToLocal(requestId) {
+  const sb = getSupabase();
+  if (!sb || !isUuid(requestId)) return;
+  try {
+    const { data } = await sb
+      .from('requests')
+      .select('id, post_id, requester_id, poster_id, sport, status, created_at, requester:public_profiles!requests_requester_id_fkey(full_name, photo_url, sports_ratings), post:posts!requests_post_id_fkey(place, scheduled_date, time_slot, status)')
+      .eq('id', requestId)
+      .maybeSingle();
+    if (data) mergeLocal(LOCAL_REQUESTS_KEY, [requestRowToLocal(data)]);
+  } catch (e) {
+    console.warn('[APEX Matches] syncRequestToLocal failed:', e);
+  }
+}
+
+function requestRowToLocal(r) {
+  return {
+    id: r.id,
+    post_id: r.post_id,
+    requester_id: r.requester_id,
+    poster_id: r.poster_id,
+    sport: r.sport,
+    status: r.status,
+    created_at: r.created_at,
+    requester_name: r.requester?.full_name || 'Player',
+    requester_photo: r.requester?.photo_url || null,
+    requester_rating: r.requester?.sports_ratings?.[r.sport] || 1000,
+    poster_name: r.poster?.full_name || undefined,
+    place: r.post?.place || undefined,
+    scheduled_date: r.post?.scheduled_date || undefined,
+    time_slot: r.post?.time_slot || undefined
+  };
 }
 
 /**
@@ -164,6 +246,12 @@ export async function sendMatchRequest({ postId, posterId, sport, postDetails = 
       if (data) reqRecord.id = data.id;
     } catch (e) {
       if (isRuleRejection(e)) throw new Error(e.message);
+      // In cloud mode a request saved only on this device never reaches the
+      // other player, so surface the failure instead of faking success.
+      if (!isDemoMode()) {
+        console.error('[APEX Matches] Remote request insert failed:', e);
+        throw new Error(`Could not send your request: ${e?.message || 'network error'}. Please try again.`);
+      }
       console.warn('[APEX Matches] Remote request insert warning, saving locally:', e);
     }
   }
@@ -192,9 +280,44 @@ export async function sendMatchRequest({ postId, posterId, sport, postDetails = 
 /**
  * Convenient alias for requesting a match from a post
  */
-export async function requestMatch(postId, sport) {
-  const post = getLocal('apex_local_posts').find((p) => p.id === postId);
-  return sendMatchRequest({ postId, posterId: post?.user_id, sport: sport || post?.sport });
+export async function requestMatch(postId, sport, posterId = null) {
+  let post = getLocal('apex_local_posts').find((p) => p.id === postId) || null;
+
+  // Posts by other players come from Supabase and are not in this device's
+  // local cache, so look the post up remotely to find who posted it.
+  if (!post) {
+    const sb = getSupabase();
+    if (sb) {
+      try {
+        const { data } = await sb
+          .from('posts')
+          .select('id, user_id, sport, place, scheduled_date, time_slot, status, poster:public_profiles!posts_user_id_fkey(full_name)')
+          .eq('id', postId)
+          .maybeSingle();
+        if (data) {
+          if (data.status && data.status !== 'open') {
+            throw new Error(`This post is ${data.status} and can no longer be requested.`);
+          }
+          post = data;
+        }
+      } catch (e) {
+        if (e instanceof Error && /can no longer be requested/.test(e.message)) throw e;
+        console.warn('[APEX Matches] Remote post lookup failed:', e);
+      }
+    }
+  }
+
+  return sendMatchRequest({
+    postId,
+    posterId: post?.user_id || posterId,
+    sport: sport || post?.sport,
+    postDetails: post ? {
+      place: post.place,
+      scheduled_date: post.scheduled_date,
+      time_slot: post.time_slot,
+      poster_name: post.poster?.full_name || post.poster_name
+    } : {}
+  });
 }
 
 /**
@@ -221,8 +344,8 @@ export async function getRequestsInbox() {
             sport,
             status,
             created_at,
-            requester:profiles!requests_requester_id_fkey(full_name, photo_url, sports_ratings),
-            poster:profiles!requests_poster_id_fkey(full_name, photo_url, sports_ratings),
+            requester:public_profiles!requests_requester_id_fkey(full_name, photo_url, sports_ratings),
+            poster:public_profiles!requests_poster_id_fkey(full_name, photo_url, sports_ratings),
             post:posts!requests_post_id_fkey(place, scheduled_date, time_slot)
           `)
           .or(`poster_id.eq.${user.id},requester_id.eq.${user.id}`)
@@ -255,6 +378,13 @@ export async function getRequestsInbox() {
         else sent.push(item);
       });
 
+      // Cache so accept/decline/cancel (which read the local cache) work for
+      // requests that were created on the other player's phone.
+      mergeLocal(LOCAL_REQUESTS_KEY, data.map((r) => {
+        const row = requestRowToLocal(r);
+        Object.keys(row).forEach((k) => row[k] === undefined && delete row[k]);
+        return row;
+      }));
       return { incoming, sent };
     }
   }
@@ -273,6 +403,7 @@ export async function respondToRequest(requestId, accept = true) {
   const user = await getCurrentUser();
   if (!user) throw new Error('Must be signed in to respond to a request.');
 
+  await syncRequestToLocal(requestId);
   const localReqs = getLocal(LOCAL_REQUESTS_KEY);
   const req = localReqs.find((r) => r.id === requestId);
   if (!req) throw new Error('Request not found.');
@@ -519,8 +650,8 @@ export async function getMatches({ status = 'active' } = {}) {
             player2_rating_after,
             created_at,
             completed_at,
-            p1:profiles!matches_player1_id_fkey(full_name, photo_url, sports_ratings),
-            p2:profiles!matches_player2_id_fkey(full_name, photo_url, sports_ratings)
+            p1:public_profiles!matches_player1_id_fkey(full_name, photo_url, sports_ratings),
+            p2:public_profiles!matches_player2_id_fkey(full_name, photo_url, sports_ratings)
           `)
           .or(`player1_id.eq.${user.id},player2_id.eq.${user.id}`)
           .order('created_at', { ascending: false })
@@ -536,6 +667,7 @@ export async function getMatches({ status = 'active' } = {}) {
     });
 
     if (Array.isArray(data)) {
+      mergeLocal(LOCAL_MATCHES_KEY, data.map(matchRowToLocal));
       return data.map((m) => formatMatch(m, user.id));
     }
   }
@@ -592,6 +724,7 @@ export async function agreeVenueAndTime(matchId, { venue, scheduled_date, time_s
   const user = await getCurrentUser();
   if (!user) throw new Error('Must be signed in to update the match.');
 
+  await syncMatchToLocal(matchId);
   const existing = getLocal(LOCAL_MATCHES_KEY).find((m) => m.id === matchId);
   if (existing && existing.player1_id !== user.id && existing.player2_id !== user.id) {
     throw new Error('Unauthorized: You are not a participant in this match.');
@@ -630,6 +763,7 @@ export async function agreeVenueAndTime(matchId, { venue, scheduled_date, time_s
     }
   }
 
+  await syncMatchToLocal(matchId);
   const local = getLocal(LOCAL_MATCHES_KEY);
   const match = local.find((m) => m.id === matchId);
   if (match) {
@@ -657,6 +791,7 @@ export async function reportMatchResult(matchId, { winnerId }) {
   const user = await getCurrentUser();
   if (!user) throw new Error('Must be logged in to report result.');
 
+  await syncMatchToLocal(matchId);
   const local = getLocal(LOCAL_MATCHES_KEY);
   const match = local.find((m) => m.id === matchId);
   if (!match) throw new Error('Match not found.');
@@ -738,6 +873,7 @@ export async function confirmMatchResult(matchId) {
   const user = await getCurrentUser();
   if (!user) throw new Error('Must be logged in to confirm result.');
 
+  await syncMatchToLocal(matchId);
   const local = getLocal(LOCAL_MATCHES_KEY);
   const match = local.find((m) => m.id === matchId);
   if (!match) throw new Error('Match not found.');
@@ -848,6 +984,7 @@ export async function disputeMatchResult(matchId) {
   const user = await getCurrentUser();
   if (!user) throw new Error('Must be logged in to dispute a result.');
 
+  await syncMatchToLocal(matchId);
   const local = getLocal(LOCAL_MATCHES_KEY);
   const match = local.find((m) => m.id === matchId);
   if (!match) throw new Error('Match not found.');
@@ -902,6 +1039,7 @@ export async function cancelMatchRequest(requestId) {
   const user = await getCurrentUser();
   if (!user) throw new Error('Must be signed in to cancel a request.');
 
+  await syncRequestToLocal(requestId);
   const localReqs = getLocal(LOCAL_REQUESTS_KEY);
   const req = localReqs.find((r) => r.id === requestId);
   if (!req) throw new Error('Request not found.');

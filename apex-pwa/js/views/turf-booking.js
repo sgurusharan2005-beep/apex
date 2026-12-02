@@ -275,8 +275,8 @@ export async function renderTurfSection(mount) {
   mount.innerHTML = `
     <div class="turf-preview-header">
       <div>
-        <span class="label-upper">Partner Venues</span>
-        <h2>Turf &amp; Court Booking</h2>
+        <span class="section-kicker">Partner Venues</span>
+        <h2 class="section-title">Turf &amp; <span class="hl">Court Booking</span></h2>
       </div>
       <a href="#/turfs" class="see-all-link" id="btn-turfs-see-all">See all ${all.length} ${icons.chevronRight}</a>
     </div>
@@ -287,6 +287,7 @@ export async function renderTurfSection(mount) {
     <div class="turf-mini-grid">
       ${preview.map(renderTurfMini).join('')}
     </div>
+
   `;
 
   mount.querySelectorAll('.turf-mini').forEach((box) => {

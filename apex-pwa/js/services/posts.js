@@ -13,7 +13,7 @@
  */
 
 import { queryWithRetry, mutateWithTimeout, subscribeToTable, getPaginationRange, getSupabase } from '../db.js';
-import { getCurrentUser, getCurrentProfile } from '../auth.js';
+import { getCurrentUser, getCurrentProfile, isDemoMode } from '../auth.js';
 import { getAllSports } from '../sports.js';
 import { localDateStr } from '../components.js';
 import { getBlockedUsers } from './safety.js';
@@ -40,6 +40,23 @@ function saveLocalPosts(posts) {
   try {
     localStorage.setItem(LOCAL_POSTS_KEY, JSON.stringify(posts));
   } catch (e) {}
+}
+
+/**
+ * Keep posts loaded from Supabase in the local cache. Request/cancel flows
+ * look posts up there, and posts made on another player's phone would
+ * otherwise be missing.
+ */
+function cacheRemotePosts(posts) {
+  if (!Array.isArray(posts) || !posts.length) return;
+  const local = getLocalPosts();
+  posts.forEach((post) => {
+    if (!post?.id) return;
+    const i = local.findIndex((x) => x.id === post.id);
+    if (i === -1) local.push(post);
+    else local[i] = { ...local[i], ...post };
+  });
+  saveLocalPosts(local);
 }
 
 /**
@@ -130,7 +147,7 @@ export async function getRecentPosts(limit = 10) {
             note,
             status,
             created_at,
-            poster:profiles!posts_user_id_fkey(full_name, photo_url, sports_ratings)
+            poster:public_profiles!posts_user_id_fkey(full_name, photo_url, sports_ratings)
           `)
           .eq('status', 'open')
           .gte('scheduled_date', todayStr)
@@ -142,6 +159,7 @@ export async function getRecentPosts(limit = 10) {
 
     if (Array.isArray(data) && data.length > 0) {
       const sanitized = data.map((p) => formatPostData(p));
+      cacheRemotePosts(sanitized);
       return { posts: sanitized, fromCache, cachedAt };
     }
   }
@@ -192,7 +210,7 @@ export async function getPostsBySport({
             note,
             status,
             created_at,
-            poster:profiles!posts_user_id_fkey(full_name, photo_url, sports_ratings)
+            poster:public_profiles!posts_user_id_fkey(full_name, photo_url, sports_ratings)
           `, { count: 'exact' })
           .eq('sport', sport)
           .eq('status', 'open')
@@ -220,6 +238,7 @@ export async function getPostsBySport({
 
     if (!error && Array.isArray(data)) {
       const posts = data.map((p) => formatPostData(p));
+      cacheRemotePosts(posts);
       return {
         posts,
         hasMore: data.length === pageSize,
@@ -386,6 +405,12 @@ export async function createPost({
       }
     } catch (err) {
       if (isRuleRejection(err)) throw new Error(err.message);
+      // In cloud mode a post that only lives on this device is invisible to
+      // everyone else, so fail loudly instead of pretending it was posted.
+      if (!isDemoMode()) {
+        console.error('[APEX Posts] Supabase insert failed:', err);
+        throw new Error(`Could not publish your post: ${err?.message || 'network error'}. Please try again.`);
+      }
       console.warn('[APEX Posts] Supabase insert error, persisting to local cache:', err);
     }
   }
