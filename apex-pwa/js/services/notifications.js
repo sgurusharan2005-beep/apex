@@ -12,7 +12,7 @@
  */
 
 import { queryWithRetry, mutateWithTimeout, subscribeToTable, getSupabase, clearMemoryCache } from '../db.js';
-import { getCurrentUser } from '../auth.js';
+import { getCurrentUser, isDemoMode } from '../auth.js';
 import { esc } from '../components.js';
 
 const LOCAL_NOTIFS_KEY = 'apex_local_notifications';
@@ -109,27 +109,10 @@ export async function createNotification({ userId, type, title, body, data = {} 
     created_at: new Date().toISOString()
   };
 
-  const sb = getSupabase();
-  if (sb) {
-    try {
-      await mutateWithTimeout({
-        table: 'notifications',
-        mutationName: 'createNotification',
-        cacheKeyToInvalidate: `notifs:${userId}`,
-        mutateFn: (client) =>
-          client.from('notifications').insert({
-            user_id: userId,
-            type,
-            title,
-            body,
-            data,
-            is_read: false
-          })
-      });
-    } catch (e) {
-      console.warn('[APEX Notifications] Supabase insert warning:', e);
-    }
-  }
+  // In cloud mode notifications are created by the database (triggers and
+  // RPCs on requests, matches and bookings). Clients have no INSERT right on
+  // the notifications table, so there is nothing to send from here.
+  if (getSupabase() && !isDemoMode()) return notif;
 
   // Local sync
   const local = getLocalNotifications();

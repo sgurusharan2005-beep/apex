@@ -8,7 +8,7 @@
 
 import { queryWithRetry, mutateWithTimeout, subscribeToTable, getSupabase } from '../db.js';
 import { getCurrentUser } from '../auth.js';
-import { getMatches } from './matches.js';
+import { getMatches, syncMatchToLocal } from './matches.js';
 
 const LOCAL_MESSAGES_KEY = 'apex_local_messages';
 
@@ -35,6 +35,7 @@ export async function getMatchMessages(matchId) {
   if (!user) return [];
 
   // R20: Check participant authorization
+  await syncMatchToLocal(matchId);
   const localMatches = JSON.parse(localStorage.getItem('apex_local_matches') || '[]');
   const match = localMatches.find((m) => m.id === matchId);
   if (!match || (match.player1_id !== user.id && match.player2_id !== user.id)) {
@@ -84,6 +85,7 @@ export async function sendChatMessage(matchId, content, options = {}) {
   }
 
   // R20: Match participant check
+  await syncMatchToLocal(matchId);
   const localMatches = JSON.parse(localStorage.getItem('apex_local_matches') || '[]');
   const match = localMatches.find((m) => m.id === matchId);
   if (!match || (match.player1_id !== user.id && match.player2_id !== user.id)) {

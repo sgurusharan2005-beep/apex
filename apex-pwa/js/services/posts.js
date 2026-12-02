@@ -130,7 +130,7 @@ export async function getRecentPosts(limit = 10) {
             note,
             status,
             created_at,
-            poster:profiles!posts_user_id_fkey(full_name, photo_url, sports_ratings)
+            poster:public_profiles!posts_user_id_fkey(full_name, photo_url, sports_ratings)
           `)
           .eq('status', 'open')
           .gte('scheduled_date', todayStr)
@@ -192,7 +192,7 @@ export async function getPostsBySport({
             note,
             status,
             created_at,
-            poster:profiles!posts_user_id_fkey(full_name, photo_url, sports_ratings)
+            poster:public_profiles!posts_user_id_fkey(full_name, photo_url, sports_ratings)
           `, { count: 'exact' })
           .eq('sport', sport)
           .eq('status', 'open')
