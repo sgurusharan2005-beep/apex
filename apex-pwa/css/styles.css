@@ -4700,3 +4700,49 @@ body:has(.modal-dialog.visible) .demo-mode-pill { display: none; }
   border: 1.5px solid var(--ink);
   background: var(--accent);
 }
+
+/* Section headers (Recent Open Posts, Turf & Court Booking):
+   dark tilted kicker pill + bold title with a green marker stroke,
+   matching the hero and About APEX headers. */
+.section-kicker {
+  display: inline-block;
+  background: var(--ink);
+  color: var(--g);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-family: var(--font-heading);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  transform: rotate(-2deg);
+  box-shadow: 2px 2px 0 var(--g);
+}
+
+.section-title,
+.turf-preview-header h2.section-title {
+  font-size: clamp(1.4rem, 4.2vw, 1.9rem);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+  margin: 10px 0 0;
+  color: var(--ink);
+}
+
+.section-title .hl {
+  position: relative;
+  display: inline-block;
+  z-index: 0;
+}
+
+.section-title .hl::after {
+  content: "";
+  position: absolute;
+  left: -3px;
+  right: -3px;
+  bottom: 3px;
+  height: 0.36em;
+  background: var(--g);
+  border-radius: 3px;
+  z-index: -1;
+}

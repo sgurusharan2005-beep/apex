@@ -121,8 +121,8 @@ export async function renderHomeView(container) {
     <section class="recent-posts-section" id="recent-posts-section">
       <div class="section-header" style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px;">
         <div>
-          <span class="label-upper">Discovery</span>
-          <h2 style="font-size: 1.3rem; margin-top: 2px;">Recent Open Posts</h2>
+          <span class="section-kicker">Discovery</span>
+          <h2 class="section-title">Recent <span class="hl">Open Posts</span></h2>
         </div>
         <div style="display: flex; align-items: center; gap: 10px;">
           <span class="text-muted scroll-hint" style="font-size: 0.82rem;">Swipe for more →</span>
