@@ -39,6 +39,10 @@ export const config = {
   supabaseUrl: (typeof window !== 'undefined' ? window?.APEX_CONFIG?.supabaseUrl : '') || (typeof localStorage !== 'undefined' ? localStorage.getItem('apex_supabase_url') : '') || '',
   supabaseAnonKey: (typeof window !== 'undefined' ? window?.APEX_CONFIG?.supabaseAnonKey : '') || (typeof localStorage !== 'undefined' ? localStorage.getItem('apex_supabase_anon_key') : '') || '',
   
+  // 'onscreen': sign-in codes are issued by the onscreen-otp edge function and
+  // shown in the app (no SMS provider needed). 'sms': Supabase phone OTP by SMS.
+  otpMode: (typeof window !== 'undefined' && window?.APEX_CONFIG?.otpMode) || 'sms',
+
   // Demo OTP mode is OFF by default in production
   demoAuth: resolveDemoAuthFlag(),
   get testMode() { return this.demoAuth; },

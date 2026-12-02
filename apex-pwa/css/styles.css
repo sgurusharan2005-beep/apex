@@ -4882,3 +4882,44 @@ body:has(.modal-dialog.visible) .demo-mode-pill { display: none; }
   text-decoration-thickness: 3px;
   text-underline-offset: 3px;
 }
+
+/* On-screen sign-in code (no SMS): shown on the verification step */
+.issued-code-pill {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin: 18px 0 0;
+  padding: 10px 14px;
+  background: var(--accent);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  border-radius: var(--radius-md);
+  box-shadow: 3px 3px 0 var(--ink);
+  font-family: var(--font-heading);
+  cursor: pointer;
+  text-align: left;
+}
+
+.issued-code-pill:active { transform: translate(1px, 1px); box-shadow: 2px 2px 0 var(--ink); }
+
+.issued-code-label {
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+}
+
+.issued-code-value {
+  font-size: 1.35rem;
+  letter-spacing: 0.28em;
+}
+
+.issued-code-hint {
+  margin-left: auto;
+  font-size: 0.75rem;
+  font-weight: 700;
+  background: var(--ink);
+  color: var(--accent);
+  border-radius: 999px;
+  padding: 3px 10px;
+}

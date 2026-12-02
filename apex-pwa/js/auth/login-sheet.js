@@ -299,7 +299,7 @@ function renderStep2(container) {
           <span class="label-upper">VERIFICATION</span>
           <h2 id="otp-sheet-title" style="font-size: 1.35rem; margin-top: 2px;">Enter 6-digit Code</h2>
           <p class="text-muted" style="font-size: 0.85rem; margin-top: 4px;">
-            Sent to <strong>${esc(currentPhone)}</strong>${adapter.getDemoHint() ? ` · (${esc(adapter.getDemoHint())})` : ''} · 
+            ${adapter.getIssuedCode?.() ? 'Code for' : 'Sent to'} <strong>${esc(currentPhone)}</strong>${adapter.getDemoHint() ? ` · (${esc(adapter.getDemoHint())})` : ''} · 
             <button id="btn-change-number" class="link-btn" type="button">Change</button>
           </p>
         </div>
@@ -307,6 +307,14 @@ function renderStep2(container) {
           ${icons.close}
         </button>
       </div>
+
+      ${adapter.getIssuedCode?.() ? `
+      <button type="button" class="issued-code-pill" id="btn-fill-issued-code" aria-label="Fill in your sign-in code">
+        <span class="issued-code-label">YOUR CODE</span>
+        <strong class="issued-code-value" id="issued-code-value">${esc(adapter.getIssuedCode())}</strong>
+        <span class="issued-code-hint">Tap to fill</span>
+      </button>
+      ` : ''}
 
       <!-- 6 OTP Boxes with Autofocus -->
       <div class="otp-container" style="margin: 24px 0 16px;">
@@ -375,12 +383,23 @@ function renderStep2(container) {
       secondsEl.textContent = '30';
       errorEl.textContent = '';
       await authApi.sendOtp(currentPhone);
+      const fresh = adapter.getIssuedCode?.();
+      const codeEl = container.querySelector('#issued-code-value');
+      if (fresh && codeEl) codeEl.textContent = fresh;
       boxes[0]?.focus();
     } catch (err) {
       errorEl.textContent = 'Failed to resend code. Please try again.';
       resendBtn.style.display = 'inline-block';
       timerText.style.display = 'none';
     }
+  });
+
+  // On-screen code: tap the pill to fill all six boxes and verify
+  container.querySelector('#btn-fill-issued-code')?.addEventListener('click', () => {
+    const code = String(adapter.getIssuedCode?.() || '');
+    if (code.length !== 6) return;
+    boxes.forEach((b, i) => { b.value = code[i]; });
+    triggerVerification();
   });
 
   // Collect full token
