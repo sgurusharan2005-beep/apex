@@ -10,7 +10,7 @@
  */
 
 import { queryWithRetry, mutateWithTimeout, getSupabase } from '../db.js';
-import { getCurrentUser, getCurrentProfile, calculateProfileCompletion, getLocalProfileById, applyConfirmedRating } from '../auth.js';
+import { getCurrentUser, getCurrentProfile, isDemoMode, calculateProfileCompletion, getLocalProfileById, applyConfirmedRating } from '../auth.js';
 import { calculateEloChange } from './elo.js';
 import { localDateStr, formatDateLabel, formatSlotLabel } from '../components.js';
 import { createNotification } from './notifications.js';
@@ -164,6 +164,12 @@ export async function sendMatchRequest({ postId, posterId, sport, postDetails = 
       if (data) reqRecord.id = data.id;
     } catch (e) {
       if (isRuleRejection(e)) throw new Error(e.message);
+      // In cloud mode a request saved only on this device never reaches the
+      // other player, so surface the failure instead of faking success.
+      if (!isDemoMode()) {
+        console.error('[APEX Matches] Remote request insert failed:', e);
+        throw new Error(`Could not send your request: ${e?.message || 'network error'}. Please try again.`);
+      }
       console.warn('[APEX Matches] Remote request insert warning, saving locally:', e);
     }
   }
@@ -192,9 +198,44 @@ export async function sendMatchRequest({ postId, posterId, sport, postDetails = 
 /**
  * Convenient alias for requesting a match from a post
  */
-export async function requestMatch(postId, sport) {
-  const post = getLocal('apex_local_posts').find((p) => p.id === postId);
-  return sendMatchRequest({ postId, posterId: post?.user_id, sport: sport || post?.sport });
+export async function requestMatch(postId, sport, posterId = null) {
+  let post = getLocal('apex_local_posts').find((p) => p.id === postId) || null;
+
+  // Posts by other players come from Supabase and are not in this device's
+  // local cache, so look the post up remotely to find who posted it.
+  if (!post) {
+    const sb = getSupabase();
+    if (sb) {
+      try {
+        const { data } = await sb
+          .from('posts')
+          .select('id, user_id, sport, place, scheduled_date, time_slot, status, poster:profiles!posts_user_id_fkey(full_name)')
+          .eq('id', postId)
+          .maybeSingle();
+        if (data) {
+          if (data.status && data.status !== 'open') {
+            throw new Error(`This post is ${data.status} and can no longer be requested.`);
+          }
+          post = data;
+        }
+      } catch (e) {
+        if (e instanceof Error && /can no longer be requested/.test(e.message)) throw e;
+        console.warn('[APEX Matches] Remote post lookup failed:', e);
+      }
+    }
+  }
+
+  return sendMatchRequest({
+    postId,
+    posterId: post?.user_id || posterId,
+    sport: sport || post?.sport,
+    postDetails: post ? {
+      place: post.place,
+      scheduled_date: post.scheduled_date,
+      time_slot: post.time_slot,
+      poster_name: post.poster?.full_name || post.poster_name
+    } : {}
+  });
 }
 
 /**

@@ -13,7 +13,7 @@
  */
 
 import { queryWithRetry, mutateWithTimeout, subscribeToTable, getPaginationRange, getSupabase } from '../db.js';
-import { getCurrentUser, getCurrentProfile } from '../auth.js';
+import { getCurrentUser, getCurrentProfile, isDemoMode } from '../auth.js';
 import { getAllSports } from '../sports.js';
 import { localDateStr } from '../components.js';
 import { getBlockedUsers } from './safety.js';
@@ -386,6 +386,12 @@ export async function createPost({
       }
     } catch (err) {
       if (isRuleRejection(err)) throw new Error(err.message);
+      // In cloud mode a post that only lives on this device is invisible to
+      // everyone else, so fail loudly instead of pretending it was posted.
+      if (!isDemoMode()) {
+        console.error('[APEX Posts] Supabase insert failed:', err);
+        throw new Error(`Could not publish your post: ${err?.message || 'network error'}. Please try again.`);
+      }
       console.warn('[APEX Posts] Supabase insert error, persisting to local cache:', err);
     }
   }
