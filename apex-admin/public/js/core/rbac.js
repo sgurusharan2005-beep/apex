@@ -27,7 +27,8 @@ export const PERMISSIONS = {
   'safety.write': 'Handle reports, warn players',
   'comms.send': 'Send announcements',
   'analytics.view': 'View analytics',
-  'finance.read': 'View finance modules',
+  'finance.read': 'View payments and revenue',
+  'finance.refund': 'Issue refunds',
   'audit.read': 'View audit log',
   'admins.manage': 'Manage admin team',
   'settings.write': 'Change system settings'
@@ -55,7 +56,7 @@ export const ROLES = {
   finance_admin: {
     name: 'Finance Admin',
     description: 'Payments and revenue',
-    permissions: ['dashboard.view', 'finance.read', 'analytics.view', 'turfs.read']
+    permissions: ['dashboard.view', 'finance.read', 'finance.refund', 'analytics.view', 'turfs.read']
   },
   marketing_admin: {
     name: 'Marketing Admin',
@@ -95,8 +96,8 @@ export const NAV = [
   { group: 'Trust & Comms' },
   { route: 'safety', label: 'Reports & Safety', icon: 'shield', perm: 'safety.read', status: 'live' },
   { route: 'communication', label: 'Announcements', icon: 'bell', perm: 'comms.send', status: 'live' },
-  { group: 'Revenue (planned)' },
-  { route: 'payments', label: 'Payments', icon: 'wallet', perm: 'finance.read', status: 'planned' },
+  { group: 'Revenue' },
+  { route: 'payments', label: 'Payments', icon: 'wallet', perm: 'finance.read', status: 'live' },
   { route: 'subscriptions', label: 'Subscriptions', icon: 'star', perm: 'finance.read', status: 'planned' },
   { route: 'tournaments', label: 'Tournaments', icon: 'flag', perm: 'dashboard.view', status: 'planned' },
   { route: 'marketing', label: 'Marketing', icon: 'megaphone', perm: 'comms.send', status: 'planned' },

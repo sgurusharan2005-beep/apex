@@ -290,6 +290,8 @@ test('turf booking RPC, embedded select, head count, single-row composite return
   const head = await q(null, { table: 'turfs', select: 'id', head: true, count: 'exact' });
   assert.equal(head.json.data, null);
   assert.ok(head.json.count >= 1);
+  // Free the court so the suite can run again on the same database
+  await c.db.query('DELETE FROM public.turf_bookings WHERE user_id = $1', [P.user.id]);
 });
 
 test('query API refuses unsafe or unknown input', { skip }, async () => {
@@ -436,4 +438,268 @@ test('rpc_notify: only counterparts, only player event types; rating seeds bound
   const seedCheat = await q(S.access_token, { table: 'profiles', action: 'update', values: { sports_ratings: { tennis: 3000 } }, filters: [{ column: 'id', op: 'eq', value: S.user.id }] });
   assert.equal(seedCheat.status, 400);
   assert.match(seedCheat.json.error.message, /declared level/);
+});
+
+test('account deletion: activity cancelled, data erased, sessions and files gone, phone reusable', { skip }, async () => {
+  const num = phone();
+  const A = await signIn(num);
+  const B = await signIn();
+  const ta = A.access_token;
+  const prof = { full_name: 'Delete Me', age: 30, sports_experience: [{ sport: 'badminton', level: 'intermediate', years: '1-3' }] };
+  assert.equal((await q(ta, { table: 'profiles', action: 'update', values: prof, filters: [{ column: 'id', op: 'eq', value: A.user.id }] })).status, 200);
+  assert.equal((await q(B.access_token, { table: 'profiles', action: 'update', values: { ...prof, full_name: 'Opponent' }, filters: [{ column: 'id', op: 'eq', value: B.user.id }] })).status, 200);
+
+  // Avatar file, an open post, an active match with B, an upcoming booking
+  const img = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 9, 9]);
+  const up = await api(`/v1/storage/object/avatars/${A.user.id}/avatar.jpg`, { method: 'PUT', token: ta, raw: img, headers: { 'Content-Type': 'image/jpeg' } });
+  assert.equal(up.status, 200, up.text);
+  const today = new Date().toISOString().slice(0, 10);
+  const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+  const mk = async (d) => (await q(ta, { table: 'posts', action: 'insert', select: 'id', values: { user_id: A.user.id, sport: 'badminton', skill_level: 'intermediate', place: 'Adyar', scheduled_date: d, time_slot: 'evening' } })).json.data[0].id;
+  const openPost = await mk(tomorrow);
+  const matchPost = await mk(today);
+  const reqId = (await q(B.access_token, { table: 'requests', action: 'insert', select: 'id', values: { post_id: matchPost, requester_id: B.user.id, poster_id: A.user.id, sport: 'badminton' } })).json.data[0].id;
+  assert.equal((await rpc(ta, 'rpc_accept_match_request', { p_request_id: reqId })).status, 200);
+  const booked = await rpc(ta, 'rpc_book_turf', { p_turf_id: 'turf-adyar-smash', p_sport: 'badminton', p_date: tomorrow, p_hour: 20 });
+  assert.equal(booked.status, 200, booked.text);
+
+  // The deletion function is NOT reachable through the generic RPC route
+  assert.ok((await rpc(ta, 'apex_delete_my_account', { p_confirm: 'DELETE' })).status >= 400, 'not exposed at /v1/rpc');
+  // Explicit confirmation required; must be signed in
+  assert.equal((await api('/v1/account/delete', { method: 'POST', token: ta, body: {} })).status, 400);
+  assert.equal((await api('/v1/account/delete', { method: 'POST', body: { confirm: 'DELETE' } })).status, 401);
+
+  const del = await api('/v1/account/delete', { method: 'POST', token: ta, body: { confirm: 'DELETE' } });
+  assert.equal(del.status, 200, del.text);
+  assert.deepEqual(del.json.cancelled, { posts: 1, requests: 0, matches: 1, bookings: 1 });
+  assert.equal(del.json.files_removed, 1);
+
+  const p = (await c.db.query('SELECT full_name, phone, age, photo_url, sports_experience, deleted_at FROM public.profiles WHERE id = $1', [A.user.id])).rows[0];
+  assert.equal(p.full_name, 'Deleted player');
+  assert.equal(p.phone, null);
+  assert.equal(p.age, null);
+  assert.deepEqual(p.sports_experience, []);
+  assert.ok(p.deleted_at);
+  const u = (await c.db.query('SELECT phone, deleted_at FROM auth.users WHERE id = $1', [A.user.id])).rows[0];
+  assert.equal(u.phone, null, 'phone freed on the identity');
+  assert.ok(u.deleted_at);
+  assert.equal((await c.db.query('SELECT status FROM public.posts WHERE id = $1', [openPost])).rows[0].status, 'cancelled');
+  assert.equal((await c.db.query("SELECT count(*)::int AS n FROM public.matches WHERE (player1_id = $1 OR player2_id = $1) AND status = 'active'", [A.user.id])).rows[0].n, 0);
+  assert.equal((await c.db.query("SELECT count(*)::int AS n FROM public.turf_bookings WHERE user_id = $1 AND status = 'confirmed'", [A.user.id])).rows[0].n, 0);
+  const told = (await c.db.query("SELECT count(*)::int AS n FROM public.notifications WHERE user_id = $1 AND type = 'match_cancelled'", [B.user.id])).rows[0].n;
+  assert.equal(told, 1, 'opponent notified');
+  assert.equal((await c.db.query('SELECT count(*)::int AS n FROM storage.objects WHERE owner = $1', [A.user.id])).rows[0].n, 0);
+  assert.equal(fs.existsSync(path.join(storageDir, 'avatars', A.user.id, 'avatar.jpg')), false, 'file bytes deleted from the storage driver');
+
+  // Every session is dead; the old access token can't act either
+  const refresh = await api('/v1/auth/token', { method: 'POST', body: { grant_type: 'refresh_token', refresh_token: A.refresh_token } });
+  assert.ok(refresh.status >= 400, 'refresh token revoked');
+  const late = await q(ta, { table: 'posts', action: 'insert', values: { user_id: A.user.id, sport: 'badminton', skill_level: 'intermediate', place: 'x', scheduled_date: tomorrow, time_slot: 'evening' } });
+  assert.ok(late.status >= 400, 'a deleted account cannot post');
+  assert.ok((await api('/v1/account/delete', { method: 'POST', token: ta, body: { confirm: 'DELETE' } })).status >= 400, 'cannot delete twice');
+
+  // The same phone number can sign up again, as a brand-new player
+  const again = await signIn(num);
+  assert.notEqual(again.user.id, A.user.id);
+});
+
+test('scheduled jobs: expire stale posts and requests, purge dead auth rows; one runner at a time', { skip }, async () => {
+  const { runJobsOnce } = await import('../src/modules/jobs/runner.js');
+  const A = await signIn();
+  const B = await signIn();
+  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+  // Operator inserts (the app can't create past-dated posts)
+  const stale = (await c.db.query(`INSERT INTO public.posts (user_id, sport, skill_level, place, scheduled_date, time_slot) VALUES ($1, 'badminton', 'beginner', 'x', $2, 'evening') RETURNING id`, [A.user.id, yesterday])).rows[0].id;
+  const fresh = (await c.db.query(`INSERT INTO public.posts (user_id, sport, skill_level, place, scheduled_date, time_slot) VALUES ($1, 'badminton', 'beginner', 'x', $2, 'evening') RETURNING id`, [A.user.id, tomorrow])).rows[0].id;
+  const oldReq = (await c.db.query(`INSERT INTO public.requests (post_id, requester_id, poster_id, sport, created_at) VALUES ($1, $2, $3, 'badminton', NOW() - interval '5 days') RETURNING id`, [fresh, B.user.id, A.user.id])).rows[0].id;
+  await c.db.query(`INSERT INTO apex_auth.otp_challenges (phone, code_hash, expires_at, created_at) VALUES ('919000000000', 'x', NOW() - interval '3 days', NOW() - interval '3 days')`);
+
+  // Another instance holds the lock → this one skips
+  const holder = await c.db.pool.connect();
+  await holder.query('SELECT pg_advisory_lock(74657202)');
+  assert.equal(await runJobsOnce(c.db, c.logger), null, 'skipped while another instance runs');
+  await holder.query('SELECT pg_advisory_unlock(74657202)');
+  holder.release();
+
+  const out = await runJobsOnce(c.db, c.logger);
+  assert.ok(out.maintenance.posts_expired >= 1);
+  assert.ok(out.maintenance.requests_expired >= 1);
+  assert.ok(out.maintenance.otps_purged >= 1);
+  assert.equal((await c.db.query('SELECT status FROM public.posts WHERE id = $1', [stale])).rows[0].status, 'expired');
+  assert.equal((await c.db.query('SELECT status FROM public.posts WHERE id = $1', [fresh])).rows[0].status, 'open');
+  assert.equal((await c.db.query('SELECT status FROM public.requests WHERE id = $1', [oldReq])).rows[0].status, 'expired');
+
+  // Not callable through the public API
+  assert.ok((await rpc(A.access_token, 'apex_run_maintenance', {})).status >= 400);
+  // Idempotent
+  const again = await runJobsOnce(c.db, c.logger);
+  assert.equal(again.maintenance.posts_expired, 0);
+});
+
+test('payments: hold → checkout → signed webhook → confirmed; refunds; holds; abuse refused', { skip }, async () => {
+  const { signMock } = await import('../src/providers/payments.js');
+  const config2 = loadConfig({
+    NODE_ENV: 'test', DATABASE_URL: DB, JWT_SECRET: 'test-secret-test-secret-test-secret-1234',
+    SMS_PROVIDER: 'memory', STORAGE_DRIVER: 'local', STORAGE_LOCAL_DIR: storageDir,
+    OTP_RESEND_SECONDS: '0', OTP_MAX_PER_HOUR: '1000', RATE_LIMIT_MAX: '100000', AUTH_RATE_LIMIT_MAX: '100000', LOG_LEVEL: 'error',
+    PAYMENT_PROVIDER: 'mock', PAYMENT_RETURN_URL: 'http://localhost:8080/#/profile', JOBS_ENABLED: 'false'
+  });
+  const c2 = createContainer(config2, { logger: createLogger('error'), sms: c.sms });
+  await c2.schemaCache.load();
+  const srv = c2.app.listen(0);
+  await new Promise((r) => srv.once('listening', r));
+  const base2 = `http://127.0.0.1:${srv.address().port}`;
+  const call = async (p, { method = 'GET', token, body, raw, headers = {} } = {}) => {
+    const res = await fetch(base2 + p, { method, headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}), ...headers }, body: raw ?? (body ? JSON.stringify(body) : undefined) });
+    const text = await res.text();
+    let json = null;
+    try { json = JSON.parse(text); } catch (e) {}
+    return { status: res.status, json, text };
+  };
+  const hook = (payload) => {
+    const raw = Buffer.from(JSON.stringify(payload));
+    return call('/v1/payments/webhook/mock', { method: 'POST', raw, headers: { 'Content-Type': 'application/json', 'x-mock-signature': signMock(c2.gateway, raw) } });
+  };
+  // A random day in the 14-day window per run, so repeated runs on one database don't collide
+  const slotDate = new Date(Date.now() + (2 + Math.floor(Math.random() * 11)) * 86400000).toISOString().slice(0, 10);
+  const book = (token, hour, turf = 'turf-guindy-ace', sport = 'tennis') =>
+    call('/v1/rpc/rpc_book_turf', { method: 'POST', token, body: { p_turf_id: turf, p_sport: sport, p_date: slotDate, p_hour: hour } });
+
+  const testUsers = [];
+  const track = (s) => (testUsers.push(s.user.id), s);
+  try {
+    await c2.payments.syncPlatformSettings();
+    const cfg = await call('/v1/payments/config');
+    assert.deepEqual([cfg.json.enabled, cfg.json.provider, cfg.json.currency], [true, 'mock', 'INR']);
+
+    const A = track(await signIn());
+    const B = track(await signIn());
+    const ta = A.access_token;
+
+    // 1. Booking now HOLDS the court until paid
+    const takenAt = async (hour) => (await c.db.query("SELECT public.apex_courts_taken('turf-guindy-ace', $1, $2) AS n", [slotDate, hour])).rows[0].n;
+    const before9 = await takenAt(9);
+    const held = await book(ta, 9);
+    assert.equal(held.status, 200, held.text);
+    const booking = held.json.data;
+    assert.equal(booking.status, 'pending_payment');
+    assert.equal(booking.payment, 'online');
+    assert.ok(new Date(booking.hold_expires_at) > new Date());
+    const avail = await call('/v1/rpc/rpc_turf_availability', { method: 'POST', token: B.access_token, body: { p_turf_id: 'turf-guindy-ace', p_from: booking.booking_date, p_to: booking.booking_date } });
+    assert.equal(avail.json.data.find((x) => x.slot_hour === 9)?.booked, before9 + 1, 'a hold occupies the court for other players');
+
+    // 2. Checkout (resumable), only for your own booking
+    const co = await call('/v1/payments/checkout', { method: 'POST', token: ta, body: { booking_id: booking.id } });
+    assert.equal(co.status, 200, co.text);
+    const pay = co.json.payment;
+    assert.deepEqual([pay.status, pay.amount_minor, pay.currency, pay.provider], ['created', 60000, 'INR', 'mock']);
+    assert.equal((await call('/v1/payments/checkout', { method: 'POST', token: ta, body: { booking_id: booking.id } })).json.payment.id, pay.id, 'resumes the same checkout');
+    assert.equal((await call('/v1/payments/checkout', { method: 'POST', token: B.access_token, body: { booking_id: booking.id } })).status, 404, "can't pay for someone else's booking");
+
+    // 3. Players can't touch money tables or call the state functions
+    const forge = await call('/v1/db/query', { method: 'POST', token: ta, body: { table: 'payments', action: 'update', values: { status: 'paid' }, filters: [{ column: 'id', op: 'eq', value: pay.id }] } });
+    assert.ok(forge.status >= 400, 'no direct writes to payments');
+    assert.ok((await call('/v1/rpc/apex_payment_succeeded', { method: 'POST', token: ta, body: { p_payment_id: pay.id } })).status >= 400);
+    const confirmMyself = await call('/v1/db/query', { method: 'POST', token: ta, body: { table: 'turf_bookings', action: 'update', values: { status: 'confirmed' }, filters: [{ column: 'id', op: 'eq', value: booking.id }] } });
+    assert.ok(confirmMyself.status >= 400 || (await c.db.query('SELECT status FROM public.turf_bookings WHERE id = $1', [booking.id])).rows[0].status === 'pending_payment', "can't confirm your own booking");
+    // Verify asks the gateway: mock says "not paid yet" → still created
+    assert.equal((await call(`/v1/payments/${pay.id}/verify`, { method: 'POST', token: ta, body: {} })).json.payment.status, 'created');
+
+    // 4. Webhooks: forged → 400; signed → paid + confirmed; replay → duplicate
+    const orderId = (await c.db.query('SELECT provider_order_id FROM public.payments WHERE id = $1', [pay.id])).rows[0].provider_order_id;
+    const forged = await call('/v1/payments/webhook/mock', { method: 'POST', raw: Buffer.from(JSON.stringify({ id: 'evil', outcome: 'paid', order_id: orderId, amount: 60000 })), headers: { 'Content-Type': 'application/json', 'x-mock-signature': 'deadbeef' } });
+    assert.equal(forged.status, 400);
+    assert.equal((await call('/v1/payments/webhook/razorpay', { method: 'POST', raw: Buffer.from('{}'), headers: { 'Content-Type': 'application/json' } })).status, 404, 'inactive provider endpoint is closed');
+    const gatewayPayId = `mock_pay_${rnd()}${rnd()}`;
+    const paidEvent = { id: `evt_${rnd()}`, type: 'payment.paid', outcome: 'paid', order_id: orderId, payment_id: gatewayPayId, amount: 60000 };
+    const ok = await hook(paidEvent);
+    assert.equal(ok.status, 200, ok.text);
+    assert.equal(ok.json.result, 'paid');
+    assert.equal((await hook(paidEvent)).json.duplicate, true, 'the same event is applied once');
+    const st = await call(`/v1/payments/${pay.id}`, { token: ta });
+    assert.deepEqual([st.json.payment.status, st.json.booking.status], ['paid', 'confirmed']);
+    assert.equal((await c.db.query("SELECT count(*)::int AS n FROM public.notifications WHERE user_id = $1 AND type = 'payment_received'", [A.user.id])).rows[0].n, 1);
+    assert.equal((await call(`/v1/payments/${pay.id}`, { token: B.access_token })).status, 404, "B can't see A's payment");
+
+    // 5. Wrong amount → failed, booking stays held
+    const h2 = (await book(ta, 10)).json.data;
+    const p2 = (await call('/v1/payments/checkout', { method: 'POST', token: ta, body: { booking_id: h2.id } })).json.payment;
+    const o2 = (await c.db.query('SELECT provider_order_id FROM public.payments WHERE id = $1', [p2.id])).rows[0].provider_order_id;
+    assert.equal((await hook({ id: `evt_${rnd()}`, outcome: 'paid', order_id: o2, amount: 100 })).json.result, 'amount_mismatch');
+    assert.equal((await c.db.query('SELECT status FROM public.payments WHERE id = $1', [p2.id])).rows[0].status, 'failed');
+    assert.equal((await c.db.query('SELECT status FROM public.turf_bookings WHERE id = $1', [h2.id])).rows[0].status, 'pending_payment');
+
+    // 6. Hold expiry, then a LATE payment: re-confirmed if the court is free...
+    const h3 = (await book(ta, 11)).json.data;
+    const p3 = (await call('/v1/payments/checkout', { method: 'POST', token: ta, body: { booking_id: h3.id } })).json.payment;
+    await c.db.query("UPDATE public.turf_bookings SET hold_expires_at = NOW() - interval '1 minute' WHERE id = $1", [h3.id]);
+    const expired = (await c.db.query('SELECT public.apex_expire_payment_holds() AS r')).rows[0].r;
+    assert.ok(expired.holds_released >= 1);
+    assert.equal((await c.db.query('SELECT status FROM public.turf_bookings WHERE id = $1', [h3.id])).rows[0].status, 'cancelled');
+    assert.equal((await call('/v1/payments/checkout', { method: 'POST', token: ta, body: { booking_id: h3.id } })).json.error.code, 'HOLD_EXPIRED');
+    // the checkout row expired with the hold; money arriving anyway must not be lost
+    await c.db.query("UPDATE public.payments SET status = 'created' WHERE id = $1", [p3.id]);
+    const o3 = (await c.db.query('SELECT provider_order_id FROM public.payments WHERE id = $1', [p3.id])).rows[0].provider_order_id;
+    assert.equal((await hook({ id: `evt_${rnd()}`, outcome: 'paid', order_id: o3, amount: 60000 })).json.result, 'paid');
+    assert.equal((await c.db.query('SELECT status FROM public.turf_bookings WHERE id = $1', [h3.id])).rows[0].status, 'confirmed', 'late payment re-confirmed a free court');
+
+    // ...or refund_due if the court was taken meanwhile
+    const h4 = (await book(ta, 12)).json.data;
+    const p4 = (await call('/v1/payments/checkout', { method: 'POST', token: ta, body: { booking_id: h4.id } })).json.payment;
+    await c.db.query("UPDATE public.turf_bookings SET hold_expires_at = NOW() - interval '1 minute' WHERE id = $1", [h4.id]);
+    await c.db.query('SELECT public.apex_expire_payment_holds()');
+    const courts = (await c.db.query("SELECT courts FROM public.turfs WHERE id = 'turf-guindy-ace'")).rows[0].courts;
+    const free = courts - (await takenAt(12));
+    for (let i = 0; i < free; i++) {
+      const other = track(await signIn());
+      await c.db.query(`INSERT INTO public.turf_bookings (code, user_id, turf_id, sport, booking_date, slot_hour, price) VALUES ($1, $2, 'turf-guindy-ace', 'tennis', $3, 12, 600)`, [`APX-F${i}${rnd().slice(0, 3)}`, other.user.id, h4.booking_date]);
+    }
+    await c.db.query("UPDATE public.payments SET status = 'created' WHERE id = $1", [p4.id]);
+    const o4 = (await c.db.query('SELECT provider_order_id FROM public.payments WHERE id = $1', [p4.id])).rows[0].provider_order_id;
+    assert.equal((await hook({ id: `evt_${rnd()}`, outcome: 'paid', order_id: o4, amount: 60000 })).json.result, 'refund_due');
+
+    // 7. Refunds: players can't; finance can, partial then full; gateway echo counted once
+    assert.equal((await call(`/v1/payments/${pay.id}/refund`, { method: 'POST', token: ta, body: { reason: 'I want my money back' } })).status, 403);
+    const email = `finance-${rnd()}@test.apex`;
+    const { id: finId } = await c.auth.upsertPasswordUser(email, 'correct horse battery');
+    await c.db.query(`INSERT INTO public.admin_users (user_id, email, full_name, role_id) VALUES ($1, $2, 'Fin', 'finance_admin')`, [finId, email]);
+    const fin = (await call('/v1/auth/token', { method: 'POST', body: { grant_type: 'password', email, password: 'correct horse battery' } })).json.access_token;
+    assert.equal((await call(`/v1/payments/${pay.id}/refund`, { method: 'POST', token: fin, body: { reason: 'x' } })).status, 400, 'reason required');
+    assert.equal((await call(`/v1/payments/${pay.id}/refund`, { method: 'POST', token: fin, body: { amount_minor: 999999, reason: 'Too much money' } })).status, 400, "can't refund more than was paid");
+    const part = await call(`/v1/payments/${pay.id}/refund`, { method: 'POST', token: fin, body: { amount_minor: 20000, reason: 'Court lights failed for 20 minutes' } });
+    assert.equal(part.status, 200, part.text);
+    assert.equal(part.json.result, 'partially_refunded');
+    const refundId = (await c.db.query('SELECT provider_refund_id FROM public.payment_refunds WHERE payment_id = $1', [pay.id])).rows[0].provider_refund_id;
+    const echo = await hook({ id: `evt_${rnd()}`, outcome: 'refunded', payment_id: gatewayPayId, refunds: [{ refundId, amountMinor: 20000 }] });
+    assert.equal(echo.json.result, 'duplicate', 'gateway echo of the same refund is not counted twice');
+    assert.equal((await c.db.query('SELECT refunded_minor FROM public.payments WHERE id = $1', [pay.id])).rows[0].refunded_minor, 20000);
+    const rest = await call(`/v1/payments/${pay.id}/refund`, { method: 'POST', token: fin, body: { reason: 'Cancelled by venue, full refund' } });
+    assert.equal(rest.json.result, 'refunded');
+    assert.equal((await c.db.query('SELECT status FROM public.turf_bookings WHERE id = $1', [booking.id])).rows[0].status, 'cancelled', 'fully refunded booking is released');
+    assert.equal((await c.db.query("SELECT count(*)::int AS n FROM public.admin_audit_logs WHERE action = 'payment.refund' AND entity_id = $1", [pay.id])).rows[0].n, 2, 'both refunds audited');
+    assert.equal((await call(`/v1/payments/${pay.id}/refund`, { method: 'POST', token: fin, body: { reason: 'one more time please' } })).status, 409, 'nothing left to refund');
+
+    // 8. A player cancelling a PAID booking → refund_due for finance
+    const cancel = await call('/v1/db/query', { method: 'POST', token: ta, body: { table: 'turf_bookings', action: 'update', values: { status: 'cancelled', cancelled_at: new Date().toISOString() }, filters: [{ column: 'id', op: 'eq', value: h3.id }] } });
+    assert.equal(cancel.status, 200, cancel.text);
+    assert.equal((await c.db.query('SELECT status FROM public.payments WHERE id = $1', [p3.id])).rows[0].status, 'refund_due');
+
+    // 9. The dev-only simulator behaves like the gateway
+    const h5 = (await book(ta, 13)).json.data;
+    const p5 = (await call('/v1/payments/checkout', { method: 'POST', token: ta, body: { booking_id: h5.id } })).json.payment;
+    const sim = await call(`/v1/payments/${p5.id}/mock-complete`, { method: 'POST', token: ta, body: { outcome: 'paid' } });
+    assert.deepEqual([sim.json.payment.status, sim.json.booking.status], ['paid', 'confirmed']);
+  } finally {
+    // Leave the shared database as we found it: payments off, our courts free
+    await c.db.query('DELETE FROM public.payment_refunds WHERE payment_id IN (SELECT id FROM public.payments WHERE user_id = ANY($1))', [testUsers]);
+    await c.db.query('DELETE FROM public.payment_events WHERE payment_id IN (SELECT id FROM public.payments WHERE user_id = ANY($1))', [testUsers]);
+    await c.db.query('UPDATE public.turf_bookings SET payment_id = NULL WHERE user_id = ANY($1)', [testUsers]);
+    await c.db.query('DELETE FROM public.payments WHERE user_id = ANY($1)', [testUsers]);
+    await c.db.query('DELETE FROM public.turf_bookings WHERE user_id = ANY($1)', [testUsers]);
+    await c.db.query("UPDATE public.platform_settings SET payments_provider = 'none' WHERE id = 1");
+    srv.closeAllConnections?.();
+    srv.close();
+    await c2.db.end();
+  }
 });

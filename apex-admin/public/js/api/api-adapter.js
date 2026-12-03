@@ -61,7 +61,7 @@ export function createApiAdapter(client, can) {
 
     async snapshot() {
       const w = [];
-      const [profiles, posts, requests, matches, reports, blocks, bookings, turfs, ratingHistory, corrections, resolutions, settingsRows] =
+      const [profiles, posts, requests, matches, reports, blocks, bookings, turfs, ratingHistory, corrections, resolutions, settingsRows, payments] =
         await Promise.all([
           can('players.read') ? softList(client.rpc('admin_list_profiles', { p_limit: ROW_CAP }), 'players', w) : [],
           can('matchmaking.read') ? softList(client.from('posts').select('*').order('created_at', { ascending: false }).limit(ROW_CAP), 'posts', w) : [],
@@ -74,7 +74,8 @@ export function createApiAdapter(client, can) {
           can('ratings.read') ? softList(client.from('rating_history').select('*').order('recorded_at', { ascending: false }).limit(ROW_CAP), 'rating history', w) : [],
           can('ratings.read') ? softList(client.from('rating_corrections').select('*').order('created_at', { ascending: false }).limit(500), 'rating corrections', w) : [],
           can('matches.read') ? softList(client.from('match_resolutions').select('*').order('created_at', { ascending: false }).limit(1000), 'match resolutions', w) : [],
-          can('matchmaking.read') ? softList(client.from('matching_settings').select('*').eq('id', 1), 'matching settings', w) : []
+          can('matchmaking.read') ? softList(client.from('matching_settings').select('*').eq('id', 1), 'matching settings', w) : [],
+          can('finance.read') ? softList(client.from('payments').select('id, status, amount_minor, refunded_minor, currency, created_at').order('created_at', { ascending: false }).limit(ROW_CAP), 'payments', w) : []
         ]);
 
       const turfNames = Object.fromEntries(turfs.map((t) => [t.id, t.name]));
@@ -91,6 +92,7 @@ export function createApiAdapter(client, can) {
         corrections,
         resolutions,
         settings: { ...DEFAULT_MATCHING_SETTINGS, ...(settingsRows[0] || {}) },
+        payments,
         notificationsCount: null,
         warnings: w,
         fetchedAt: new Date().toISOString(),
@@ -139,6 +141,24 @@ export function createApiAdapter(client, can) {
     async broadcast({ title, body, sport, userIds }) {
       const res = await rpc('admin_broadcast', { p_title: title, p_body: body, p_sport: sport || null, p_user_ids: userIds || null });
       return res?.recipients ?? 0;
+    },
+
+    // ---------------- Payments (money moves only through the API's gateway code)
+    async listPayments() {
+      return unwrap(await client.from('payments').select('*').order('created_at', { ascending: false }).limit(ROW_CAP), 'payments');
+    },
+    async listRefunds() {
+      return unwrap(await client.from('payment_refunds').select('*').order('created_at', { ascending: false }).limit(ROW_CAP), 'refunds');
+    },
+    async paymentsConfig() {
+      const { data, error } = await client.request('/v1/payments/config', { method: 'GET' });
+      if (error) throw new Error(error.message);
+      return data;
+    },
+    async refundPayment(paymentId, amountMinor, reason) {
+      const { data, error } = await client.request(`/v1/payments/${encodeURIComponent(paymentId)}/refund`, { body: { amount_minor: amountMinor, reason } });
+      if (error) throw new Error(error.message);
+      return data;
     },
 
     async listAdmins() {

@@ -111,7 +111,9 @@ const ID = {
   stale: '00000000-0000-4000-d000-000000000001',
   done: '00000000-0000-4000-d000-000000000002',
   rep: '00000000-0000-4000-e000-000000000001',
-  booking: '00000000-0000-4000-f000-000000000001'
+  booking: '00000000-0000-4000-f000-000000000001',
+  paidBooking: '00000000-0000-4000-f000-000000000002',
+  payment: '00000000-0000-4000-f100-000000000001'
 };
 
 async function seed(db) {
@@ -136,6 +138,10 @@ async function seed(db) {
   [ID.stale, ID.post3, ID.ravi, ID.asha]);
   await q(`INSERT INTO public.reports (id, reporter_id, reported_user_id, reason, details) VALUES ($1, $2, $3, 'no_show', 'Did not turn up')`, [ID.rep, ID.zoya, ID.ravi]);
   await q(`INSERT INTO public.turf_bookings (id, code, user_id, turf_id, sport, booking_date, slot_hour, price) VALUES ($1, 'APX-TEST1', $2, 'turf-adyar-smash', 'badminton', CURRENT_DATE + 2, 18, 350)`, [ID.booking, ID.asha]);
+  // A booking paid online through the (mock) gateway
+  await q(`INSERT INTO public.turf_bookings (id, code, user_id, turf_id, sport, booking_date, slot_hour, price, payment, paid_at) VALUES ($1, 'APX-PAID1', $2, 'turf-guindy-ace', 'tennis', CURRENT_DATE + 3, 9, 600, 'online', NOW())`, [ID.paidBooking, ID.zoya]);
+  await q(`INSERT INTO public.payments (id, user_id, booking_id, provider, mode, provider_order_id, provider_payment_id, amount_minor, currency, status, paid_at) VALUES ($1, $2, $3, 'mock', 'test', 'mock_order_seed', 'mock_pay_seed', 60000, 'INR', 'paid', NOW())`, [ID.payment, ID.zoya, ID.paidBooking]);
+  await q('UPDATE public.turf_bookings SET payment_id = $1 WHERE id = $2', [ID.payment, ID.paidBooking]);
 }
 
 // ---------------------------------------------------------------- UI helpers
@@ -208,7 +214,10 @@ async function confirmWithReason(page, reason = 'Automated admin test action', t
       STORAGE_DRIVER: 'local',
       STORAGE_LOCAL_DIR: storageDir,
       LOG_LEVEL: 'warn',
-      AUTH_RATE_LIMIT_MAX: '1000' // the test signs in many times from one IP
+      AUTH_RATE_LIMIT_MAX: '1000', // the test signs in many times from one IP
+      PAYMENT_PROVIDER: 'mock', // development gateway: refunds go through the real API code path
+      PAYMENT_RETURN_URL: 'http://localhost/',
+      JOBS_ENABLED: 'false'
     }, BACKEND, `${API}/health/ready`);
     site = startServer(process.execPath, [path.join(__dirname, 'server.js')], { PORT: String(ADMIN_PORT) }, __dirname, `${SITE}/`);
     await Promise.all([api.ready, site.ready]);
@@ -385,10 +394,31 @@ async function confirmWithReason(page, reason = 'Automated admin test action', t
     await go(page, '#/audit');
     check((await page.$$('#audit tbody tr')).length >= 7, 'audit log page lists the actions from Postgres');
 
+    console.log('\n[5b] Payments: real ledger, refunds through the API');
+    await go(page, '#/payments');
+    check((await page.textContent('#main')).includes('₹600.00'), 'collected revenue comes from the payments table');
+    check((await page.textContent('#main')).includes('APX-PAID1'), 'payment is linked to its booking');
+    check(await page.isVisible('text=Test mode'), 'test-mode payments are clearly labelled');
+    await page.click(`[data-refund="${ID.payment}"]`);
+    await page.waitForSelector('.modal');
+    await page.fill('.modal input[name=amount]', '100');
+    await page.fill('.modal textarea[name=reason]', 'Court lights failed for twenty minutes');
+    await page.click('.modal button[type=submit]');
+    await page.waitForSelector('.modal', { state: 'detached' });
+    const pay = (await db.query('SELECT status, refunded_minor FROM public.payments WHERE id = $1', [ID.payment])).rows[0];
+    check(pay.status === 'partially_refunded' && pay.refunded_minor === 10000, `partial refund recorded in Postgres (${pay.status}, ${pay.refunded_minor})`);
+    check((await db.query('SELECT count(*)::int AS n FROM public.payment_refunds WHERE payment_id = $1', [ID.payment])).rows[0].n === 1, 'refund ledger row written');
+    check((await audit('payment.refund')) === 1, 'refund audited with the reason');
+    check((await db.query("SELECT count(*)::int AS n FROM public.notifications WHERE user_id = $1 AND type = 'payment_refunded'", [ID.zoya])).rows[0].n === 1, 'player told about the refund');
+
     console.log('\n[6] RBAC');
     await signIn(page, 'mod@apex.test');
     await page.waitForSelector('.sidebar');
     check(!(await page.isVisible('a[data-route=turfs]')), 'moderator has no Turfs menu');
+    check(!(await page.isVisible('a[data-route=payments]')), 'moderator has no Payments menu');
+    const modToken = await page.evaluate(() => JSON.parse(localStorage.getItem('apex-admin-auth') || 'null')?.access_token);
+    const modRefund = await fetch(`${API}/v1/payments/${ID.payment}/refund`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${modToken}` }, body: JSON.stringify({ reason: 'moderator trying a refund' }) });
+    check(modRefund.status === 403, `the API refuses refunds without finance.refund (HTTP ${modRefund.status})`);
     await go(page, '#/turfs');
     check(await page.isVisible('text=No access'), 'moderator blocked from #/turfs by URL');
 

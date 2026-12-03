@@ -8,7 +8,10 @@
  *                          Cloudflare R2 · MinIO · Supabase Storage S3 endpoint
  *
  * One S3-protocol driver covers AWS, GCP and Supabase, so moving clouds is a
- * config change. Keys look like "<bucket>/<path>", e.g. "avatars/<uid>/a.jpg".
+ * config change. App keys look like "<app-bucket>/<path>", e.g. "avatars/<uid>/a.jpg".
+ * Where that lands (env only):
+ *   S3_BUCKET_MAP=avatars:apex-prod-avatars  → bucket apex-prod-avatars, key "<S3_PREFIX><uid>/a.jpg"
+ *   otherwise                                → bucket S3_BUCKET,          key "<S3_PREFIX>avatars/<uid>/a.jpg"
  */
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -23,6 +26,7 @@ function safeKey(key) {
 }
 
 function localDriver(cfg) {
+  // Local disk mirrors the S3 layout: <STORAGE_LOCAL_DIR>/<app-bucket>/<path>
   const root = path.resolve(cfg.localDir);
   const fileFor = (key) => {
     const file = path.resolve(root, safeKey(key));
@@ -80,17 +84,26 @@ function s3Driver(cfg) {
     }
     return { sdk, client };
   };
-  const k = (key) => s3cfg.prefix + safeKey(key);
+  /** App key → { Bucket, Key } on the provider */
+  const locate = (key) => {
+    const clean = safeKey(key);
+    const slash = clean.indexOf('/');
+    const appBucket = slash > 0 ? clean.slice(0, slash) : '';
+    const mapped = appBucket && s3cfg.bucketMap?.[appBucket];
+    if (mapped) return { Bucket: mapped, Key: s3cfg.prefix + clean.slice(slash + 1) };
+    if (!s3cfg.bucket) throw new Error(`No physical bucket for "${appBucket}": set S3_BUCKET or add it to S3_BUCKET_MAP`);
+    return { Bucket: s3cfg.bucket, Key: s3cfg.prefix + clean };
+  };
   return {
     name: 's3',
     async put(key, buf, contentType) {
       const { sdk, client } = await load();
-      await client.send(new sdk.PutObjectCommand({ Bucket: s3cfg.bucket, Key: k(key), Body: buf, ContentType: contentType, CacheControl: 'public, max-age=31536000, immutable' }));
+      await client.send(new sdk.PutObjectCommand({ ...locate(key), Body: buf, ContentType: contentType, CacheControl: 'public, max-age=31536000, immutable' }));
     },
     async get(key) {
       const { sdk, client } = await load();
       try {
-        const out = await client.send(new sdk.GetObjectCommand({ Bucket: s3cfg.bucket, Key: k(key) }));
+        const out = await client.send(new sdk.GetObjectCommand(locate(key)));
         return { stream: out.Body, contentType: out.ContentType || 'application/octet-stream', size: out.ContentLength };
       } catch (e) {
         if (e.name === 'NoSuchKey' || e.$metadata?.httpStatusCode === 404) return null;
@@ -99,12 +112,16 @@ function s3Driver(cfg) {
     },
     async remove(key) {
       const { sdk, client } = await load();
-      await client.send(new sdk.DeleteObjectCommand({ Bucket: s3cfg.bucket, Key: k(key) }));
+      await client.send(new sdk.DeleteObjectCommand(locate(key)));
     },
+    /** Every physical bucket in use must be reachable with these credentials */
     async ping() {
       const { sdk, client } = await load();
-      await client.send(new sdk.HeadBucketCommand({ Bucket: s3cfg.bucket }));
-    }
+      const buckets = new Set([s3cfg.bucket, ...Object.values(s3cfg.bucketMap || {})].filter(Boolean));
+      for (const Bucket of buckets) await client.send(new sdk.HeadBucketCommand({ Bucket }));
+    },
+    /** Where an app key is stored (for diagnostics / migration tooling) */
+    describe: (key) => locate(key)
   };
 }
 

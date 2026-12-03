@@ -91,7 +91,7 @@ The API has no second factor (MFA) yet. The System Health card says so. Use stro
 | Operations Admin | Players, matchmaking, matches; can *request* rating corrections |
 | Moderator | Safety cases, warnings, suspensions, bans |
 | Turf Manager | Venues and bookings |
-| Finance Admin | Finance modules (planned) and analytics |
+| Finance Admin | Payments: revenue, refunds (`finance.refund`), analytics |
 | Marketing Admin | Announcements and analytics |
 | Support Admin | Read-only view of players, matches and safety |
 
@@ -101,7 +101,9 @@ Roles are defined in **both** `public/js/core/rbac.js` (UI) and the `admin_roles
 
 **Live**, with real data and working actions: Dashboard · Analytics · Players (list + detail: verify, suspend, ban, warn, notes, rating correction) · Sports · Matchmaking (posts, requests, integrity queue, engine settings) · Matches (review queue, resolve or void, cancel) · Ratings (per-sport leaderboards, history, four-eyes corrections, suspicious-activity flags) · Turfs (venues CRUD, bookings, utilisation) · Reports & Safety (cases, notes, enforcement, blocks) · Announcements · Audit Log · Settings & Roles.
 
-**Planned**: Payments · Subscriptions · Tournaments · Marketing · Support. Each of these pages says what exists today and what has to be built first. None of them show fake data or buttons that do nothing.
+**Payments** (live when the API has `PAYMENT_PROVIDER` set): collected / refunded / net revenue, every payment linked to its booking, refunds-due queue (also on the dashboard), and partial or full refunds through the gateway. Every refund is audited. Nothing here can mark a payment as paid.
+
+**Planned**: Subscriptions · Tournaments · Marketing · Support. Each of these pages says what exists today and what has to be built first. None of them show fake data or buttons that do nothing.
 
 ### Known gaps (by design, stated in the UI)
 - Of the matchmaking settings, only *max open requests* and *request expiry* are enforced. The score weights, distance, rating tolerance and minimum score are stored for a future ranking engine. The player app is a post-and-request marketplace and doesn't rank opponents yet.

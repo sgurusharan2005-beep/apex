@@ -6,7 +6,10 @@
  *
  * The database must be migrated first (cd backend && npm run migrate).
  * Covers: OTP sign-in through the UI → profile → avatar upload → post a game →
- * second player requests → poster accepts (atomic RPC) → realtime chat.
+ * second player requests → poster accepts (atomic RPC) → realtime chat →
+ * result + Elo → turf booking paid online (mock gateway, through the real
+ * booking sheet) → declined payment keeps the hold → account deletion from
+ * the Profile screen.
  */
 const http = require('http');
 const fs = require('fs');
@@ -25,6 +28,8 @@ const API_PORT = 4021;
 const WEB_PORT = 8121;
 const API = `http://127.0.0.1:${API_PORT}`;
 const WEB = `http://127.0.0.1:${WEB_PORT}`;
+const ADMIN_PORT = 8122;
+const ADMIN = `http://127.0.0.1:${ADMIN_PORT}`;
 const MIME = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.gif': 'image/gif', '.woff2': 'font/woff2' };
 
 let failures = 0;
@@ -85,14 +90,18 @@ async function main() {
       OTP_RESEND_SECONDS: '0',
       AUTH_RATE_LIMIT_MAX: '1000',
       PUBLIC_API_URL: API,
-      CORS_ORIGINS: WEB,
+      CORS_ORIGINS: `${WEB},${ADMIN}`,
       STORAGE_DRIVER: 'local',
       STORAGE_LOCAL_DIR: storageDir,
-      LOG_LEVEL: 'error'
+      LOG_LEVEL: 'error',
+      PAYMENT_PROVIDER: 'mock', // development gateway: the real hold → checkout → webhook path, no money
+      PAYMENT_RETURN_URL: WEB + '/',
+      JOBS_ENABLED: 'false'
     },
     stdio: ['ignore', 'inherit', 'inherit']
   });
   const web = staticServer().listen(WEB_PORT);
+  const adminSite = spawn(process.execPath, [path.join(ROOT, '..', 'apex-admin', 'server.js')], { env: { ...process.env, PORT: String(ADMIN_PORT) }, stdio: 'ignore' });
   const browser = await chromium.launch();
 
   try {
@@ -202,10 +211,117 @@ async function main() {
     check(dA > 0 && dA === -dB, `Elo applied once, equal and opposite (A ${beforeA}→${afterA}, B ${beforeB}→${afterB})`);
     check(confirmed.player1_rating_after != null && [afterA, afterB].includes(confirmed.player1_rating_after), 'Match row carries the server-computed ratings');
 
+    // Online payment through the real booking sheet: hold → mock gateway → server-confirmed
+    await A.evaluate(() => (location.hash = '#/turfs'));
+    await A.waitForSelector('.btn-book-turf', { timeout: 8000 });
+    await A.click('.turf-card[data-turf-id="turf-guindy-shuttle"] .btn-book-turf');
+    await A.waitForSelector('#btn-confirm-booking', { timeout: 8000 });
+    await A.click('.date-chip:nth-child(3)');
+    await A.click('.slot-btn:not([disabled])');
+    await A.click('#btn-confirm-booking');
+    await A.waitForSelector('#mock-pay-container [data-outcome="paid"]', { timeout: 8000 });
+    check(await A.isVisible('text=TEST PAYMENT · NO REAL MONEY'), 'Mock gateway is clearly labelled as a test payment');
+    await A.click('#mock-pay-container [data-outcome="paid"]');
+    await A.waitForSelector('.booking-success', { timeout: 8000 });
+    check((await A.textContent('.booking-success')).includes('BOOKING CONFIRMED'), 'Booking confirmed only after the server recorded the payment');
+    check((await A.textContent('.booking-success')).includes('online'), 'Success screen says it was paid online');
+    const paidList = await A.evaluate(async () => (await import('./js/services/turfs.js')).getMyBookings());
+    const paidRow = paidList.upcoming.find((b) => b.payment === 'online');
+    check(paidRow?.status === 'confirmed' && Boolean(paidRow.paid_at), 'Server has the booking confirmed and paid');
+    await A.evaluate(() => document.getElementById('turf-booking-container')?.replaceChildren());
+
+    // A declined payment keeps the court held (pay later)
+    const declined = await A.evaluate(async () => {
+      const t = await import('./js/services/turfs.js');
+      const day = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+      await t.primeAvailability('turf-guindy-shuttle', day, day);
+      const b = await t.createBooking({ turfId: 'turf-guindy-shuttle', sport: 'badminton', date: day, slot: '19:00' });
+      const pay = (await import('./js/services/payments.js')).payForBooking(b);
+      // Wait for the test-payment sheet to appear (the checkout call is a network round trip)
+      let declineBtn = null;
+      for (let i = 0; i < 100 && !declineBtn; i++) {
+        await new Promise((r) => setTimeout(r, 50));
+        declineBtn = document.querySelector('#mock-pay-container [data-outcome="failed"]');
+      }
+      declineBtn.click();
+      let err = null;
+      try { await pay; } catch (e) { err = e.message; }
+      const mine = await t.getMyBookings();
+      return { status: b.status, err, held: mine.upcoming.find((x) => x.id === b.id)?.status };
+    });
+    check(declined.status === 'pending_payment' && Boolean(declined.err), `Declined payment reported to the player (${declined.err})`);
+    check(declined.held === 'pending_payment', 'The court stays held so the player can pay again');
+
+    // Account deletion from the real Profile screen
+    await B.evaluate(() => (location.hash = '#/profile'));
+    await B.waitForSelector('#btn-delete-account', { timeout: 8000 });
+    await B.click('#btn-delete-account');
+    await B.waitForSelector('#del-confirm');
+    check(await B.isDisabled('#del-go'), 'Delete stays disabled until DELETE is typed');
+    await B.fill('#del-confirm', 'DELETE');
+    await B.click('#del-go');
+    // Done = the sheet closed after success AND the local session is gone (server already revoked it)
+    await B.waitForFunction(() => !document.querySelector('#del-go') && !localStorage.getItem('apex-auth'), null, { timeout: 8000 }).then(
+      () => check(true, 'Account deleted on the server and the player is signed out'),
+      () => check(false, 'Account deleted on the server and the player is signed out')
+    );
+    const stale = await B.evaluate(() => JSON.parse(localStorage.getItem('apex-auth') || 'null'));
+    check(!stale?.refresh_token, 'No session left in the browser');
+
+    // ---------------------------------------------------------------- the admin console sees it all
+    // A real admin account, created with the same command operators use
+    const adminEmail = `ops-${rnd()}@apex.test`;
+    const adminPassword = 'Live-Admin-Password-42';
+    await new Promise((resolve, reject) => {
+      const p = spawn(process.execPath, ['scripts/create-admin.js', '--email', adminEmail, '--name', 'Live Ops', '--role', 'super_admin', '--password', adminPassword], {
+        cwd: path.join(ROOT, '..', 'backend'),
+        env: { ...process.env, DATABASE_URL: DB, JWT_SECRET: 'live-test-secret-live-test-secret-123456', NODE_ENV: 'test' },
+        stdio: 'ignore'
+      });
+      p.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`admin:create failed (${code})`))));
+    });
+    const adminCtx = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+    await adminCtx.addInitScript((apiUrl) => {
+      window.APEX_CONFIG = { apiUrl };
+    }, API);
+    const ADM = await adminCtx.newPage();
+    ADM.on('pageerror', (e) => errors.push(`[admin] ${e.message}`));
+    await waitFor(`${ADMIN}/`);
+    await ADM.goto(`${ADMIN}/`);
+    await ADM.fill('#login-form input[name=email]', adminEmail);
+    await ADM.fill('#login-form input[name=password]', adminPassword);
+    await ADM.click('#login-form button[type=submit]');
+    await ADM.waitForSelector('.sidebar', { timeout: 10000 });
+    // Navigate and wait until the NEW page has rendered (not the previous one, not the spinner)
+    const adminText = async (hash) => {
+      const prev = await ADM.evaluate(() => document.querySelector('#main')?.innerHTML || '');
+      await ADM.evaluate((h) => (location.hash = h), hash);
+      await ADM.waitForFunction(
+        (p) => { const m = document.querySelector('#main'); return m && !m.querySelector('.spinner') && m.innerHTML !== p && m.textContent.trim().length > 0; },
+        prev,
+        { timeout: 10000 }
+      ).catch(() => {});
+      return ADM.textContent('#main');
+    };
+    check((await adminText('#/players')).includes('Live Arjun'), 'Admin → Players lists the player who signed up in the app');
+    const adminPlayerPage = await adminText(`#/players/${post.user_id}`);
+    check(adminPlayerPage.includes('Live Arjun') && /Posted Badminton/.test(adminPlayerPage), 'Admin → player page shows their activity (the game they posted)');
+    check((await adminText('#/players')).includes('Deleted player'), 'Admin sees the deleted account as "Deleted player" (history kept, data erased)');
+    check((await adminText('#/matchmaking/posts')).includes('Live Arena'), 'Admin → Matchmaking shows the posted game');
+    check((await adminText('#/matchmaking/requests')).includes('Live Arjun'), 'Admin → Requests shows the request between the players');
+    check((await adminText('#/matches/all')).includes('Completed') || (await adminText('#/matches/all')).toLowerCase().includes('completed'), 'Admin → Matches shows the completed match');
+    check((await adminText('#/ratings/history')).includes('Badminton'), 'Admin → Rating history shows the Elo change from that match');
+    check((await adminText('#/turfs/bookings')).includes(paidRow?.code || 'APX-'), 'Admin → Bookings shows the court booked in the app');
+    const paymentsPage = await adminText('#/payments');
+    check(paymentsPage.includes('Paid') && paymentsPage.includes('Failed') && paymentsPage.includes('Declined by the test card'), 'Admin → Payments shows the paid booking and the declined attempt with its reason');
+    const dash = await adminText('#/dashboard');
+    check(/Total players\s*\d+/.test(dash), 'Admin dashboard counts players from the live database');
+
     check(errors.length === 0, `No uncaught page errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
   } finally {
     await browser.close();
     web.close();
+    adminSite.kill();
     api.kill('SIGTERM');
     fs.rmSync(storageDir, { recursive: true, force: true });
   }

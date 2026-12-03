@@ -100,6 +100,37 @@ const schema = z
     S3_FORCE_PATH_STYLE: bool(false),
     /** Key prefix inside the bucket, e.g. "prod/" */
     S3_PREFIX: str(''),
+    /**
+     * Optional: give an app bucket its own physical bucket, e.g.
+     *   S3_BUCKET_MAP=avatars:apex-prod-avatars,documents:apex-prod-docs
+     * Mapped buckets store "<path>" at the bucket root; unmapped ones go to
+     * S3_BUCKET as "<app-bucket>/<path>". App bucket names (avatars) never change.
+     */
+    S3_BUCKET_MAP: str(''),
+
+    // ---------------------------------------------------------------- scheduled jobs
+    /** In-process scheduler (advisory-locked: one instance runs). false on scale-to-zero hosts; use `npm run jobs`. */
+    JOBS_ENABLED: bool(true),
+    JOBS_INTERVAL_SECONDS: z.coerce.number().int().min(30).max(86400).optional().default(300),
+
+    // ---------------------------------------------------------------- payments
+    /** none = payments off (pay at venue). Secrets stay here, server-side only. */
+    /** mock = development/tests only (refused in production): behaves like a gateway, moves no money */
+    PAYMENT_PROVIDER: z.enum(['none', 'razorpay', 'cashfree', 'stripe', 'mock']).default('none'),
+    /** test = sandbox keys, live = real money. Checked against the key prefixes below. */
+    PAYMENT_MODE: z.enum(['test', 'live']).default('test'),
+    /** ISO 4217, amounts are handled in the smallest unit (paise for INR) */
+    PAYMENT_CURRENCY: z.string().regex(/^[A-Z]{3}$/, 'must be a 3-letter ISO currency code, e.g. INR').default('INR'),
+    /** Where the gateway sends the player back after checkout (the player app) */
+    PAYMENT_RETURN_URL: str(''),
+    RAZORPAY_KEY_ID: str(''), // public: rzp_test_… / rzp_live_…
+    RAZORPAY_KEY_SECRET: str(''),
+    RAZORPAY_WEBHOOK_SECRET: str(''),
+    CASHFREE_APP_ID: str(''),
+    CASHFREE_SECRET_KEY: str(''),
+    STRIPE_SECRET_KEY: str(''), // sk_test_… / sk_live_…
+    STRIPE_PUBLISHABLE_KEY: str(''), // public: pk_test_… / pk_live_…
+    STRIPE_WEBHOOK_SECRET: str(''), // whsec_…
 
     // ---------------------------------------------------------------- API surface
     /** Only Postgres functions with these prefixes are callable at /v1/rpc */
@@ -119,6 +150,7 @@ const schema = z
     const fail = (path, message) => ctx.addIssue({ code: z.ZodIssueCode.custom, path: [path], message });
     if (c.NODE_ENV === 'production') {
       if (c.OTP_FIXED_CODE) fail('OTP_FIXED_CODE', 'must be empty in production');
+      if (c.PAYMENT_PROVIDER === 'mock') fail('PAYMENT_PROVIDER', 'mock is for development only');
       if (['console', 'memory'].includes(c.SMS_PROVIDER)) fail('SMS_PROVIDER', 'console/memory are for development only');
       if (!c.CORS_ORIGINS.length) fail('CORS_ORIGINS', 'set the allowed frontend origins in production');
       if (!c.PUBLIC_API_URL) fail('PUBLIC_API_URL', 'required in production');
@@ -133,11 +165,58 @@ const schema = z
       fail('SMS_PROVIDER', 'msg91 needs MSG91_AUTH_KEY and MSG91_TEMPLATE_ID');
     }
     if (c.SMS_PROVIDER === 'sns' && !c.AWS_REGION) fail('AWS_REGION', 'required for SMS_PROVIDER=sns');
-    if (c.STORAGE_DRIVER === 's3' && !c.S3_BUCKET) fail('S3_BUCKET', 'required for STORAGE_DRIVER=s3');
+    const bucketMap = parseBucketMap(c.S3_BUCKET_MAP);
+    if (bucketMap === null) fail('S3_BUCKET_MAP', 'use app:physical pairs, e.g. avatars:apex-prod-avatars,documents:apex-prod-docs');
+    if (c.STORAGE_DRIVER === 's3' && !c.S3_BUCKET && !(bucketMap && Object.keys(bucketMap).length)) {
+      fail('S3_BUCKET', 'required for STORAGE_DRIVER=s3 (or map every bucket with S3_BUCKET_MAP)');
+    }
+
+    // Payments: the chosen gateway must be fully configured, and test/live keys
+    // must match PAYMENT_MODE so staging can't charge real cards (or prod charge nobody).
+    const live = c.PAYMENT_MODE === 'live';
+    const needs = (keys) => keys.filter((k) => !c[k]).forEach((k) => fail(k, `required for PAYMENT_PROVIDER=${c.PAYMENT_PROVIDER}`));
+    if (c.PAYMENT_PROVIDER !== 'none') {
+      if (!c.PAYMENT_RETURN_URL) fail('PAYMENT_RETURN_URL', 'required when payments are on');
+      if (c.NODE_ENV === 'production' && c.PAYMENT_RETURN_URL && !c.PAYMENT_RETURN_URL.startsWith('https://')) {
+        fail('PAYMENT_RETURN_URL', 'must be https in production');
+      }
+    }
+    if (c.PAYMENT_PROVIDER === 'razorpay') {
+      needs(['RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', 'RAZORPAY_WEBHOOK_SECRET']);
+      if (c.RAZORPAY_KEY_ID && !c.RAZORPAY_KEY_ID.startsWith(live ? 'rzp_live_' : 'rzp_test_')) {
+        fail('RAZORPAY_KEY_ID', `PAYMENT_MODE=${c.PAYMENT_MODE} needs a ${live ? 'rzp_live_' : 'rzp_test_'} key`);
+      }
+    }
+    if (c.PAYMENT_PROVIDER === 'cashfree') {
+      // Cashfree signs webhooks with the secret key itself; sandbox vs production is PAYMENT_MODE
+      needs(['CASHFREE_APP_ID', 'CASHFREE_SECRET_KEY']);
+    }
+    if (c.PAYMENT_PROVIDER === 'stripe') {
+      needs(['STRIPE_SECRET_KEY', 'STRIPE_PUBLISHABLE_KEY', 'STRIPE_WEBHOOK_SECRET']);
+      const want = live ? '_live_' : '_test_';
+      if (c.STRIPE_SECRET_KEY && !c.STRIPE_SECRET_KEY.startsWith(`sk${want}`) && !c.STRIPE_SECRET_KEY.startsWith(`rk${want}`)) {
+        fail('STRIPE_SECRET_KEY', `PAYMENT_MODE=${c.PAYMENT_MODE} needs an sk${want} (or restricted rk${want}) key`);
+      }
+      if (c.STRIPE_PUBLISHABLE_KEY && !c.STRIPE_PUBLISHABLE_KEY.startsWith(`pk${want}`)) {
+        fail('STRIPE_PUBLISHABLE_KEY', `PAYMENT_MODE=${c.PAYMENT_MODE} needs a pk${want} key`);
+      }
+      if (c.STRIPE_WEBHOOK_SECRET && !c.STRIPE_WEBHOOK_SECRET.startsWith('whsec_')) fail('STRIPE_WEBHOOK_SECRET', 'must start with whsec_');
+    }
     if (c.OTP_FIXED_CODE && !new RegExp(`^\\d{${c.OTP_LENGTH}}$`).test(c.OTP_FIXED_CODE)) {
       fail('OTP_FIXED_CODE', `must be ${c.OTP_LENGTH} digits`);
     }
   });
+
+/** "avatars:apex-prod-avatars,docs:apex-docs" → { avatars: 'apex-prod-avatars', ... }; null if malformed */
+function parseBucketMap(raw) {
+  const out = {};
+  for (const pair of String(raw || '').split(',').map((x) => x.trim()).filter(Boolean)) {
+    const m = /^([a-z0-9][a-z0-9_-]{0,62}):([a-z0-9][a-z0-9.-]{1,61}[a-z0-9])$/.exec(pair);
+    if (!m) return null;
+    out[m[1]] = m[2];
+  }
+  return out;
+}
 
 function load(env = process.env) {
   const parsed = schema.safeParse(env);
@@ -202,8 +281,26 @@ function load(env = process.env) {
         accessKeyId: c.S3_ACCESS_KEY_ID,
         secretAccessKey: c.S3_SECRET_ACCESS_KEY,
         forcePathStyle: c.S3_FORCE_PATH_STYLE,
-        prefix: c.S3_PREFIX
+        prefix: c.S3_PREFIX,
+        bucketMap: parseBucketMap(c.S3_BUCKET_MAP) || {}
       }
+    },
+    jobs: { enabled: c.JOBS_ENABLED, intervalSeconds: c.JOBS_INTERVAL_SECONDS },
+    payments: {
+      provider: c.PAYMENT_PROVIDER,
+      enabled: c.PAYMENT_PROVIDER !== 'none',
+      mode: c.PAYMENT_MODE,
+      currency: c.PAYMENT_CURRENCY,
+      returnUrl: c.PAYMENT_RETURN_URL,
+      razorpay: { keyId: c.RAZORPAY_KEY_ID, keySecret: c.RAZORPAY_KEY_SECRET, webhookSecret: c.RAZORPAY_WEBHOOK_SECRET },
+      cashfree: {
+        appId: c.CASHFREE_APP_ID,
+        secretKey: c.CASHFREE_SECRET_KEY,
+        baseUrl: c.PAYMENT_MODE === 'live' ? 'https://api.cashfree.com/pg' : 'https://sandbox.cashfree.com/pg'
+      },
+      stripe: { secretKey: c.STRIPE_SECRET_KEY, publishableKey: c.STRIPE_PUBLISHABLE_KEY, webhookSecret: c.STRIPE_WEBHOOK_SECRET },
+      /** The ONLY payment values a browser may see (safe to return from an API endpoint) */
+      publicKey: c.PAYMENT_PROVIDER === 'razorpay' ? c.RAZORPAY_KEY_ID : c.PAYMENT_PROVIDER === 'stripe' ? c.STRIPE_PUBLISHABLE_KEY : ''
     },
     api: {
       rpcPrefixes: c.RPC_ALLOWED_PREFIXES,

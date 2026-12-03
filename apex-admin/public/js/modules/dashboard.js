@@ -69,6 +69,7 @@ export async function render(el, ctx) {
     { show: can('matches.read'), n: review.length, label: 'Match results need review', hint: 'Disputed or unconfirmed > 48h', href: '#/matches/review' },
     { show: can('safety.read'), n: openReports.length, label: 'Open safety reports', hint: 'Open or investigating', href: '#/safety' },
     { show: can('ratings.read'), n: pendingCorrections.length, label: 'Rating corrections awaiting approval', hint: 'Four-eyes rule', href: '#/ratings/corrections' },
+    { show: can('finance.read'), n: (snap.payments || []).filter((p) => p.status === 'refund_due').length, label: 'Refunds due', hint: 'Paid bookings cancelled or paid too late', href: '#/payments/refund_due' },
     { show: can('matchmaking.read'), n: stalePosts.length, label: 'Past-date posts still open', hint: 'Run the expiry sweep', href: '#/matchmaking/posts' }
   ].filter((a) => a.show);
 

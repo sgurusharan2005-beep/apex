@@ -8,6 +8,7 @@
  */
 import { loadConfig } from './config/index.js';
 import { createContainer } from './app.js';
+import { startJobs } from './modules/jobs/runner.js';
 
 let config;
 try {
@@ -28,7 +29,15 @@ const server = app.listen(config.port, config.host, async () => {
     logger.error('could not read database schema (did you run `npm run migrate`?)', { err });
   }
   hub.start();
+  try {
+    await c.payments.syncPlatformSettings();
+    logger.info('payments', c.payments.publicConfig());
+  } catch (err) {
+    logger.error('could not sync payment settings to the database (run migrations?)', { err });
+  }
+  jobs = startJobs({ db, logger, config });
 });
+let jobs = { stop: async () => {} };
 server.keepAliveTimeout = 65_000; // longer than typical load balancer idle timeouts (ALB 60s)
 server.headersTimeout = 66_000;
 
@@ -45,6 +54,7 @@ async function shutdown(signal) {
   logger.info('shutting down', { signal });
   server.close();
   await hub.stop();
+  await jobs.stop();
   // SSE streams never finish on their own: end idle keep-alive + stream sockets after a grace period
   setTimeout(() => sockets.forEach((s) => s.destroy()), 8_000).unref();
   const deadline = setTimeout(() => process.exit(1), 15_000);

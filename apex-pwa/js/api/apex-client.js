@@ -545,6 +545,12 @@ export function createClient(apiUrl, options = {}) {
       return { data: error ? null : data?.data ?? null, error };
     },
     auth,
+    /**
+     * Call a non-table API endpoint (e.g. /v1/account/delete, /v1/payments/checkout)
+     * with the current session. Returns { data, error } like everything else.
+     */
+    request: (path, { method = 'POST', body, signal } = {}) =>
+      http.request(path.startsWith('/') ? path : `/${path}`, { method, body, signal, authRequired: true }),
     storage: createStorageApi(baseUrl, http),
     channel: realtime.channel,
     removeChannel: realtime.removeChannel,

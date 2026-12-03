@@ -229,6 +229,8 @@ export async function createBooking({ turfId, sport, date, slot }) {
     if (error) throw new Error(error.message || 'Booking failed. Please try again.');
     const booking = fromBookingRow(data, turf);
     await primeAvailability(turfId, date, date).catch(() => {});
+    // Online payment on: the court is only HELD; the server confirms (and notifies) once paid
+    if (booking.status === 'pending_payment') return booking;
     await createNotification({
       userId: user.id,
       type: 'booking_confirmed',
@@ -294,6 +296,8 @@ function fromBookingRow(r, turf = null) {
     price: r.price,
     payment: r.payment,
     status: r.status,
+    hold_expires_at: r.hold_expires_at || null,
+    paid_at: r.paid_at || null,
     created_at: r.created_at,
     cancelled_at: r.cancelled_at || null
   };
@@ -304,7 +308,7 @@ async function readMyBookings(userId) {
   if (!sb) return readBookings().filter((b) => b.user_id === userId);
   const { data, error } = await sb
     .from('turf_bookings')
-    .select('id, code, user_id, turf_id, sport, booking_date, slot_hour, price, payment, status, created_at, cancelled_at, turfs(name, area)')
+    .select('id, code, user_id, turf_id, sport, booking_date, slot_hour, price, payment, status, hold_expires_at, paid_at, created_at, cancelled_at, turfs(name, area)')
     .eq('user_id', userId)
     .order('booking_date', { ascending: false })
     .limit(200);
@@ -319,8 +323,9 @@ export async function getMyBookings() {
   const nowHour = new Date().getHours();
   const mine = (await readMyBookings(user.id))
     .sort((a, b) => (a.date + a.slot).localeCompare(b.date + b.slot));
+  const liveHold = (b) => b.status === 'pending_payment' && b.hold_expires_at && new Date(b.hold_expires_at) > new Date();
   const isUpcoming = (b) =>
-    b.status === 'confirmed' && (b.date > today || (b.date === today && Number(b.slot.slice(0, 2)) > nowHour));
+    (b.status === 'confirmed' || liveHold(b)) && (b.date > today || (b.date === today && Number(b.slot.slice(0, 2)) > nowHour));
   return {
     upcoming: mine.filter(isUpcoming),
     past: mine.filter((b) => !isUpcoming(b)).reverse()

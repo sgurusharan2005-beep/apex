@@ -52,9 +52,50 @@ For local OTP testing set `OTP_FIXED_CODE=123456`, or read the code from the con
 | PUT/DELETE | `/v1/storage/object/:bucket/<path>` | upload / delete (images and PDFs only) |
 | GET | `/v1/storage/public/:bucket/<path>` | public file |
 | GET | `/v1/realtime` | SSE change stream |
+| POST | `/v1/account/delete` `{confirm: "DELETE"}` | delete the signed-in player's account (see below) |
+| GET | `/v1/payments/config` | public: is online payment on, gateway, public key |
+| POST | `/v1/payments/checkout` `{booking_id}` | start/resume checkout for a held booking |
+| GET / POST | `/v1/payments/:id` · `/v1/payments/:id/verify` | status · confirm server-side after the gateway |
+| POST | `/v1/payments/webhook/:provider` | gateway → API (raw body, signature verified) |
+| POST | `/v1/payments/:id/refund` `{amount_minor?, reason}` | admin with `finance.refund` |
 | GET | `/health/live`, `/health/ready` | for load balancers |
 
 Errors are always `{ "error": { message, code, details, hint } }`. For database errors `code` is the SQLSTATE (`P0001` business rule, `42501` permission). The browser SDK is `apex-pwa/js/api/apex-client.js`.
+
+## Environments and env files
+
+| File | What it is | Committed? |
+|---|---|---|
+| `backend/.env` | your local machine (local Postgres, console SMS, files on disk, mock payments) | no (gitignored) |
+| `backend/env/supabase.env.example` | Supabase Postgres + Supabase Storage (S3 endpoint) | yes, template only |
+| `backend/env/aws.env.example` | RDS/Aurora + S3 + SNS, on ECS/App Runner | yes, template only |
+| `backend/env/gcp.env.example` | Cloud SQL + Cloud Storage (S3 interop) on Cloud Run | yes, template only |
+
+Copy a template to `backend/env/<name>.env` (gitignored) to fill it in and check it locally. In the cloud, put the same keys in the service's environment, with secrets in AWS Secrets Manager / GCP Secret Manager. **The code and the frontends never change between them.**
+
+**Bucket names live only in env.** The app uses fixed *app buckets* (today: `avatars`). The env decides where each one is stored:
+```
+S3_BUCKET_MAP=avatars:acme-apex-prod-avatars      # app bucket → its own physical bucket
+S3_BUCKET=acme-apex-prod-media                    # everything not in the map: s3://acme-apex-prod-media/<app-bucket>/<path>
+S3_PREFIX=prod/                                   # optional key prefix inside the bucket(s)
+```
+
+**Check any environment before using it:**
+```bash
+npm run doctor                               # backend/.env
+npm run doctor -- --env-file env/aws.env     # another environment
+```
+It verifies:
+- the config is valid, and the database is reachable (with TLS where required);
+- every migration is applied and none was edited afterwards;
+- the 24 required tables, key functions, API roles and RLS are in place, and the `avatars` bucket row exists;
+- storage works, with a real write → read → delete on the configured driver;
+- there is a Super Admin;
+- SMS and payments are ready. It also prints the webhook URL to register.
+
+Exit code 1 means something must be fixed.
+
+**Run the whole stack locally (connected):** `npm run dev:live` at the repo root. The API runs on :4000, the player app on :8080, the admin on :8080/admin/. The dev server hands both apps the API URL; the committed `env.js` files stay empty.
 
 ## Deploying
 
@@ -81,8 +122,73 @@ If you already ran the SQL by hand in the Supabase SQL editor, mark it as applie
 - **Files:** Cloud Storage through its S3-compatible API: `STORAGE_DRIVER=s3`, `S3_ENDPOINT=https://storage.googleapis.com`, `S3_REGION=auto`, plus HMAC keys.
 - **Secrets:** Secret Manager → env vars.
 
-### Moving data between clouds
-`pg_dump` the source and restore it into the target, **including the `auth` schema** (users and bcrypt hashes) and `apex_auth`. Copy the bucket. Change the env vars. Users keep their accounts and passwords.
+### Runbook: Supabase → AWS (or any cloud → any cloud)
+
+Accounts, passwords, ratings and files all move. The apps don't change.
+
+1. **Prepare AWS:**
+   - Create RDS PostgreSQL 14+ and the S3 bucket(s).
+   - Give the API's task role `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` and `s3:ListBucket` on those buckets.
+   - Fill `env/aws.env` from `env/aws.env.example`.
+2. **Check the empty target:** `npm run migrate` with `DATABASE_URL` set to the RDS database, then `npm run doctor -- --env-file env/aws.env`.
+3. **Freeze writes:** maintenance window, or scale the API to 0.
+4. **Database:** `pg_dump` from Supabase, including the `public`, `auth`, `storage`, `apex_auth` and `apex_meta` schemas, then `pg_restore` into RDS:
+   ```bash
+   pg_dump "$SUPABASE_DB_URL" -n public -n auth -n storage -n apex_auth -n apex_meta -Fc -f apex.dump
+   pg_restore -d "$RDS_DB_URL" --no-owner --clean --if-exists apex.dump
+   ```
+   Players keep their accounts: identities and bcrypt hashes are in `auth.users`.
+5. **Files:** `npm run storage:copy -- --from env/supabase.env --to env/aws.env`
+   - Run it with `--dry-run` first.
+   - It is safe to re-run: files already copied are skipped.
+   - It reports any file that is missing at the source.
+6. **Check, then switch:**
+   - `npm run doctor -- --env-file env/aws.env` must say **Ready**.
+   - Deploy the API with the AWS env and point the `api.` DNS name at it.
+   - The player app and the admin console keep the same `apiUrl`, so no frontend deploy is needed.
+7. **Payments:** register the gateway webhook URL again if the API's host name changed.
+
+## Account deletion
+
+`POST /v1/account/delete` runs `apex_delete_my_account()` (migration 012) in one transaction:
+- cancels the player's open posts, pending requests, active matches (opponents are notified) and upcoming bookings;
+- erases name, phone, age, photo and sports; marks the profile deleted;
+- frees the phone/email on `auth.users`, so the person can sign up again as a new player;
+- revokes every session.
+
+The API then deletes their files from the storage driver. Match history stays, shown as "Deleted player", so opponents' records stay consistent. The function has no `rpc_` prefix, so `/v1/rpc` can't call it without also deleting the files.
+
+## Scheduled jobs
+
+`apex_run_maintenance()` and `apex_expire_payment_holds()` run every `JOBS_INTERVAL_SECONDS` (default 300) inside the API. An advisory lock makes sure **one** instance runs them, however many you deploy. Each run:
+- expires past-date posts;
+- expires pending requests older than the admin's request-expiry setting;
+- releases unpaid booking holds;
+- purges old OTP codes and dead sessions.
+
+On scale-to-zero hosts (Cloud Run without min instances, Lambda), set `JOBS_ENABLED=false` and call `npm run jobs` from Cloud Scheduler / EventBridge / cron instead. It uses the same code and the same lock.
+
+## Payments
+
+Set `PAYMENT_PROVIDER` (`razorpay` · `cashfree` · `stripe`) and its keys (see `.env.example`), and restart. On boot the API writes the gateway into `platform_settings`. From then on:
+1. `rpc_book_turf` **holds** the court for 15 minutes (`pending_payment`). Holds count toward capacity.
+2. The app calls `POST /v1/payments/checkout`, opens the gateway, then `POST /v1/payments/:id/verify`.
+3. The booking is confirmed **only** by the API: a gateway webhook with a verified signature, or a server-to-server status check. The browser can't mark anything paid. Payment tables have no write policies for players.
+
+Register this webhook URL in the gateway dashboard: **`https://<api>/v1/payments/webhook/<provider>`**
+- **Razorpay:** events `payment.captured`, `payment.failed`, `refund.processed`; secret = `RAZORPAY_WEBHOOK_SECRET`.
+- **Cashfree:** payment success/failed and refund webhooks (API version 2023-08-01); signed with `CASHFREE_SECRET_KEY`.
+- **Stripe:** `checkout.session.completed`, `checkout.session.async_payment_succeeded`/`_failed`, `checkout.session.expired`, `charge.refunded`; secret = `STRIPE_WEBHOOK_SECRET` (`whsec_…`).
+
+Safety rules built in:
+- **Idempotent:** every webhook event is stored once (`payment_events`).
+- **Refunds count once:** each refund is keyed by the gateway's refund id (`payment_refunds`), so an admin refund and its webhook echo don't double-count.
+- **Amounts are checked:** a payment whose amount doesn't match the booking is marked failed.
+- **Late money is never lost:** money that arrives after a hold expired re-confirms the booking if the court is free. Otherwise the payment is marked `refund_due`.
+- **Cancelled paid bookings** also become `refund_due`.
+- **Refunds are audited:** they need the `finance.refund` admin permission, and are written to the audit log.
+
+For development, `PAYMENT_PROVIDER=mock` behaves like a gateway (orders, signed webhooks, refunds) with a test sheet in the app. It is refused in production.
 
 ## Operations notes
 
@@ -96,11 +202,16 @@ If you already ran the SQL by hand in the Supabase SQL editor, mark it as applie
 ## Tests
 
 ```bash
-TEST_DATABASE_URL=postgres://...  npm test                      # API against a real, migrated Postgres
-TEST_DATABASE_URL=postgres://...  npm run test:live  (repo root)  # real player app in Chromium ↔ API ↔ Postgres
+TEST_DATABASE_URL=postgres://...  npm test          # API: auth, RLS, RPCs, storage, realtime, payments, deletion, jobs, S3 driver (24 tests)
+# repo root:
+TEST_DATABASE_URL=postgres://...  npm run test:live              # real player app in Chromium ↔ API ↔ Postgres, then the admin console sees it all
+TEST_PG_ADMIN_URL=postgres://.../postgres  npm run test:admin    # admin console on a throwaway database it creates and drops
+npm test                                                         # player app demo mode (no backend)
 ```
+The S3 driver is tested through the real AWS SDK against an in-process S3-compatible server, so the AWS / GCS / Supabase Storage code path is covered without cloud credentials.
 
 ## Not yet built
 - TOTP MFA for admins (Supabase offered it; `auth.mfa` is absent in the SDK).
-- Push notifications and payments (not part of the app yet).
+- Push notifications.
+- Gateway-side reconciliation report (compare `payments` with the gateway's settlement export).
 - Dashboards still aggregate in the browser (up to 5,000 rows); move to aggregate RPCs as data grows.

@@ -28,3 +28,7 @@ apex-pwa/test-screenshots/
 
 # Backend local file storage (STORAGE_DRIVER=local)
 backend/data/
+
+# Per-environment backend config with real credentials (only the *.example templates are committed)
+backend/env/*.env
+backend/data/

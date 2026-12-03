@@ -201,38 +201,34 @@ export async function unmatch(matchId, reason = 'Unmatched by player') {
 }
 
 /**
- * X4: Delete current user account & clear all local data
+ * X4: Delete the current account.
+ *
+ * Live: POST /v1/account/delete. The backend cancels the player's open posts,
+ * requests, matches and upcoming bookings, anonymises the profile, frees the
+ * phone number, revokes every session and deletes their files. If the server
+ * refuses, this THROWS: the player must never be told an account was deleted
+ * when it wasn't.
+ * Demo: clears this browser's data for the player.
+ * `confirm` must be the literal "DELETE" (typed by the player).
  */
-export async function deleteAccount() {
+export async function deleteAccount(confirm) {
+  if (confirm !== 'DELETE') throw new Error('Type DELETE to confirm.');
   const user = await getCurrentUser();
   if (!user) throw new Error('No active user to delete.');
 
   const sb = getApiClient();
   if (sb) {
-    try {
-      // Anonymize profile data
-      await mutateWithTimeout({
-        table: 'profiles',
-        mutationName: `deleteAccount_${user.id}`,
-        mutateFn: (client) =>
-          client
-            .from('profiles')
-            .update({
-              full_name: 'Deleted Player',
-              photo_url: '',
-              is_deleted: true
-            })
-            .eq('id', user.id)
-      });
-    } catch (e) {}
+    const { error } = await sb.request('/v1/account/delete', { body: { confirm: 'DELETE' } });
+    if (error) throw new Error(error.message || 'Could not delete your account. Please try again.');
   }
 
-  // Clear local profile and session
+  // Local copies of this player's data
   localStorage.removeItem(`apex_profile_${user.id}`);
   localStorage.removeItem('apex_test_session');
   sessionStorage.clear();
 
-  await signOut();
+  // The server already revoked every session; this clears the local one
+  await signOut().catch(() => {});
   return { success: true };
 }
 

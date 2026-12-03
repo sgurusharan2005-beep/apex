@@ -15,7 +15,9 @@
     "backend": "npm --prefix backend run dev",
     "backend:migrate": "npm --prefix backend run migrate",
     "test:backend": "npm --prefix backend test",
-    "test:live": "node apex-pwa/test-live-backend.js"
+    "test:live": "node apex-pwa/test-live-backend.js",
+    "dev:live": "node dev-live.js",
+    "backend:doctor": "npm --prefix backend run doctor"
   },
   "keywords": [],
   "author": "",

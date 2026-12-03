@@ -252,6 +252,7 @@ export async function renderProfileView(container) {
               ? 'Demo session: signed in with demo OTP. Your data is stored only in this browser.'
               : 'Signed in with single-use phone OTP. Your phone number is never shown to other players.'}
         </p>
+        ${!isGuest ? `<button id="btn-delete-account" class="link-btn" type="button" style="margin-top: 10px; font-size: 0.8rem; color: var(--error);">Delete my account</button>` : ''}
       </div>
 
       ${isDemoMode() ? `
@@ -316,8 +317,70 @@ export async function renderProfileView(container) {
     window.location.hash = '#/';
   });
 
+  container.querySelector('#btn-delete-account')?.addEventListener('click', () => showDeleteAccountSheet(container));
+
   container.querySelector('#btn-signout')?.addEventListener('click', async () => {
     await signOut();
     renderProfileView(container);
+  });
+}
+
+/**
+ * Account deletion: explains what happens, requires typing DELETE, and only
+ * reports success after the server confirmed it (see services/safety.js).
+ */
+function showDeleteAccountSheet(container) {
+  let host = document.getElementById('delete-account-container');
+  if (!host) {
+    host = document.createElement('div');
+    host.id = 'delete-account-container';
+    document.body.appendChild(host);
+  }
+  const close = () => (host.innerHTML = '');
+  host.innerHTML = `
+    <div class="modal-backdrop visible" id="del-backdrop"></div>
+    <div class="modal-dialog visible" role="dialog" aria-modal="true" aria-labelledby="del-title">
+      <div class="sheet-header">
+        <div>
+          <span class="label-upper" style="color: var(--error);">PERMANENT</span>
+          <h2 id="del-title" style="font-size: 1.25rem; margin-top: 2px;">Delete your account?</h2>
+        </div>
+        <button class="sheet-close-btn" id="del-close" type="button" aria-label="Close">${icons.close}</button>
+      </div>
+      <ul class="text-muted" style="font-size: 0.82rem; line-height: 1.5; margin: 12px 0 0 18px;">
+        <li>Your open games, requests, active matches and upcoming turf bookings are cancelled. Opponents are told.</li>
+        <li>Your name, phone number, age, photo and sports are erased.</li>
+        <li>You're signed out on every device. Your phone number can be used to sign up again as a new player.</li>
+        <li>Past results stay on your opponents' history as "Deleted player".</li>
+      </ul>
+      <label class="input-group" style="margin-top: 14px; display: block;">
+        <span class="label-upper">Type DELETE to confirm</span>
+        <input id="del-confirm" class="text-input" autocomplete="off" autocapitalize="characters" style="margin-top: 6px; width: 100%;">
+      </label>
+      <span class="inline-error" id="del-error" style="display: block; margin-top: 8px;"></span>
+      <button type="button" class="btn-pill btn-block" id="del-go" disabled style="margin-top: 12px; background: var(--error); color: #fff;">Delete my account</button>
+    </div>`;
+  const input = host.querySelector('#del-confirm');
+  const go = host.querySelector('#del-go');
+  host.querySelector('#del-backdrop').addEventListener('click', close);
+  host.querySelector('#del-close').addEventListener('click', close);
+  input.addEventListener('input', () => (go.disabled = input.value.trim() !== 'DELETE'));
+  input.focus();
+  go.addEventListener('click', async () => {
+    go.disabled = true;
+    go.textContent = 'Deleting…';
+    host.querySelector('#del-error').textContent = '';
+    try {
+      const { deleteAccount } = await import('../services/safety.js');
+      await deleteAccount(input.value.trim());
+      close();
+      showToast('Your account has been deleted');
+      window.location.hash = '#/';
+      renderProfileView(container);
+    } catch (err) {
+      host.querySelector('#del-error').textContent = err.message || 'Could not delete your account.';
+      go.disabled = input.value.trim() !== 'DELETE';
+      go.textContent = 'Delete my account';
+    }
   });
 }

@@ -19,6 +19,10 @@ import { authRoutes } from './modules/auth/routes.js';
 import { dataRoutes } from './modules/data/routes.js';
 import { storageRoutes } from './modules/storage/routes.js';
 import { realtimeRoutes } from './modules/realtime/routes.js';
+import { accountRoutes } from './modules/account/routes.js';
+import { createPaymentGateway } from './providers/payments.js';
+import { createPaymentService } from './modules/payments/service.js';
+import { paymentRoutes } from './modules/payments/routes.js';
 import { requestId, accessLog, authenticate, limiter, notFoundHandler, errorHandler, wrap } from './middleware/index.js';
 
 /** Wire every dependency from config. Returns the app plus handles for lifecycle/tests. */
@@ -32,11 +36,13 @@ export function createContainer(config, overrides = {}) {
   const auth = createAuthService({ db, sms, tokens, config, logger });
   const data = createDataService({ db, schemaCache, config });
   const hub = createRealtimeHub({ config, logger });
-  const deps = { config, logger, db, schemaCache, tokens, sms, storage, auth, data, hub };
+  const gateway = overrides.gateway !== undefined ? overrides.gateway : createPaymentGateway(config.payments, { jwtSecret: config.jwt.secret });
+  const payments = createPaymentService({ db, gateway, config, logger });
+  const deps = { config, logger, db, schemaCache, tokens, sms, storage, auth, data, hub, payments, gateway };
   return { ...deps, app: createApp(deps) };
 }
 
-export function createApp({ config, logger, db, tokens, auth, data, storage, hub, schemaCache }) {
+export function createApp({ config, logger, db, tokens, auth, data, storage, hub, schemaCache, payments }) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.trustProxy);
@@ -77,8 +83,11 @@ export function createApp({ config, logger, db, tokens, auth, data, storage, hub
   // Raw upload body is parsed by the storage route itself
   v1.use('/storage', storageRoutes({ db, storage, config }));
   v1.use('/realtime', realtimeRoutes({ hub, config }));
+  // Webhooks need the raw body: mounted before the JSON parser (parses JSON itself for other routes)
+  v1.use('/payments', paymentRoutes({ payments }));
   v1.use(express.json({ limit: '1mb' }));
   v1.use('/auth', authRoutes({ auth, db, config }));
+  v1.use('/account', accountRoutes({ db, storage, logger }));
   v1.use('/', dataRoutes({ data }));
 
   app.use('/v1', v1);
