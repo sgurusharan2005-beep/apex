@@ -7,7 +7,7 @@
  */
 
 import { icons } from '../icons.js';
-import { esc, renderAvatar, renderEmptyState, renderSkeletonList, localDateStr, formatDateLabel } from '../components.js';
+import { esc, renderAvatar, renderEmptyState, renderErrorState, renderSkeletonList, localDateStr, formatDateLabel } from '../components.js';
 import { getCurrentUser } from '../auth.js';
 import { showLoginSheet } from '../auth/login-sheet.js';
 import { getConversations } from '../services/chat.js';
@@ -115,12 +115,9 @@ export async function renderChatView(container) {
       </div>
     `;
   } catch (err) {
-    listEl.innerHTML = renderEmptyState({
-      title: 'Unable to load chats',
-      message: 'Please check your connection and try again.',
-      actionLabel: 'Retry',
-      actionId: 'btn-chat-retry',
-      icon: icons.alert
+    listEl.innerHTML = renderErrorState({
+      message: 'Unable to load chats. Please check your connection and try again.',
+      onRetryId: 'btn-chat-retry'
     });
     listEl.querySelector('#btn-chat-retry')?.addEventListener('click', () => renderChatView(container));
   }

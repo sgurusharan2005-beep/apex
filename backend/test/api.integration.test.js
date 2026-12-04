@@ -420,7 +420,8 @@ test('rpc_notify: only counterparts, only player event types; rating seeds bound
 
   const ok = await rpc(B.access_token, 'rpc_notify', { p_user_id: A.user.id, p_type: 'new_request', p_title: 'New Match Request!', p_body: 'B wants to play', p_data: { post_id: 'p1' } });
   assert.equal(ok.status, 200, ok.text);
-  const inbox = await q(A.access_token, { table: 'notifications', select: 'type, data', filters: [{ column: 'user_id', op: 'eq', value: A.user.id }] });
+  // (the database already sent its own new_request when B's request was inserted, migration 016)
+  const inbox = await q(A.access_token, { table: 'notifications', select: 'type, data', filters: [{ column: 'user_id', op: 'eq', value: A.user.id }], order: [{ column: 'created_at', ascending: false }] });
   assert.equal(inbox.json.data[0].type, 'new_request');
   assert.equal(inbox.json.data[0].data.sender_id, B.user.id, 'sender is stamped server-side');
 
@@ -438,6 +439,70 @@ test('rpc_notify: only counterparts, only player event types; rating seeds bound
   const seedCheat = await q(S.access_token, { table: 'profiles', action: 'update', values: { sports_ratings: { tennis: 3000 } }, filters: [{ column: 'id', op: 'eq', value: S.user.id }] });
   assert.equal(seedCheat.status, 400);
   assert.match(seedCheat.json.error.message, /declared level/);
+});
+
+test('cross-device notifications come from the database, once each; public views are read-only', { skip }, async () => {
+  const A = await signIn(); // poster
+  const B = await signIn(); // gets the match
+  const C = await signIn(); // loses out when A accepts B
+  const D = await signIn(); // declined explicitly
+  const inbox = async (who) =>
+    (await q(who.access_token, { table: 'notifications', select: 'type, data', filters: [{ column: 'user_id', op: 'eq', value: who.user.id }] })).json.data;
+  const count = (list, type) => list.filter((n) => n.type === type).length;
+  await q(B.access_token, { table: 'profiles', action: 'upsert', values: { id: B.user.id, full_name: 'Bala' } });
+
+  const date = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+  const mkPost = async () => (await q(A.access_token, { table: 'posts', action: 'insert', select: 'id', values: { user_id: A.user.id, sport: 'badminton', skill_level: 'intermediate', place: 'Sync Ct', scheduled_date: date, time_slot: 'evening' } })).json.data[0].id;
+  const ask = async (who, postId) => (await q(who.access_token, { table: 'requests', action: 'insert', select: 'id', values: { post_id: postId, requester_id: who.user.id, poster_id: A.user.id, sport: 'badminton' } })).json.data[0].id;
+
+  // Requests reach the poster without the requester's app sending anything
+  const post1 = await mkPost();
+  const reqB = await ask(B, post1);
+  await ask(C, post1);
+  const post2 = await mkPost();
+  const reqD = await ask(D, post2);
+  let a = await inbox(A);
+  assert.equal(count(a, 'new_request'), 3);
+  assert.ok(a.some((n) => n.type === 'new_request' && n.data.request_id === reqB));
+
+  // Explicit decline -> one notice; auto-decline on accept -> still exactly one (from the RPC)
+  assert.equal((await q(A.access_token, { table: 'requests', action: 'update', values: { status: 'declined' }, filters: [{ column: 'id', op: 'eq', value: reqD }] })).status, 200);
+  assert.equal(count(await inbox(D), 'request_declined'), 1);
+  assert.equal((await rpc(A.access_token, 'rpc_accept_match_request', { p_request_id: reqB })).status, 200);
+  assert.equal(count(await inbox(C), 'request_declined'), 1, 'auto-declined requester is told once');
+  assert.equal(count(await inbox(B), 'request_accepted'), 1);
+
+  const matchId = (await q(B.access_token, { table: 'matches', select: 'id', filters: [{ column: 'post_id', op: 'eq', value: post1 }] })).json.data[0].id;
+  const upd = (who, values) => q(who.access_token, { table: 'matches', action: 'update', values, filters: [{ column: 'id', op: 'eq', value: matchId }] });
+
+  // Agreeing the venue notifies the opponent
+  assert.equal((await upd(B, { venue: 'Court 3', time_slot: '18:00' })).status, 200);
+  assert.equal(count(await inbox(A), 'match_updated'), 1);
+  // Result reported -> opponent asked to confirm; opponent disputes -> reporter told
+  assert.equal((await upd(A, { reported_winner_id: A.user.id, reported_by_id: A.user.id, result_status: 'pending_confirmation' })).status, 200);
+  assert.equal(count(await inbox(B), 'result_reported'), 1);
+  assert.equal((await upd(B, { result_status: 'none', reported_winner_id: null, reported_by_id: null })).status, 200);
+  assert.equal(count(await inbox(A), 'result_disputed'), 1);
+  // Cancelled by a player -> the other is told
+  assert.equal((await upd(B, { status: 'cancelled' })).status, 200);
+  assert.equal(count(await inbox(A), 'match_cancelled'), 1);
+
+  // Account deletion: the opponent gets the "deleted their account" notice only, not a second one
+  const post3 = await mkPost();
+  const reqC = await ask(C, post3);
+  assert.equal((await rpc(A.access_token, 'rpc_accept_match_request', { p_request_id: reqC })).status, 200);
+  assert.equal((await api('/v1/account/delete', { method: 'POST', token: C.access_token, body: { confirm: 'DELETE' } })).status, 200);
+  const cancelled = (await inbox(A)).filter((n) => n.type === 'match_cancelled');
+  assert.equal(cancelled.length, 2, 'one from B cancelling, one from C deleting');
+
+  // Views are SELECT-only: no rewriting other players through public_profiles
+  for (const [table, values] of [['public_profiles', { full_name: 'Hacked' }], ['public_open_posts', { place: 'Hacked' }], ['turf_slot_counts', { booked_count: 0 }]]) {
+    const col = table === 'turf_slot_counts' ? 'turf_id' : 'id';
+    const w = await q(B.access_token, { table, action: 'update', values, filters: [{ column: col, op: 'eq', value: A.user.id }] });
+    assert.ok(w.status >= 400, `${table} write refused (${w.status})`);
+  }
+  const card = await q(B.access_token, { table: 'public_profiles', select: 'id, full_name', filters: [{ column: 'id', op: 'eq', value: B.user.id }] });
+  assert.equal(card.json.data[0].full_name, 'Bala', 'views are still readable');
 });
 
 test('account deletion: activity cancelled, data erased, sessions and files gone, phone reusable', { skip }, async () => {
@@ -510,8 +575,8 @@ test('scheduled jobs: expire stale posts and requests, purge dead auth rows; one
   const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
   const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
   // Operator inserts (the app can't create past-dated posts)
-  const stale = (await c.db.query(`INSERT INTO public.posts (user_id, sport, skill_level, place, scheduled_date, time_slot) VALUES ($1, 'badminton', 'beginner', 'x', $2, 'evening') RETURNING id`, [A.user.id, yesterday])).rows[0].id;
-  const fresh = (await c.db.query(`INSERT INTO public.posts (user_id, sport, skill_level, place, scheduled_date, time_slot) VALUES ($1, 'badminton', 'beginner', 'x', $2, 'evening') RETURNING id`, [A.user.id, tomorrow])).rows[0].id;
+  const stale = (await c.db.query(`INSERT INTO public.posts (user_id, sport, skill_level, place, scheduled_date, time_slot) VALUES ($1, 'badminton', 'beginner', 'Adyar court', $2, 'evening') RETURNING id`, [A.user.id, yesterday])).rows[0].id;
+  const fresh = (await c.db.query(`INSERT INTO public.posts (user_id, sport, skill_level, place, scheduled_date, time_slot) VALUES ($1, 'badminton', 'beginner', 'Adyar court', $2, 'evening') RETURNING id`, [A.user.id, tomorrow])).rows[0].id;
   const oldReq = (await c.db.query(`INSERT INTO public.requests (post_id, requester_id, poster_id, sport, created_at) VALUES ($1, $2, $3, 'badminton', NOW() - interval '5 days') RETURNING id`, [fresh, B.user.id, A.user.id])).rows[0].id;
   await c.db.query(`INSERT INTO apex_auth.otp_challenges (phone, code_hash, expires_at, created_at) VALUES ('919000000000', 'x', NOW() - interval '3 days', NOW() - interval '3 days')`);
 
@@ -681,7 +746,7 @@ test('payments: hold → checkout → signed webhook → confirmed; refunds; hol
     assert.equal((await call(`/v1/payments/${pay.id}/refund`, { method: 'POST', token: fin, body: { reason: 'one more time please' } })).status, 409, 'nothing left to refund');
 
     // 8. A player cancelling a PAID booking → refund_due for finance
-    const cancel = await call('/v1/db/query', { method: 'POST', token: ta, body: { table: 'turf_bookings', action: 'update', values: { status: 'cancelled', cancelled_at: new Date().toISOString() }, filters: [{ column: 'id', op: 'eq', value: h3.id }] } });
+    const cancel = await call('/v1/rpc/rpc_cancel_turf_booking', { method: 'POST', token: ta, body: { p_booking_id: h3.id } });
     assert.equal(cancel.status, 200, cancel.text);
     assert.equal((await c.db.query('SELECT status FROM public.payments WHERE id = $1', [p3.id])).rows[0].status, 'refund_due');
 
@@ -701,5 +766,126 @@ test('payments: hold → checkout → signed webhook → confirmed; refunds; hol
     srv.closeAllConnections?.();
     srv.close();
     await c2.db.end();
+  }
+});
+
+test('partner portal: register → upload → submit → admin review → bookable → desk + private realtime', { skip }, async () => {
+  const P = await signIn();
+  const pt = P.access_token;
+  const uid = P.user.id;
+  const player = await signIn();
+  const other = await signIn();
+  const date = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+  const email = `tm-${rnd()}@test.apex`;
+  let turfId;
+  try {
+    // 1. Wizard steps through the RPC (no direct table writes)
+    assert.equal((await q(pt, { table: 'partners', action: 'insert', values: { id: uid, status: 'approved' } })).status >= 400, true, 'partners are not directly writable');
+    const s1 = await rpc(pt, 'rpc_save_partner_step', { p_step: 1, p_payload: { business_name: 'Test Arena LLP', contact_name: 'Desk Owner', business_email: 'desk@test.apex' } });
+    assert.equal(s1.status, 200, s1.text);
+    assert.equal(s1.json.data.partner.status, 'draft');
+    const s2 = await rpc(pt, 'rpc_save_partner_step', { p_step: 2, p_payload: { venue_name: 'Test Arena', address: '12 Test Street, Velachery', area: 'Velachery', city: 'Chennai', pin_code: '600042' } });
+    assert.equal(s2.status, 200, s2.text);
+    turfId = s2.json.data.turf.id;
+    assert.equal(s2.json.data.turf.is_active, false, 'new venue is hidden until approved');
+    assert.equal((await rpc(pt, 'rpc_save_partner_step', { p_step: 3, p_payload: { sports: [{ sport: 'badminton', courts: 2, surface: 'Wooden', price_per_hour: 400 }] } })).status, 200);
+    assert.equal((await rpc(pt, 'rpc_save_partner_step', { p_step: 4, p_payload: { open_hour: 6, close_hour: 23, prices: { badminton: 450 }, amenities: ['Parking'] } })).status, 200);
+
+    // 2. Uploads: public photo + private proof document
+    const img = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 9, 9, 9, 9]);
+    const photo = await api(`/v1/storage/object/venue-photos/${uid}/photo_1.jpg`, { method: 'PUT', token: pt, raw: img, headers: { 'Content-Type': 'image/jpeg' } });
+    assert.equal(photo.status, 200, photo.text);
+    assert.equal((await api(`/v1/storage/object/venue-photos/${uid}/x.jpg`, { method: 'PUT', token: other.access_token, raw: img, headers: { 'Content-Type': 'image/jpeg' } })).status, 403);
+    const pdf = Buffer.from('%PDF-1.4 test');
+    const doc = await api(`/v1/storage/object/partner-docs/${uid}/proof_1.pdf`, { method: 'PUT', token: pt, raw: pdf, headers: { 'Content-Type': 'application/pdf' } });
+    assert.equal(doc.status, 200, doc.text);
+    assert.equal((await api(`/v1/storage/public/partner-docs/${uid}/proof_1.pdf`)).status >= 400, true, 'private bucket is not public');
+
+    const badPhotos = await rpc(pt, 'rpc_save_partner_step', { p_step: 5, p_payload: { photos: ['https://evil.example/x.jpg'], proof_doc_path: `${uid}/proof_1.pdf` } });
+    assert.match(badPhotos.text, /Partner app/);
+    const noDoc = await rpc(pt, 'rpc_save_partner_step', { p_step: 5, p_payload: { photos: [photo.json.publicUrl], proof_doc_path: `${uid}/missing.pdf` } });
+    assert.match(noDoc.text, /not found/);
+    const s5 = await rpc(pt, 'rpc_save_partner_step', { p_step: 5, p_payload: { photos: [photo.json.publicUrl], proof_doc_path: `${uid}/proof_1.pdf`, proof_doc_name: 'lease.pdf', proof_doc_type: 'application/pdf', proof_doc_size: pdf.length } });
+    assert.equal(s5.status, 200, s5.text);
+    assert.equal(s5.json.data.partner.completion_percentage, 100);
+
+    // 3. Signed links to the private doc: owner yes, stranger no
+    const own = await api(`/v1/storage/object/sign/partner-docs/${uid}/proof_1.pdf`, { method: 'POST', token: pt, body: { expiresIn: 60 } });
+    assert.equal(own.status, 200, own.text);
+    const signedPath = new URL(own.json.signedUrl).pathname + new URL(own.json.signedUrl).search;
+    const dl = await fetch(base + signedPath);
+    assert.equal(dl.status, 200);
+    assert.deepEqual(Buffer.from(await dl.arrayBuffer()), pdf);
+    assert.equal((await fetch(base + signedPath.replace(/token=[^&]+/, 'token=forged'))).status >= 400, true, 'forged token refused');
+    assert.equal((await api(`/v1/storage/object/sign/partner-docs/${uid}/proof_1.pdf`, { method: 'POST', token: other.access_token, body: {} })).status >= 400, true, "a stranger can't sign the partner's doc");
+
+    // 4. Submit; a draft venue is invisible to players
+    assert.equal((await rpc(pt, 'rpc_submit_partner_for_review', { p_agreement_accepted: false })).status >= 400, true);
+    const sub = await rpc(pt, 'rpc_submit_partner_for_review', { p_agreement_accepted: true });
+    assert.equal(sub.status, 200, sub.text);
+    const hidden = await q(player.access_token, { table: 'turfs', select: 'id', filters: [{ column: 'id', op: 'eq', value: turfId }] });
+    assert.equal(hidden.json.data.length, 0, 'pending venue is not listed');
+    assert.equal((await rpc(player.access_token, 'rpc_book_turf', { p_turf_id: turfId, p_sport: 'badminton', p_date: date, p_hour: 18 })).status >= 400, true, 'pending venue is not bookable');
+
+    // 5. Admin review (turf_manager has partners.read + partners.review)
+    const { id: adminId } = await c.auth.upsertPasswordUser(email, 'correct horse battery');
+    await c.db.query(`INSERT INTO public.admin_users (user_id, email, full_name, role_id) VALUES ($1, $2, 'Turf Manager', 'turf_manager')`, [adminId, email]);
+    const at = (await api('/v1/auth/token', { method: 'POST', body: { grant_type: 'password', email, password: 'correct horse battery' } })).json.access_token;
+    assert.equal((await rpc(player.access_token, 'admin_list_partners', {})).status >= 400, true, 'players cannot list partners');
+    const list = await rpc(at, 'admin_list_partners', { p_status: 'pending_review', p_search: 'Test Arena' });
+    assert.equal(list.status, 200, list.text);
+    assert.ok(list.json.data.rows.some((r) => r.id === uid && r.photo_count === 1));
+    const detail = await rpc(at, 'admin_get_partner', { p_partner_id: uid });
+    assert.equal(detail.json.data.turf.id, turfId);
+    assert.equal(detail.json.data.sports[0].price_per_hour, 450);
+    const adminSign = await api(`/v1/storage/object/sign/partner-docs/${uid}/proof_1.pdf`, { method: 'POST', token: at, body: {} });
+    assert.equal(adminSign.status, 200, 'reviewer can open the proof document');
+    assert.equal((await rpc(at, 'admin_review_partner', { p_partner_id: uid, p_decision: 'approved', p_reason: 'ok' })).status >= 400, true, 'reason required');
+    assert.equal((await rpc(at, 'admin_review_partner', { p_partner_id: uid, p_decision: 'suspended', p_reason: 'not yet approved' })).status >= 400, true, 'invalid transition');
+
+    const live = listen(pt);
+    await live.ready;
+    const ok = await rpc(at, 'admin_review_partner', { p_partner_id: uid, p_decision: 'approved', p_reason: 'Documents verified on call' });
+    assert.equal(ok.status, 200, ok.text);
+    assert.ok(await live.waitFor((e) => e.table === 'partners' && e.new?.status === 'approved'), 'partner hears the decision live');
+    const note = await q(pt, { table: 'notifications', select: 'type', filters: [{ column: 'user_id', op: 'eq', value: uid }, { column: 'type', op: 'eq', value: 'partner_approved' }] });
+    assert.equal(note.json.data.length, 1);
+    const hist = await rpc(at, 'admin_get_partner', { p_partner_id: uid });
+    assert.equal(hist.json.data.history[0].action, 'partner.approve');
+
+    // 6. Now listed (FK-column embed) and bookable by players; not by the owner
+    const shown = await q(player.access_token, { table: 'turfs', select: 'id, partners:owner_partner_id(status), turf_sports(sport, price_per_hour)', filters: [{ column: 'id', op: 'eq', value: turfId }] });
+    assert.equal(shown.status, 200, shown.text);
+    assert.equal(shown.json.data.length, 1, 'approved venue is listed for players');
+    assert.equal(shown.json.data[0].partners, null, "players can't read the partner's record");
+    assert.equal(shown.json.data[0].turf_sports[0].price_per_hour, 450, 'sports of an approved venue are public');
+    const asAdmin = await q(at, { table: 'turfs', select: 'id, partners:owner_partner_id(status)', filters: [{ column: 'id', op: 'eq', value: turfId }] });
+    assert.equal(asAdmin.json.data[0].partners.status, 'approved', 'FK-column embed resolves');
+    assert.equal((await rpc(pt, 'rpc_book_turf', { p_turf_id: turfId, p_sport: 'badminton', p_date: date, p_hour: 18 })).status >= 400, true, "can't book your own venue");
+    const book = await rpc(player.access_token, 'rpc_book_turf', { p_turf_id: turfId, p_sport: 'badminton', p_date: date, p_hour: 18 });
+    assert.equal(book.status, 200, book.text);
+    assert.equal(Number(book.json.data.price), 450, 'per-sport price');
+    const ev = await live.waitFor((e) => e.table === 'turf_bookings' && e.new?.id === book.json.data.id);
+    assert.ok(ev, 'partner gets the booking live');
+    assert.equal(ev.new.user_id, undefined, "the partner's copy hides who booked");
+
+    // 7. Desk: the partner sees and checks in their booking; strangers can't
+    const desk = await rpc(pt, 'rpc_partner_bookings', { p_tab: 'upcoming' });
+    assert.equal(desk.status, 200, desk.text);
+    assert.ok(desk.json.data.rows.some((r) => r.id === book.json.data.id));
+    assert.equal((await rpc(other.access_token, 'rpc_checkin_booking', { p_booking_id: book.json.data.id })).status >= 400, true);
+    const chk = await rpc(pt, 'rpc_checkin_booking', { p_booking_id: book.json.data.id, p_payment_collected: true });
+    assert.equal(chk.status, 200, chk.text);
+    assert.equal(chk.json.data.status, 'checked_in');
+    assert.equal((await q(pt, { table: 'turf_bookings', action: 'update', values: { status: 'completed' }, filters: [{ column: 'id', op: 'eq', value: book.json.data.id }] })).status >= 400, true, 'bookings change only through RPCs');
+
+    // 8. Suspension hides the venue again
+    assert.equal((await rpc(at, 'admin_review_partner', { p_partner_id: uid, p_decision: 'suspended', p_reason: 'Complaints under review' })).status, 200);
+    const gone = await q(player.access_token, { table: 'turfs', select: 'id', filters: [{ column: 'id', op: 'eq', value: turfId }] });
+    assert.equal(gone.json.data.length, 0);
+    live.close();
+  } finally {
+    if (turfId) await c.db.query('DELETE FROM public.turf_bookings WHERE turf_id = $1', [turfId]);
+    await c.db.query('DELETE FROM public.admin_users WHERE email = $1', [email]);
   }
 });

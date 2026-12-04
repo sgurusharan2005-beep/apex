@@ -120,6 +120,8 @@ async function renderDetail(el, ctx, snap, tab, matchId) {
         : '<p class="muted">No admin decisions. Results come from the players.</p>'}
     </section>`;
 
+  // The session may have ended while this page was rendering
+  if (!api()) return;
   api()
     .matchChatMeta(matchId)
     .then((c) => {

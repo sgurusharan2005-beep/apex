@@ -11,7 +11,7 @@
 
 import { getAllSports } from '../sports.js';
 import { icons } from '../icons.js';
-import { esc, renderAvatar, renderCheckMark } from '../components.js';
+import { esc, renderAvatar, renderCheckMark, renderSkeletonList } from '../components.js';
 import {
   getCurrentUser,
   getCurrentProfile,
@@ -28,6 +28,18 @@ import { renderMyBookings } from './turf-booking.js';
 import { getAccountStanding } from '../services/account.js';
 
 export async function renderProfileView(container) {
+  container.innerHTML = `
+    <section style="margin-top: var(--space-md);">
+      <div class="section-header" style="margin-top: 0;">
+        <div>
+          <span class="label-upper">Player Profile</span>
+          <h2 style="font-size: 1.35rem;">Profile</h2>
+        </div>
+      </div>
+      ${renderSkeletonList(3, 'card')}
+    </section>
+  `;
+
   const sports = getAllSports();
   const user = await getCurrentUser();
   const profile = user ? await getCurrentProfile(true) : null;

@@ -19,6 +19,7 @@ const MODULES = {
   matchmaking: () => import('./modules/matchmaking.js'),
   matches: () => import('./modules/matches.js'),
   ratings: () => import('./modules/ratings.js'),
+  partners: () => import('./modules/partners.js'),
   turfs: () => import('./modules/turfs.js'),
   safety: () => import('./modules/safety.js'),
   communication: () => import('./modules/communication.js'),

@@ -1,0 +1,504 @@
+/* ==========================================================================
+   APEX PARTNER PORTAL — MINIMAL EXTENSIONS
+   Uses ONLY shared CSS variables from ../apex-pwa/css/styles.css
+   ========================================================================== */
+
+html {
+  scroll-padding-bottom: 96px;
+}
+
+.partner-brand-tag {
+  font-family: var(--font-heading);
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  background: var(--ink);
+  color: var(--accent);
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  line-height: 1.3;
+}
+
+@media (max-width: 380px) {
+  .partner-brand-tag {
+    font-size: 0.56rem;
+    padding: 2px 5px;
+    letter-spacing: 0.08em;
+  }
+}
+
+/* Guest Landing Page */
+.partner-landing {
+  margin-top: var(--space-md);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.partner-landing-hero {
+  border: 2.5px solid var(--ink);
+  box-shadow: 5px 5px 0 var(--ink);
+  padding: var(--space-lg) var(--space-md);
+}
+
+@media (max-width: 480px) {
+  .partner-landing-hero .btn-row,
+  .partner-preview-card .btn-row {
+    flex-direction: column;
+    max-width: none !important;
+  }
+  .partner-landing-hero .btn-row .btn-pill,
+  .partner-preview-card .btn-row .btn-pill {
+    width: 100%;
+    white-space: nowrap;
+  }
+}
+
+.partner-landing-points {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-sm);
+}
+
+@media (min-width: 768px) {
+  .partner-landing-points {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-md);
+  }
+}
+
+.partner-point-card {
+  border: 2px solid var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.partner-point-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--accent-light);
+  border: 2px solid var(--ink);
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+}
+
+/* Status Banner */
+.partner-status-banner {
+  margin: var(--space-md) 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 2px solid var(--ink);
+  background: var(--card-bg);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  box-shadow: 3px 3px 0 var(--ink);
+}
+
+.partner-status-banner.approved {
+  background: var(--accent-light);
+  border-color: var(--accent-pressed);
+  box-shadow: 3px 3px 0 var(--accent-pressed);
+}
+
+.partner-status-banner.pending_review {
+  background: #FEF9E7;
+  border-color: #D4AC0D;
+  box-shadow: 3px 3px 0 #D4AC0D;
+}
+
+.partner-status-banner.rejected,
+.partner-status-banner.suspended {
+  background: var(--error-light);
+  border-color: var(--error);
+  box-shadow: 3px 3px 0 var(--error);
+}
+
+.partner-status-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex: 1;
+  min-width: 200px;
+}
+
+.partner-status-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* 5-Step Registration Wizard Checklist */
+.partner-checklist {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 14px;
+}
+
+@media (max-width: 480px) {
+  .partner-checklist {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.partner-wizard-wrap {
+  max-width: 680px;
+  margin: var(--space-md) auto 0;
+}
+
+.partner-wizard-card {
+  border: 2px solid var(--ink);
+  box-shadow: 4px 4px 0 var(--ink);
+  padding: var(--space-lg);
+}
+
+@media (max-width: 480px) {
+  .partner-wizard-card {
+    padding: var(--space-md);
+  }
+}
+
+.partner-form-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+@media (min-width: 600px) {
+  .partner-form-grid.two-col {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.partner-photo-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+@media (max-width: 480px) {
+  .partner-photo-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.partner-photo-thumb {
+  position: relative;
+  border: 2px solid var(--ink);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  aspect-ratio: 4 / 3;
+  background: var(--bg);
+}
+
+.partner-photo-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.partner-photo-remove {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid var(--ink);
+  background: var(--card-bg);
+  color: var(--ink);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.partner-doc-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px;
+  border: 2px dashed var(--outline);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  text-align: left;
+  flex-wrap: wrap;
+}
+
+.partner-doc-box.uploaded {
+  border-style: solid;
+  border-color: var(--accent-pressed);
+  background: var(--accent-light);
+}
+
+.partner-review-section {
+  padding: 12px;
+  border: 1.5px solid var(--outline-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.partner-review-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.partner-agree-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  border: 2px solid var(--ink);
+  border-radius: var(--radius-md);
+  background: var(--card-bg);
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+
+.partner-agree-row input {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  accent-color: var(--accent-pressed);
+  flex-shrink: 0;
+}
+
+.partner-readonly-input {
+  background: var(--bg) !important;
+  color: var(--muted) !important;
+}
+
+.partner-preview-card {
+  margin-top: var(--space-md);
+  border: 2px solid var(--ink);
+  box-shadow: 4px 4px 0 var(--ink);
+}
+
+/* Phase 2 Venue Management & Live Visibility */
+.partner-visibility-card {
+  border: 2px solid var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: var(--space-md);
+}
+
+.partner-visibility-card.paused {
+  background: #FEF9E7;
+  border-color: #D4AC0D;
+  box-shadow: 3px 3px 0 #D4AC0D;
+}
+
+.partner-preview-frame {
+  border: 2px dashed var(--outline);
+  border-radius: var(--radius-lg);
+  padding: var(--space-md);
+  background: var(--bg);
+}
+
+.partner-preview-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: var(--space-sm);
+}
+
+.sport-edit-card {
+  border: 2px solid var(--ink);
+  border-radius: var(--radius-md);
+  padding: 12px;
+  background: var(--card-bg);
+}
+
+/* Phase 3 Today Feed, Bookings Check-In & Court Schedule */
+.partner-hour-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.partner-hour-row {
+  border: 2px solid var(--ink);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  background: var(--card-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.partner-hour-row.has-activity {
+  border-color: var(--accent-pressed);
+  background: #F7FBF8;
+}
+
+.partner-hour-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.partner-booking-card {
+  border: 2px solid var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.partner-booking-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.partner-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-heading);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid var(--ink);
+  background: var(--bg);
+}
+
+.partner-status-pill.confirmed {
+  background: #FEF9E7;
+  border-color: #D4AC0D;
+  color: #7D6608;
+}
+
+.partner-status-pill.checked_in,
+.partner-status-pill.completed {
+  background: var(--accent-light);
+  border-color: var(--accent-pressed);
+  color: var(--accent-pressed);
+}
+
+.partner-status-pill.cancelled,
+.partner-status-pill.no_show {
+  background: var(--error-light);
+  border-color: var(--error);
+  color: var(--error);
+}
+
+.partner-search-row {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+@media (min-width: 640px) {
+  .partner-search-row {
+    grid-template-columns: 2fr 1fr;
+  }
+}
+
+.dow-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.partner-block-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  font-size: 0.74rem;
+  font-weight: 600;
+  background: #FEF9E7;
+  border: 1.5px solid #D4AC0D;
+  color: #7D6608;
+}
+
+/* Phase 4 Insights Chart & Account Danger Card */
+.partner-insights-bars {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 6px;
+  align-items: end;
+  padding-top: 6px;
+}
+
+.insight-bar-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.insight-bar-count {
+  font-family: var(--font-heading);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.insight-bar-track {
+  width: 100%;
+  max-width: 34px;
+  height: 74px;
+  background: var(--bg);
+  border: 1.5px solid var(--outline-subtle);
+  border-radius: var(--radius-sm);
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+  padding: 2px;
+}
+
+.insight-bar-fill {
+  width: 100%;
+  border-radius: 3px;
+  background: var(--outline-subtle);
+  transition: height 0.25s ease;
+}
+
+.insight-bar-fill.has-data {
+  background: var(--accent);
+  border: 1px solid var(--ink);
+}
+
+.insight-bar-label {
+  font-size: 0.64rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.partner-danger-card {
+  border: 2px solid var(--error);
+  box-shadow: 3px 3px 0 var(--error);
+}

@@ -340,3 +340,8 @@ legend { font-weight: 600; font-size: 13px; padding: 0 4px; color: var(--navy); 
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 @media (forced-colors: active) { .hbar-fill, .chart .bar { forced-color-adjust: none; background: CanvasText; fill: CanvasText; } }
+
+/* Venue partners */
+.dt-kv th { width: 34%; text-align: left; font-weight: 500; color: var(--ink-2); }
+.photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.photo-grid img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; display: block; }

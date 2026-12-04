@@ -1,0 +1,36 @@
+{
+  "name": "APEX Partner",
+  "short_name": "APEX Partner",
+  "description": "Manage your sports venue, court availability blocks, bookings and desk check-ins for APEX players.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F3F6F1",
+  "theme_color": "#5BC87A",
+  "categories": [
+    "business",
+    "sports",
+    "productivity"
+  ],
+  "icons": [
+    {
+      "src": "../apex-pwa/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "../apex-pwa/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "../apex-pwa/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

@@ -399,8 +399,10 @@ async function confirmWithReason(page, reason = 'Automated admin test action', t
     check((await page.textContent('#main')).includes('₹600.00'), 'collected revenue comes from the payments table');
     check((await page.textContent('#main')).includes('APX-PAID1'), 'payment is linked to its booking');
     check(await page.isVisible('text=Test mode'), 'test-mode payments are clearly labelled');
+    // A dialog from an earlier step may still be animating out; don't fill that one
+    await page.waitForSelector('.modal', { state: 'detached' });
     await page.click(`[data-refund="${ID.payment}"]`);
-    await page.waitForSelector('.modal');
+    await page.waitForSelector('.modal input[name=amount]');
     await page.fill('.modal input[name=amount]', '100');
     await page.fill('.modal textarea[name=reason]', 'Court lights failed for twenty minutes');
     await page.click('.modal button[type=submit]');

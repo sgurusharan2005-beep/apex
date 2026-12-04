@@ -3,6 +3,10 @@
  *   PUT    /object/:bucket/<path>   raw body, Content-Type, `x-upsert: true`   (Bearer)
  *   DELETE /object/:bucket/<path>                                             (Bearer)
  *   GET    /public/:bucket/<path>   public read (or 302 to STORAGE_PUBLIC_URL)
+ *   POST   /object/sign/:bucket/<path>  { expiresIn }  → { signedUrl }       (Bearer)
+ *          a short-lived link to a PRIVATE file the caller may read (storage.objects
+ *          SELECT policy), e.g. a partner's proof document for its owner or an admin
+ *   GET    /sign/:bucket/<path>?token=…  serves that file until the token expires
  *
  * Who may write where is decided by the RLS policies on storage.objects (the
  * same policies Supabase Storage enforces, e.g. "avatars/<your uid>/..."):
@@ -26,7 +30,7 @@ function objectPath(req) {
   return { bucket, name, key: `${bucket}/${name}` };
 }
 
-export function storageRoutes({ db, storage, config }) {
+export function storageRoutes({ db, storage, config, tokens }) {
   const r = express.Router();
   const publicUrl = (bucket, name) => `${config.publicApiUrl}/v1/storage/public/${bucket}/${name.split('/').map(encodeURIComponent).join('/')}`;
 
@@ -79,6 +83,42 @@ export function storageRoutes({ db, storage, config }) {
     res.status(204).end();
   }));
 
+  async function streamObject(res, key, cacheControl) {
+    const obj = await storage.get(key);
+    if (!obj) throw notFound('File not found', 'OBJECT_NOT_FOUND');
+    res.set({
+      'Content-Type': SAFE_TYPES.test(obj.contentType) ? obj.contentType : 'application/octet-stream',
+      'Cache-Control': cacheControl,
+      'Content-Security-Policy': "default-src 'none'; sandbox",
+      'X-Content-Type-Options': 'nosniff',
+      'Cross-Origin-Resource-Policy': 'cross-origin',
+      ...(obj.size ? { 'Content-Length': String(obj.size) } : {})
+    });
+    obj.stream.on('error', () => res.destroy());
+    obj.stream.pipe(res);
+  }
+
+  r.post('/object/sign/:bucket/*', requireUser, express.json({ limit: '2kb' }), wrap(async (req, res) => {
+    const { bucket, name, key } = objectPath(req);
+    const expiresIn = Math.min(Math.max(Number(req.body?.expiresIn) || 300, 10), 3600);
+    // Readable by THIS caller? (the storage.objects SELECT policies decide)
+    const visible = await db.asUser(req.claims, async (client) => {
+      const { rows } = await client.query('SELECT 1 FROM storage.objects WHERE bucket_id = $1 AND name = $2', [bucket, name]);
+      return rows.length > 0;
+    }, { readOnly: true });
+    if (!visible) throw notFound('File not found', 'OBJECT_NOT_FOUND');
+    const token = await tokens.signObjectUrl(key, expiresIn);
+    const signedUrl = `${config.publicApiUrl}/v1/storage/sign/${bucket}/${name.split('/').map(encodeURIComponent).join('/')}?token=${encodeURIComponent(token)}`;
+    res.json({ signedUrl, signedURL: signedUrl, expiresIn });
+  }));
+
+  r.get('/sign/:bucket/*', wrap(async (req, res) => {
+    const { key } = objectPath(req);
+    const granted = await tokens.verifyObjectUrl(req.query.token);
+    if (!granted || granted !== key) throw forbidden('This link is invalid or has expired', 'SIGNED_URL_INVALID');
+    await streamObject(res, key, 'private, no-store');
+  }));
+
   r.get('/public/:bucket/*', wrap(async (req, res) => {
     const { bucket, name, key } = objectPath(req);
     // Visible to anonymous callers? (bucket public + storage.objects SELECT policy)
@@ -95,17 +135,7 @@ export function storageRoutes({ db, storage, config }) {
     if (config.storage.publicUrl) {
       return res.redirect(302, `${config.storage.publicUrl}/${key.split('/').map(encodeURIComponent).join('/')}`);
     }
-    const obj = await storage.get(key);
-    if (!obj) throw notFound('File not found', 'OBJECT_NOT_FOUND');
-    res.set({
-      'Content-Type': SAFE_TYPES.test(obj.contentType) ? obj.contentType : 'application/octet-stream',
-      'Cache-Control': 'public, max-age=86400',
-      'Content-Security-Policy': "default-src 'none'; sandbox",
-      'Cross-Origin-Resource-Policy': 'cross-origin',
-      ...(obj.size ? { 'Content-Length': String(obj.size) } : {})
-    });
-    obj.stream.on('error', () => res.destroy());
-    obj.stream.pipe(res);
+    await streamObject(res, key, 'public, max-age=86400');
   }));
 
   return r;

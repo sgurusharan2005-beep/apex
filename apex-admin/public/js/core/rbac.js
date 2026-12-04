@@ -23,6 +23,8 @@ export const PERMISSIONS = {
   'turfs.read': 'View venues and bookings',
   'turfs.write': 'Create and edit venues',
   'bookings.write': 'Cancel bookings',
+  'partners.read': 'View venue partners and their documents',
+  'partners.review': 'Approve, reject and suspend venue partners',
   'safety.read': 'View reports and blocks',
   'safety.write': 'Handle reports, warn players',
   'comms.send': 'Send announcements',
@@ -40,7 +42,7 @@ export const ROLES = {
     name: 'Operations Admin',
     description: 'Players, matchmaking, matches',
     permissions: ['dashboard.view', 'players.read', 'players.write', 'sports.read', 'matchmaking.read', 'matchmaking.write',
-      'matches.read', 'matches.write', 'ratings.read', 'ratings.request', 'turfs.read', 'analytics.view', 'safety.read']
+      'matches.read', 'matches.write', 'ratings.read', 'ratings.request', 'turfs.read', 'partners.read', 'analytics.view', 'safety.read']
   },
   moderator: {
     name: 'Moderator',
@@ -51,7 +53,7 @@ export const ROLES = {
   turf_manager: {
     name: 'Turf Manager',
     description: 'Venues and bookings',
-    permissions: ['dashboard.view', 'turfs.read', 'turfs.write', 'bookings.write', 'players.read']
+    permissions: ['dashboard.view', 'turfs.read', 'turfs.write', 'bookings.write', 'players.read', 'partners.read', 'partners.review']
   },
   finance_admin: {
     name: 'Finance Admin',
@@ -66,7 +68,7 @@ export const ROLES = {
   support_admin: {
     name: 'Support Admin',
     description: 'Tickets and player help',
-    permissions: ['dashboard.view', 'players.read', 'matches.read', 'safety.read', 'turfs.read']
+    permissions: ['dashboard.view', 'players.read', 'matches.read', 'safety.read', 'turfs.read', 'partners.read']
   }
 };
 
@@ -92,6 +94,7 @@ export const NAV = [
   { route: 'matches', label: 'Matches', icon: 'swords', perm: 'matches.read', status: 'live' },
   { route: 'ratings', label: 'Ratings & Leaderboard', icon: 'medal', perm: 'ratings.read', status: 'live' },
   { group: 'Venues' },
+  { route: 'partners', label: 'Venue Partners', icon: 'building', perm: 'partners.read', status: 'live' },
   { route: 'turfs', label: 'Turfs & Bookings', icon: 'pin', perm: 'turfs.read', status: 'live' },
   { group: 'Trust & Comms' },
   { route: 'safety', label: 'Reports & Safety', icon: 'shield', perm: 'safety.read', status: 'live' },

@@ -13,7 +13,7 @@
 
 import { getAllSports } from '../sports.js';
 import { icons } from '../icons.js';
-import { esc, renderAvatar, renderEmptyState, formatDateLabel, formatSlotLabel } from '../components.js';
+import { esc, partnerPortalUrl, renderAvatar, renderEmptyState, renderErrorState, formatDateLabel, formatSlotLabel } from '../components.js';
 import { getCurrentUser, isDemoMode } from '../auth.js';
 import { showLoginSheet } from '../auth/login-sheet.js';
 import { getOpenPostsCountBySport, getRecentPosts } from '../services/posts.js';
@@ -80,10 +80,12 @@ export async function renderHomeView(container) {
     <section class="hero">
       <div class="hero-top-row">
         <span class="chip">FIND YOUR MATCH</span>
-        <button id="btn-post-game" class="btn-pill btn-sm" aria-label="Post a game">
-          ${icons.plus}
-          <span>Post a game</span>
-        </button>
+        <a href="${partnerPortalUrl()}" id="btn-hero-partner" class="btn-pill btn-sm hero-partner-btn" aria-label="Partner portal login">
+          <svg class="icon-2px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 9.5 5 4h14l2 5.5"/><path d="M3 9.5a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/><path d="M5 12.5V20h14v-7.5"/><path d="M10 20v-4h4v4"/>
+          </svg>
+          <span>Partner login</span>
+        </a>
       </div>
       <h1>Pick a sport, find <span>your player.</span></h1>
     </section>
@@ -121,8 +123,8 @@ export async function renderHomeView(container) {
     <section class="recent-posts-section" id="recent-posts-section">
       <div class="section-header" style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px;">
         <div>
-          <span class="label-upper">Discovery</span>
-          <h2 style="font-size: 1.3rem; margin-top: 2px;">Recent Open Posts</h2>
+          <span class="section-kicker">Discovery</span>
+          <h2 class="section-title">Recent <span class="hl">Open Posts</span></h2>
         </div>
         <div style="display: flex; align-items: center; gap: 10px;">
           <span class="text-muted scroll-hint" style="font-size: 0.82rem;">Swipe for more →</span>
@@ -138,23 +140,15 @@ export async function renderHomeView(container) {
       </div>
 
       <div class="h-scroll-row" id="recent-posts-row" role="region" aria-label="Recent open posts">
-        <div style="min-width: 100%; width: 100%;">
-          ${renderEmptyState({
-            title: 'No open games right now',
-            message: 'Be the first to post a game and find an opponent nearby!',
-            actionLabel: 'Post a game',
-            actionId: 'empty-post-cta',
-            icon: icons.matches
-          })}
-          ${isDemoMode() ? `
-            <div class="demo-seed-cta">
-              <span class="text-muted">Demo mode · want to see it in action?</span>
-              <div style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 6px;">
-                <button id="btn-load-sample" class="btn-pill btn-outline btn-sm" type="button">Load sample games</button>
-                <button id="btn-demo-celebration" class="btn-pill btn-outline btn-sm" type="button">Preview Match Pop</button>
-              </div>
-            </div>
-          ` : ''}
+        <div class="post-card skeleton-post-card" aria-busy="true" aria-label="Loading open games">
+          <div class="skeleton skeleton-title"></div>
+          <div class="skeleton skeleton-text"></div>
+          <div class="skeleton skeleton-text" style="width: 85%;"></div>
+        </div>
+        <div class="post-card skeleton-post-card" aria-hidden="true">
+          <div class="skeleton skeleton-title"></div>
+          <div class="skeleton skeleton-text"></div>
+          <div class="skeleton skeleton-text" style="width: 75%;"></div>
         </div>
       </div>
     </section>
@@ -162,75 +156,36 @@ export async function renderHomeView(container) {
     <!-- Turf & Court Booking -->
     <section class="turf-section" id="turf-booking-section" aria-label="Turf and court booking"></section>
 
-    <!-- About APEX Section (Visible in both Mobile and Desktop) -->
+    <!-- About APEX Section (compact: fits one screen on phone and desktop) -->
     <section class="about-apex-section" id="about-apex-section" aria-label="About APEX">
       <div class="about-header">
-        <span class="chip">WHY WE BUILT APEX</span>
-        <h2>Your game shouldn’t wait.<br><span>Discover. Match. Compete.</span></h2>
-        <p class="about-lead">
-          Despite the growing number of people eager to play sports, solo players struggle to find nearby partners with similar skill levels and matching schedules. APEX bridges this gap — transforming solo enthusiasts into active competitors through balanced 1v1 matchmaking.
-        </p>
+        <span class="chip">WHY APEX</span>
+        <h2>Your game shouldn’t wait. <span>Discover. Match. Compete.</span></h2>
+        <p class="about-lead">Find a nearby 1v1 partner at your level, on your schedule.</p>
       </div>
 
       <div class="about-grid">
         <div class="about-card">
-          <div class="about-card-badge">01 · MATCHMAKING</div>
-          <h3>Smart Skill-Based Matching</h3>
-          <p>Connects solo players instantly based on <b>Sport · Skill · Place · Time</b> so every match is competitive, balanced, and fun.</p>
+          <div class="about-card-badge">01</div>
+          <div><h3>Skill-based matching</h3><p>By <b>sport, skill, place and time</b>.</p></div>
         </div>
-
         <div class="about-card highlight">
-          <div class="about-card-badge">02 · ELO PROGRESSION</div>
-          <h3>Chess-Inspired Rating</h3>
-          <p>Every win elevates your ranking. As your game sharpens, you unlock higher-level opponents and climb the local leaderboard.</p>
+          <div class="about-card-badge">02</div>
+          <div><h3>Can’t find a partner?</h3><p>Post your game. Your next opponent is one tap away.</p></div>
         </div>
-
         <div class="about-card">
-          <div class="about-card-badge">03 · SAFE & INCLUSIVE</div>
-          <h3>Verified 1v1 Community</h3>
-          <p>Seamless phone OTP onboarding, zero friction, and safe direct communication — built for urban professionals, students, and newcomers.</p>
+          <div class="about-card-badge">03</div>
+          <div><h3>Elo rating</h3><p>Win to climb and unlock tougher opponents.</p></div>
         </div>
       </div>
 
-      <div class="about-footer-card">
-        <div class="about-quote">
-          “Turning solo sports enthusiasts into active, connected competitors — one match at a time.”
-        </div>
-        <div class="about-team">
-          <span class="team-label">FOUNDED & CRAFTED BY</span>
-          <div class="team-names">
-            <span class="team-member">Muni Chandrasekar Reddy</span>
-            <span class="team-dot">•</span>
-            <span class="team-member">Bala Roshini</span>
-            <span class="team-dot">•</span>
-            <span class="team-member">Rajavinothan M.R</span>
-          </div>
-        </div>
+      <div class="about-team">
+        <span class="team-label">Built by</span>
+        <span class="team-names">Muni Chandrasekar Reddy · Bala Roshini · Rajavinothan M.R</span>
       </div>
     </section>
   `;
 
-  // Attach "+ Post a game" handlers
-  container.querySelector('#btn-post-game')?.addEventListener('click', () => {
-    showPostGameModal({ onComplete: () => renderHomeView(container) });
-  });
-
-  container.querySelector('#empty-post-cta')?.addEventListener('click', () => {
-    showPostGameModal({ onComplete: () => renderHomeView(container) });
-  });
-
-  container.querySelector('#btn-load-sample')?.addEventListener('click', async () => {
-    const { loadSampleGames } = await import('../demo-seed.js');
-    const added = loadSampleGames();
-    showToast(added ? `Loaded ${added} sample games` : 'Sample games already loaded');
-    renderHomeView(container);
-  });
-
-  container.querySelector('#btn-demo-celebration')?.addEventListener('click', () => {
-    if (window.apexTriggerCelebration) {
-      window.apexTriggerCelebration();
-    }
-  });
 
   // Size the 6 sport tiles so they all fit on the first screen
   requestAnimationFrame(() => fitSportGrid(container));
@@ -366,7 +321,42 @@ async function loadRecentPostsRow(container) {
 
   try {
     const [{ posts }, me] = await Promise.all([getRecentPosts(10), getCurrentUser()]);
-    if (!posts || posts.length === 0) return; // leave empty state
+    if (!posts || posts.length === 0) {
+      row.innerHTML = `
+        <div style="min-width: 100%; width: 100%;">
+          ${renderEmptyState({
+            title: 'No open games right now',
+            message: 'Be the first to post a game and find an opponent nearby!',
+            actionLabel: 'Post a game',
+            actionId: 'empty-post-cta',
+            icon: icons.matches
+          })}
+          ${isDemoMode() ? `
+            <div class="demo-seed-cta">
+              <span class="text-muted">Demo mode · want to see it in action?</span>
+              <div style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 6px;">
+                <button id="btn-load-sample" class="btn-pill btn-outline btn-sm" type="button">Load sample games</button>
+                <button id="btn-demo-celebration" class="btn-pill btn-outline btn-sm" type="button">Preview Match Pop</button>
+              </div>
+            </div>
+          ` : ''}
+        </div>
+      `;
+      row.querySelector('#empty-post-cta')?.addEventListener('click', () => {
+        showPostGameModal({ onComplete: () => renderHomeView(container) });
+      });
+      row.querySelector('#btn-load-sample')?.addEventListener('click', async () => {
+        const { loadSampleGames } = await import('../demo-seed.js');
+        const added = loadSampleGames();
+        showToast(added ? `Loaded ${added} sample games` : 'Sample games already loaded');
+        renderHomeView(container);
+      });
+      row.querySelector('#btn-demo-celebration')?.addEventListener('click', () => {
+        if (window.apexTriggerCelebration) window.apexTriggerCelebration();
+      });
+      requestAnimationFrame(updateArrowState);
+      return;
+    }
     const pendingIds = new Set();
     if (me) {
       const { sent } = await getRequestsInbox();
@@ -463,5 +453,14 @@ async function loadRecentPostsRow(container) {
     requestAnimationFrame(updateArrowState);
   } catch (err) {
     console.warn('[APEX Home] Could not load recent posts:', err);
+    row.innerHTML = `
+      <div style="min-width: 100%; width: 100%;">
+        ${renderErrorState({
+          message: 'Could not load open games. Please check your connection.',
+          onRetryId: 'btn-retry-recent'
+        })}
+      </div>
+    `;
+    row.querySelector('#btn-retry-recent')?.addEventListener('click', () => loadRecentPostsRow(container));
   }
 }

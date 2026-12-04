@@ -10,6 +10,7 @@
  * - X6: Safety Reminder Component
  */
 
+import { syncMatchToLocal } from './matches.js';
 import { getApiClient, mutateWithTimeout } from '../db.js';
 import { getCurrentUser, signOut } from '../auth.js';
 import { createNotification } from './notifications.js';
@@ -153,6 +154,7 @@ export async function unmatch(matchId, reason = 'Unmatched by player') {
   if (!user) throw new Error('Must be signed in to unmatch.');
 
   // Update match status to cancelled
+  await syncMatchToLocal(matchId);
   const localMatches = JSON.parse(localStorage.getItem('apex_local_matches') || '[]');
   const match = localMatches.find((m) => m.id === matchId);
   if (!match) throw new Error('Match not found.');
@@ -177,10 +179,7 @@ export async function unmatch(matchId, reason = 'Unmatched by player') {
         mutateFn: (client) =>
           client
             .from('matches')
-            .update({
-              status: 'cancelled',
-              cancelled_by_id: user.id
-            })
+            .update({ status: 'cancelled' })
             .eq('id', matchId)
       });
     } catch (e) {}

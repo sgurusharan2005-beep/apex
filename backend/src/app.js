@@ -81,7 +81,7 @@ export function createApp({ config, logger, db, tokens, auth, data, storage, hub
   v1.use(accessLog(logger));
   v1.use(limiter({ windowSeconds: config.limits.windowSeconds, max: config.limits.max }));
   // Raw upload body is parsed by the storage route itself
-  v1.use('/storage', storageRoutes({ db, storage, config }));
+  v1.use('/storage', storageRoutes({ db, storage, config, tokens }));
   v1.use('/realtime', realtimeRoutes({ hub, config }));
   // Webhooks need the raw body: mounted before the JSON parser (parses JSON itself for other routes)
   v1.use('/payments', paymentRoutes({ payments }));

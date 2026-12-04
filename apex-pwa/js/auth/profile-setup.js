@@ -10,7 +10,7 @@
  */
 
 import { icons } from '../icons.js';
-import { esc, renderCheckMark } from '../components.js';
+import { esc, renderCheckMark, renderProgressRing } from '../components.js';
 import { getAllSports } from '../sports.js';
 import {
   MIN_AGE,
@@ -60,10 +60,6 @@ function renderWizard(container) {
   const percent = calculateProfileCompletion(userDraft);
   const is100 = percent >= 100;
 
-  // SVG circular completion ring geometry (r = 45 => circumference ≈ 282.74)
-  const circumference = 282.74;
-  const strokeOffset = circumference - (circumference * percent) / 100;
-
   container.innerHTML = `
     <div class="modal-backdrop visible" id="profile-setup-backdrop"></div>
     <div class="modal-dialog visible" role="dialog" aria-modal="true" aria-labelledby="wizard-step-title">
@@ -71,23 +67,7 @@ function renderWizard(container) {
       
       <!-- Top Header & Progress Ring -->
       <div class="setup-header">
-        <div class="progress-ring-wrap">
-          <svg class="progress-ring-svg" viewBox="0 0 100 100">
-            <!-- Pale track -->
-            <circle class="progress-ring-track" cx="50" cy="50" r="45" />
-            <!-- Green animated progress bar -->
-            <circle
-              class="progress-ring-indicator"
-              cx="50"
-              cy="50"
-              r="45"
-              style="stroke-dasharray: ${circumference}; stroke-dashoffset: ${strokeOffset};"
-            />
-          </svg>
-          <div class="progress-ring-center">
-            ${is100 ? renderCheckMark(28) : `<span class="progress-percent">${percent}%</span>`}
-          </div>
-        </div>
+        ${renderProgressRing({ percent })}
 
         <div style="text-align: center; margin-top: 6px;">
           <span class="label-upper" style="color: var(--accent-pressed);">MANDATORY SETUP</span>
@@ -123,7 +103,7 @@ function renderWizard(container) {
       <!-- Footer Buttons -->
       <div class="wizard-footer" id="wizard-footer">
         ${is100 && currentStep < 4 ? `
-          <button id="btn-finish-setup" class="btn-pill btn-block" style="background-color: var(--accent); color: #111;">
+          <button id="btn-finish-setup" class="btn-pill btn-accent btn-block">
             <span>Finish & Return</span>
             ${icons.check}
           </button>
@@ -620,7 +600,7 @@ function renderStepSummary(stepContainer, rootContainer) {
       </p>
       <p class="text-muted" style="font-size: 0.78rem; margin-top: 8px;">Tip: tap any step above to edit it.</p>
 
-      <button id="btn-finish-all" class="btn-pill btn-block" style="margin-top: 24px; background-color: var(--accent); color: #111;">
+      <button id="btn-finish-all" class="btn-pill btn-accent btn-block" style="margin-top: 24px;">
         <span>Continue to Game</span>
         ${icons.chevronRight}
       </button>

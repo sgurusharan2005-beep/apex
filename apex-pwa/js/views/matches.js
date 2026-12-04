@@ -8,7 +8,7 @@
  */
 
 import { icons } from '../icons.js';
-import { esc, renderAvatar, renderCheckMark, renderEmptyState, renderSkeletonList, formatDateLabel, formatSlotLabel } from '../components.js';
+import { esc, renderAvatar, renderCheckMark, renderEmptyState, renderErrorState, renderSkeletonList, formatDateLabel, formatSlotLabel } from '../components.js';
 import { getCurrentUser } from '../auth.js';
 import { showLoginSheet } from '../auth/login-sheet.js';
 import { getMatches, getRequestsInbox, respondToRequest, cancelMatchRequest } from '../services/matches.js';
@@ -133,12 +133,10 @@ export async function renderMatchesView(container) {
       }
     } catch (err) {
       if (thisReqId !== activeTabRequestId) return;
-      mountEl.innerHTML = `
-        <div class="card" style="text-align: center; padding: 24px 16px;">
-          <p style="color: var(--danger); font-size: 0.88rem; margin-bottom: 12px;">Failed to load matches. Please check your connection.</p>
-          <button id="btn-retry-tab" class="btn-pill btn-sm">Try again</button>
-        </div>
-      `;
+      mountEl.innerHTML = renderErrorState({
+        message: 'Failed to load matches. Please check your connection.',
+        onRetryId: 'btn-retry-tab'
+      });
       mountEl.querySelector('#btn-retry-tab')?.addEventListener('click', () => renderActiveTab());
     }
   }
@@ -240,7 +238,7 @@ async function renderRequestsInbox(mount, reload, preloadedInbox = null) {
               </div>
 
               <div style="display: flex; gap: 8px; margin-top: 14px;">
-                <button class="btn-pill btn-sm btn-accept-req" data-req-id="${esc(req.id)}" style="flex: 1; background-color: var(--accent); color: #111;">
+                <button class="btn-pill btn-accent btn-sm btn-accept-req" data-req-id="${esc(req.id)}" style="flex: 1;">
                   <span>Accept Match</span>
                   ${icons.check}
                 </button>

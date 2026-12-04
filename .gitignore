@@ -18,17 +18,18 @@ apex-pwa/demo-otp-screen.png
 # Build output
 dist/
 apex-pwa/dist/
+apex-partner/dist/
 
 # OS metadata
 .DS_Store
 Thumbs.db
 
-# E2E test screenshots
+# E2E test screenshots & reports
 apex-pwa/test-screenshots/
+apex-pwa/test-reports/
 
 # Backend local file storage (STORAGE_DRIVER=local)
 backend/data/
 
 # Per-environment backend config with real credentials (only the *.example templates are committed)
 backend/env/*.env
-backend/data/

@@ -116,6 +116,12 @@ export function parseSelect(input) {
  * `profiles!requests_poster_id_fkey`: a constraint name or the FK column.
  */
 function findRelation(schema, table, relName, hint) {
+  // PostgREST also accepts the foreign-key COLUMN as the embed name:
+  // turf_bookings → turfs:turf_id(name)   ==   turfs!turf_id(name)
+  if (!schema.tables.has(relName)) {
+    const byColumn = table.fks.filter((fk) => !fk.reverse && !fk.via_view && fk.from_column === relName);
+    if (byColumn.length === 1) return { target: getTable(schema, byColumn[0].to_table), fk: byColumn[0] };
+  }
   const target = getTable(schema, relName);
   let candidates = table.fks.filter((fk) => (fk.reverse ? fk.from_table === relName : fk.to_table === relName));
   if (hint) candidates = candidates.filter((fk) => fk.constraint_name === hint || fk.from_column === hint);

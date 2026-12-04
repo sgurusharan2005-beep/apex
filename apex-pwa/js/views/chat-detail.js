@@ -11,7 +11,7 @@
  */
 
 import { icons } from '../icons.js';
-import { esc, renderAvatar, renderCheckMark, localDateStr, formatDateLabel, formatSlotLabel } from '../components.js';
+import { esc, renderAvatar, renderCheckMark, renderSkeletonList, localDateStr, formatDateLabel, formatSlotLabel } from '../components.js';
 import { getCurrentUser } from '../auth.js';
 import { TIME_SLOTS } from '../sports.js';
 import { getMatches, agreeVenueAndTime, reportMatchResult, confirmMatchResult, disputeMatchResult } from '../services/matches.js';
@@ -100,7 +100,9 @@ export async function renderChatDetailView(container, matchId) {
         <div id="result-workflow-panel" class="result-panel"></div>
       </div>
 
-      <div class="chat-messages-container" id="chat-messages-scroll" role="log" aria-live="polite" aria-label="Messages"></div>
+      <div class="chat-messages-container" id="chat-messages-scroll" role="log" aria-live="polite" aria-label="Messages">
+        ${renderSkeletonList(2, 'text')}
+      </div>
 
       <div id="chat-composer-mount"></div>
     </section>

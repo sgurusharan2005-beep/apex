@@ -56,5 +56,34 @@ export function createTokenService(jwtConfig) {
     }
   }
 
-  return { sign, verify };
+  /**
+   * Short-lived capability for ONE private storage object (a signed URL).
+   * Its own audience, so it can never be used as a session token.
+   */
+  async function signObjectUrl(key, ttlSeconds) {
+    const now = Math.floor(Date.now() / 1000);
+    return new SignJWT({ key })
+      .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
+      .setAudience('storage')
+      .setIssuer(jwtConfig.issuer)
+      .setIssuedAt(now)
+      .setExpirationTime(now + ttlSeconds)
+      .sign(current);
+  }
+
+  /** Returns the object key the token grants, or null if invalid/expired */
+  async function verifyObjectUrl(token) {
+    const opts = { issuer: jwtConfig.issuer, audience: 'storage', algorithms: ['HS256'] };
+    for (const secret of [current, previous].filter(Boolean)) {
+      try {
+        const { payload } = await jwtVerify(String(token || ''), secret, opts);
+        return typeof payload.key === 'string' ? payload.key : null;
+      } catch (e) {
+        /* try the previous key */
+      }
+    }
+    return null;
+  }
+
+  return { sign, verify, signObjectUrl, verifyObjectUrl };
 }

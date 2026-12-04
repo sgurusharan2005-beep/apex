@@ -109,7 +109,18 @@ export async function createNotification({ userId, type, title, body, data = {} 
     created_at: new Date().toISOString()
   };
 
+  // The database writes these itself, on the event, so the other player gets
+  // them on every device even if this app closes mid-way (backend migrations
+  // 005/006/015/016: RPCs, fn_notify_turf_booking, trg_requests_notify_*,
+  // trg_matches_notify_opponent). Sending them from here too would duplicate them.
+  const DB_GENERATED = [
+    'new_request', 'request_accepted', 'request_declined',
+    'result_reported', 'result_confirmed', 'result_disputed',
+    'match_cancelled', 'match_updated',
+    'booking_confirmed', 'booking_cancelled', 'booking_noshow'
+  ];
   const sb = getApiClient();
+  if (sb && DB_GENERATED.includes(type)) return notif;
   if (sb) {
     // Players can't insert notifications directly (RLS). rpc_notify checks the
     // recipient is you or someone you share a request/match with.

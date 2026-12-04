@@ -51,6 +51,19 @@ const FKEYS_SQL = `
   WHERE con.contype = 'f' AND array_length(con.conkey, 1) = 1
     AND src.relnamespace = 'public'::regnamespace AND dst.relnamespace = 'public'::regnamespace`;
 
+// View columns that are a plain copy of a base-table column (same name), e.g.
+// public_profiles.id = profiles.id. Lets a foreign key to the base table be
+// followed into the view, like PostgREST: posts → public_profiles!posts_user_id_fkey
+const VIEW_COLUMNS_SQL = `
+  SELECT DISTINCT v.relname AS view_name, t.relname AS table_name, ta.attname AS column_name
+  FROM pg_rewrite r
+  JOIN pg_class v ON v.oid = r.ev_class AND v.relkind = 'v'
+  JOIN pg_depend d ON d.objid = r.oid AND d.classid = 'pg_rewrite'::regclass AND d.refclassid = 'pg_class'::regclass
+  JOIN pg_class t ON t.oid = d.refobjid AND t.relkind IN ('r', 'p') AND t.oid <> v.oid
+  JOIN pg_attribute ta ON ta.attrelid = t.oid AND ta.attnum = d.refobjsubid
+  JOIN pg_attribute va ON va.attrelid = v.oid AND va.attname = ta.attname AND NOT va.attisdropped
+  WHERE v.relnamespace = 'public'::regnamespace AND t.relnamespace = 'public'::regnamespace`;
+
 const FUNCTIONS_SQL = `
   SELECT p.oid::regprocedure::text AS signature, p.proname AS name,
          coalesce(p.proargnames, ARRAY[]::text[]) AS arg_names,
@@ -70,12 +83,13 @@ export function createSchemaCache(db, apiConfig, logger) {
   let loading = null;
 
   async function load() {
-    const [tables, columns, pkeys, fkeys, fns] = await Promise.all([
+    const [tables, columns, pkeys, fkeys, fns, viewCols] = await Promise.all([
       db.query(TABLES_SQL),
       db.query(COLUMNS_SQL),
       db.query(PKEYS_SQL),
       db.query(FKEYS_SQL),
-      db.query(FUNCTIONS_SQL)
+      db.query(FUNCTIONS_SQL),
+      db.query(VIEW_COLUMNS_SQL)
     ]);
 
     const deny = new Set(apiConfig.denyTables);
@@ -103,11 +117,19 @@ export function createSchemaCache(db, apiConfig, logger) {
       const t = out.tables.get(pk.table_name);
       if (t) t.primaryKey = pk.columns;
     }
+    const addFk = (fk) => {
+      if (!out.tables.has(fk.from_table) || !out.tables.has(fk.to_table)) return;
+      out.tables.get(fk.from_table).fks.push(fk);
+      // reverse relation for one-to-many embeds
+      if (fk.from_table !== fk.to_table) out.tables.get(fk.to_table).fks.push({ ...fk, reverse: true });
+    };
     for (const fk of fkeys.rows) {
-      if (out.tables.has(fk.from_table) && out.tables.has(fk.to_table)) {
-        out.tables.get(fk.from_table).fks.push(fk);
-        // reverse relation for one-to-many embeds
-        if (fk.from_table !== fk.to_table) out.tables.get(fk.to_table).fks.push({ ...fk, reverse: true });
+      addFk(fk);
+      // The same key, followed into exposed views that copy the referenced column
+      for (const vc of viewCols.rows) {
+        if (vc.table_name === fk.to_table && vc.column_name === fk.to_column && out.tables.get(vc.view_name)?.isView) {
+          addFk({ ...fk, to_table: vc.view_name, via_view: true });
+        }
       }
     }
 

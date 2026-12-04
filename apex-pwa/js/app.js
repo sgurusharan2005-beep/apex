@@ -19,7 +19,7 @@ import { renderChatDetailView } from './views/chat-detail.js';
 import { renderProfileView } from './views/profile.js';
 import { renderSportDiscoveryView } from './views/sport-discovery.js';
 import { showPostGameModal } from './views/post-game.js';
-import { renderTurfsPage } from './views/turf-booking.js';
+import { renderTurfsPage, renderTurfDetailPage } from './views/turf-booking.js';
 import { subscribeToUserNotifications, showNotificationToast, notificationTarget } from './services/notifications.js';
 import { renderAccountBanner } from './views/account-banner.js';
 import { showNotificationsPanel, refreshBadges } from './views/notifications-panel.js';
@@ -50,11 +50,25 @@ const routes = {
 /**
  * Router dispatcher
  */
+/** The top bar is position:fixed; keep --topbar-h equal to its real height
+ *  so the page (and sticky chat header) start right below it. */
+function trackTopbarHeight() {
+  const bar = document.querySelector('.topbar');
+  if (!bar) return;
+  const apply = () => document.documentElement.style.setProperty('--topbar-h', `${Math.ceil(bar.getBoundingClientRect().height)}px`);
+  apply();
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(apply).observe(bar);
+  else window.addEventListener('resize', apply);
+}
+trackTopbarHeight();
+
 function handleRoute() {
   const hash = window.location.hash.replace('#/', '').replace('#', '').split('?')[0].trim();
   const segments = hash.split('/');
   const baseRoute = segments[0];
   const container = document.getElementById('app-content') || $appContent;
+  // Lets CSS hide the floating "+" inside an open chat (it has its own input bar)
+  document.body.dataset.route = (baseRoute === 'chat' || baseRoute === 'messages') && segments[1] ? 'chat-detail' : (baseRoute || 'home');
 
   if (container) {
     if (baseRoute === 'sport') {
@@ -63,8 +77,10 @@ function handleRoute() {
     } else if (baseRoute === 'post-game') {
       renderHomeView(container);
       showPostGameModal({ onComplete: () => { window.location.hash = '#/'; } });
-    } else if (baseRoute === 'turfs') {
+    } else if (baseRoute === 'turfs' || baseRoute === 'partners') {
       renderTurfsPage(container);
+    } else if ((baseRoute === 'turf' || baseRoute === 'partner') && segments[1]) {
+      renderTurfDetailPage(container, segments[1]);
     } else if (baseRoute === 'recent-posts') {
       renderHomeView(container).then(() => {
         setTimeout(() => {
@@ -86,7 +102,7 @@ function handleRoute() {
   const navTabs = document.querySelectorAll('.nav-tab');
   navTabs.forEach((tab) => {
     const tabRoute = tab.getAttribute('data-route');
-    const isHomeContext = (tabRoute === '' && (baseRoute === '' || baseRoute === 'sport' || baseRoute === 'post-game' || baseRoute === 'recent-posts' || baseRoute === 'turfs'));
+    const isHomeContext = (tabRoute === '' && (baseRoute === '' || baseRoute === 'sport' || baseRoute === 'post-game' || baseRoute === 'recent-posts' || baseRoute === 'turfs' || baseRoute === 'turf' || baseRoute === 'partner' || baseRoute === 'partners'));
     const isChatContext = ((tabRoute === 'chat' || tabRoute === 'messages') && (baseRoute === 'chat' || baseRoute === 'messages'));
     const isExactMatch = (tabRoute !== '' && tabRoute === baseRoute);
     const isActive = isHomeContext || isChatContext || isExactMatch;
@@ -99,10 +115,11 @@ function handleRoute() {
   const dropdownItems = document.querySelectorAll('#desktop-dropdown .dropdown-item');
   dropdownItems.forEach((item) => {
     const itemRoute = item.getAttribute('data-route');
-    const isHomeContext = (itemRoute === '' && (baseRoute === '' || baseRoute === 'sport' || baseRoute === 'post-game'));
+    const isHomeContext = (itemRoute === '' && (baseRoute === '' || baseRoute === 'sport' || baseRoute === 'post-game' || baseRoute === 'recent-posts'));
+    const isTurfContext = (itemRoute === 'turfs' && (baseRoute === 'turfs' || baseRoute === 'turf' || baseRoute === 'partner' || baseRoute === 'partners'));
     const isChatContext = ((itemRoute === 'chat' || itemRoute === 'messages') && (baseRoute === 'chat' || baseRoute === 'messages'));
     const isExactMatch = (itemRoute !== '' && itemRoute === baseRoute);
-    item.classList.toggle('active', isHomeContext || isChatContext || isExactMatch);
+    item.classList.toggle('active', isHomeContext || isTurfContext || isChatContext || isExactMatch);
   });
 
   if (baseRoute !== 'recent-posts') {
@@ -245,6 +262,11 @@ function initDesktopNavigation() {
       showPostGameModal({ onComplete: () => handleRoute() });
     });
   }
+
+  // Phones: small "+" above the bottom nav
+  document.getElementById('btn-post-game')?.addEventListener('click', () => {
+    showPostGameModal({ onComplete: () => handleRoute() });
+  });
 }
 
 /**

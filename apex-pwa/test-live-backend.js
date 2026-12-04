@@ -66,7 +66,8 @@ async function waitFor(url, ms = 20000) {
 
 async function signInThroughUi(page, phone) {
   await page.goto(WEB);
-  await page.click('#btn-post-game');
+  // Phones get the floating + button, wider screens the header button (main's layout)
+  await page.click('#btn-post-game:visible, #btn-header-post:visible');
   await page.waitForSelector('.bottom-sheet.visible', { timeout: 5000 });
   await page.fill('#phone-input', phone);
   await page.click('#btn-send-otp');

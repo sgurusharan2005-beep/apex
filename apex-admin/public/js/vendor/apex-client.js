@@ -378,6 +378,15 @@ function createStorageApi(baseUrl, http) {
           });
           return { data: error ? null : { path: data.path, fullPath: data.Key, publicUrl: data.publicUrl }, error };
         },
+        /** Short-lived link to a private file you may read (same shape as supabase-js) */
+        async createSignedUrl(path, expiresIn = 300) {
+          const { data, error } = await http.request(`/v1/storage/object/sign/${encodeURIComponent(bucket)}/${enc(path)}`, {
+            method: 'POST',
+            body: { expiresIn },
+            authRequired: true
+          });
+          return { data: error ? null : { signedUrl: data.signedUrl }, error };
+        },
         getPublicUrl(path) {
           return { data: { publicUrl: `${baseUrl}/v1/storage/public/${encodeURIComponent(bucket)}/${enc(path)}` } };
         },

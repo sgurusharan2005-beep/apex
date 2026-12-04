@@ -1,8 +1,9 @@
 {
-  "outputDirectory": "apex-pwa",
-  "buildCommand": "",
+  "outputDirectory": "dist",
+  "buildCommand": "node apex-pwa/build-production.js",
   "headers": [
     { "source": "/sw.js", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] },
+    { "source": "/apex-partner/sw.js", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] },
     { "source": "/(.*)", "headers": [{ "key": "X-Content-Type-Options", "value": "nosniff" }] }
   ]
 }

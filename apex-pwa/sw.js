@@ -1,6 +1,6 @@
 // APEX Service Worker
 // Cache-first for offline app shell, network-first for dynamic requests with fallback to offline.html
-const CACHE_NAME = 'apex-shell-v17';
+const CACHE_NAME = 'apex-shell-v20';
 
 // Every module the app imports at boot must be listed, otherwise an offline
 // cold start fails. Demo-only modules (auth/demo-adapter.js, demo-seed.js) are
@@ -21,7 +21,6 @@ const APP_SHELL = [
   './assets/sports/tennis.gif',
   './assets/sports/pickleball.gif',
   './assets/sports/bowling.gif',
-  './assets/sports/squash.gif',
   './assets/sports/tabletennis.gif',
   './assets/sports/snooker.gif',
   './icons/favicon-32.png',
@@ -92,14 +91,19 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url);
 
-  // The admin console is a separate app. When both are served from one origin
-  // in local dev (npm run dev), never cache it or answer it with the player shell.
-  if (url.origin === location.origin && url.pathname.startsWith('/admin')) return;
+  // The admin console and partner portal are separate apps. When served from one origin,
+  // never cache them or answer them with the player shell.
+  // Resolve against the SW scope so this also works when hosted under a
+  // sub-path (e.g. GitHub Pages serves the app at /<repo>/).
+  const scopePath = new URL(self.registration.scope).pathname;
+  if (url.origin === location.origin && (
+    url.pathname.startsWith('/admin') || url.pathname.startsWith(scopePath + 'admin') ||
+    url.pathname.startsWith('/apex-partner') || url.pathname.startsWith(scopePath + 'apex-partner'))) return;
 
   // For app navigation requests (HTML pages)
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch(req).catch(() => {
+      fetch(req, { cache: 'no-cache' }).catch(() => {
         return caches.match('./index.html').then((match) => {
           return match || caches.match('./offline.html');
         });
@@ -108,10 +112,13 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Same-origin static assets: Network-first, fallback to cache
+  // Same-origin static assets: Network-first, fallback to cache.
+  // cache: 'no-cache' revalidates with the server every time, so a new
+  // deploy shows up on the next load instead of after the host's HTTP
+  // cache (10 min on GitHub Pages) expires.
   if (url.origin === location.origin) {
     event.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-cache' })
         .then((networkResponse) => {
           if (!networkResponse || networkResponse.status !== 200 || networkResponse.type !== 'basic') {
             return networkResponse;

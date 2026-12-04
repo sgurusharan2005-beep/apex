@@ -156,6 +156,7 @@ async function runTests() {
   await page.goto('http://127.0.0.1:8088/#/', { waitUntil: 'networkidle' });
   await page.waitForTimeout(600); // Allow splash screen auto-dismiss
 
+  if (consoleErrors.length) console.error('Console errors:', consoleErrors);
   assert(consoleErrors.length === 0, `A1: App loaded with zero console errors (errors count: ${consoleErrors.length})`);
 
   // B1: Guest opens app: home shows 6 sports and open posts section
@@ -174,7 +175,7 @@ async function runTests() {
   assert(containsRealUserLeaks, 'B2: Guest network responses contain no exposed user phone numbers or emails');
 
   // B4: Post a game opens login sheet for guests
-  await page.click('#btn-post-game');
+  await page.click('#btn-header-post');
   await page.waitForSelector('.bottom-sheet.visible', { timeout: 3000 });
   const sheetVisiblePost = await page.locator('.bottom-sheet.visible').isVisible();
   const backdropVisiblePost = await page.locator('.bottom-sheet-backdrop.visible').isVisible();

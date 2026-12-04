@@ -138,6 +138,18 @@ export function createApiAdapter(client, can) {
     upsertTurf: (turf, reason) => rpc('admin_upsert_turf', { p_turf: turf, p_reason: reason }),
     cancelBooking: (id, reason) => rpc('admin_cancel_booking', { p_booking_id: id, p_reason: reason }),
 
+    // ---------------- Venue partners (015_partner_portal.sql)
+    listPartners: ({ status = 'all', search = '', limit = 200, offset = 0 } = {}) =>
+      rpc('admin_list_partners', { p_status: status, p_search: search, p_limit: limit, p_offset: offset }, 'partners'),
+    getPartner: (id) => rpc('admin_get_partner', { p_partner_id: id }, 'partner'),
+    reviewPartner: (id, decision, reason) => rpc('admin_review_partner', { p_partner_id: id, p_decision: decision, p_reason: reason }),
+    async partnerDocUrl(path) {
+      // Private bucket: the API checks partners.read and returns a short-lived link
+      const { data, error } = await client.storage.from('partner-docs').createSignedUrl(path, 300);
+      if (error) throw new Error(error.message || String(error));
+      return data?.signedUrl || null;
+    },
+
     async broadcast({ title, body, sport, userIds }) {
       const res = await rpc('admin_broadcast', { p_title: title, p_body: body, p_sport: sport || null, p_user_ids: userIds || null });
       return res?.recipients ?? 0;
