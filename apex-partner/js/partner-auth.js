@@ -13,6 +13,7 @@ import { normalizePhoneNumber } from '../../apex-pwa/js/auth.js';
 import { BackendAuthAdapter } from '../../apex-pwa/js/auth/backend-adapter.js';
 import { DemoOtpAuthAdapter, DEMO_TEST_PHONE_NUMBERS } from '../../apex-pwa/js/auth/demo-adapter.js';
 import { getSportById } from '../../apex-pwa/js/sports.js';
+import { clearLocalPushSubscriptions } from '../../apex-pwa/js/services/web-push.js';
 
 export { normalizePhoneNumber };
 export const PARTNER_TEST_PHONE_NUMBERS = DEMO_TEST_PHONE_NUMBERS;
@@ -107,6 +108,11 @@ export async function verifyPartnerOtp(phone, token) {
 }
 
 export async function signOutPartner() {
+  try {
+    await clearLocalPushSubscriptions();
+  } catch (e) {
+    console.warn('[APEX Partner Auth] Push subscription cleanup warning:', e.message || e);
+  }
   await getPartnerAuthAdapter().signOut();
   activePartnerUser = null;
   activePartnerRecord = null;

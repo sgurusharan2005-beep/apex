@@ -19,7 +19,7 @@ try {
 }
 
 const c = createContainer(config);
-const { app, logger, hub, db, schemaCache } = c;
+const { app, logger, hub, db, schemaCache, push } = c;
 
 const server = app.listen(config.port, config.host, async () => {
   logger.info('apex-api listening', { port: config.port, env: config.env, sms: c.sms.name, storage: c.storage.name });
@@ -29,6 +29,12 @@ const server = app.listen(config.port, config.host, async () => {
     logger.error('could not read database schema (did you run `npm run migrate`?)', { err });
   }
   hub.start();
+  if (push.enabled) {
+    push.start();
+    logger.info('web push delivery enabled');
+  } else {
+    logger.warn('web push disabled; configure WEB_PUSH_PUBLIC_KEY, WEB_PUSH_PRIVATE_KEY and WEB_PUSH_SUBJECT');
+  }
   try {
     await c.payments.syncPlatformSettings();
     logger.info('payments', c.payments.publicConfig());
@@ -54,6 +60,7 @@ async function shutdown(signal) {
   logger.info('shutting down', { signal });
   server.close();
   await hub.stop();
+  await push.stop();
   await jobs.stop();
   // SSE streams never finish on their own: end idle keep-alive + stream sockets after a grace period
   setTimeout(() => sockets.forEach((s) => s.destroy()), 8_000).unref();

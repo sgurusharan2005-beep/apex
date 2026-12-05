@@ -200,7 +200,12 @@ async function confirmWithReason(page, reason = 'Automated admin test action', t
 
   try {
     console.log(`\n[1] Real stack: migrate ${dbName}, seed, start API + admin site`);
-    await run(process.execPath, ['scripts/migrate.js'], { DATABASE_URL: dbUrl, DATABASE_SSL: 'disable', JWT_SECRET: crypto.randomBytes(48).toString('base64url') }, 'migrate');
+    await run(process.execPath, ['scripts/migrate.js'], {
+      DATABASE_URL: dbUrl,
+      MIGRATION_DATABASE_URL: dbUrl,
+      DATABASE_SSL: 'disable',
+      JWT_SECRET: crypto.randomBytes(48).toString('base64url')
+    }, 'migrate');
     await db.connect();
     await seed(db);
     api = startServer(process.execPath, ['src/server.js'], {
@@ -271,7 +276,7 @@ async function confirmWithReason(page, reason = 'Automated admin test action', t
 
     console.log('\n[4] Every route renders from real data');
     const routes = ['dashboard', 'analytics', 'players', `players/${ID.asha}`, `players/${ID.asha}/sports`, `players/${ID.asha}/matches`, `players/${ID.asha}/notes`,
-      'sports', 'matchmaking/posts', 'matchmaking/requests', 'matchmaking/queue', 'matchmaking/settings', 'matches/all', 'matches/review',
+      'sports', 'matchmaking/posts', 'matchmaking/requests', 'matchmaking/queue', 'matchmaking/insights', 'matchmaking/settings', 'matches/all', 'matches/review',
       'ratings/leaderboard/badminton', 'ratings/history', 'ratings/corrections', 'ratings/integrity',
       'turfs/venues', 'turfs/bookings', 'turfs/utilisation', 'safety', 'safety/blocks', `safety/case/${ID.rep}`, 'communication',
       'payments', 'subscriptions', 'tournaments', 'marketing', 'support', 'audit', 'settings'];
@@ -289,6 +294,16 @@ async function confirmWithReason(page, reason = 'Automated admin test action', t
 
     console.log('\n[5] Actions change the real database, with audit rows');
     const audit = async (action) => (await db.query('SELECT count(*)::int AS n FROM public.admin_audit_logs WHERE action = $1', [action])).rows[0].n;
+
+    await go(page, `#/players/${ID.asha}`);
+    await page.click('[data-act=verify]');
+    await confirmWithReason(page, 'Profile reviewed by the APEX team');
+    const verification = (await db.query('SELECT is_verified, verified_at FROM public.profiles WHERE id = $1', [ID.asha])).rows[0];
+    check(verification.is_verified && Boolean(verification.verified_at), 'Admin verified the player in Postgres');
+    check((await audit('player.verify')) === 1, 'player verification was audited');
+    check((await db.query("SELECT count(*)::int AS n FROM public.notifications WHERE user_id = $1 AND data->>'kind' = 'verification' AND data->>'verified' = 'true'", [ID.asha])).rows[0].n === 1, 'player received the verification notification');
+    await page.waitForSelector('.profile-id h1 .badge-ok');
+    check(await page.isVisible('.profile-id h1 .badge-ok'), 'Admin profile shows the verified badge after the action');
 
     await go(page, `#/players/${ID.zoya}`);
     await page.click('[data-act=suspend]');

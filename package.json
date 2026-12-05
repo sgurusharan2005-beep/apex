@@ -14,6 +14,7 @@
     "test:daily": "node apex-pwa/test-daily-e2e.js",
     "test:partner": "node apex-pwa/test-partner-phase1.js && node apex-pwa/test-partner-phase2.js && node apex-pwa/test-partner-phase3.js && node apex-pwa/test-partner-phase4.js",
     "test:admin": "node apex-admin/test-admin-console.js",
+    "test:admin:insights": "node --test apex-admin/test-matchmaking-insights.mjs",
     "test:link": "node apex-admin/test-customer-link.js",
     "build": "node apex-pwa/build-production.js",
     "backend": "npm --prefix backend run dev",

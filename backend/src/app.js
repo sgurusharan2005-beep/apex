@@ -23,6 +23,8 @@ import { accountRoutes } from './modules/account/routes.js';
 import { createPaymentGateway } from './providers/payments.js';
 import { createPaymentService } from './modules/payments/service.js';
 import { paymentRoutes } from './modules/payments/routes.js';
+import { createPushService } from './modules/push/service.js';
+import { pushRoutes } from './modules/push/routes.js';
 import { requestId, accessLog, authenticate, limiter, notFoundHandler, errorHandler, wrap } from './middleware/index.js';
 
 /** Wire every dependency from config. Returns the app plus handles for lifecycle/tests. */
@@ -38,11 +40,12 @@ export function createContainer(config, overrides = {}) {
   const hub = createRealtimeHub({ config, logger });
   const gateway = overrides.gateway !== undefined ? overrides.gateway : createPaymentGateway(config.payments, { jwtSecret: config.jwt.secret });
   const payments = createPaymentService({ db, gateway, config, logger });
-  const deps = { config, logger, db, schemaCache, tokens, sms, storage, auth, data, hub, payments, gateway };
+  const push = createPushService({ db, config, logger, transport: overrides.pushTransport });
+  const deps = { config, logger, db, schemaCache, tokens, sms, storage, auth, data, hub, payments, push, gateway };
   return { ...deps, app: createApp(deps) };
 }
 
-export function createApp({ config, logger, db, tokens, auth, data, storage, hub, schemaCache, payments }) {
+export function createApp({ config, logger, db, tokens, auth, data, storage, hub, schemaCache, payments, push }) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.trustProxy);
@@ -86,6 +89,7 @@ export function createApp({ config, logger, db, tokens, auth, data, storage, hub
   // Webhooks need the raw body: mounted before the JSON parser (parses JSON itself for other routes)
   v1.use('/payments', paymentRoutes({ payments }));
   v1.use(express.json({ limit: '1mb' }));
+  v1.use('/push', pushRoutes({ db, push }));
   v1.use('/auth', authRoutes({ auth, db, config }));
   v1.use('/account', accountRoutes({ db, storage, logger }));
   v1.use('/', dataRoutes({ data }));

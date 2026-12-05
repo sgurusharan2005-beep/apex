@@ -227,7 +227,8 @@ async function initPartnerApp() {
       markAllRead: markAllPartnerNotificationsRead,
       resolveHash: resolvePartnerNotifHash,
       emptyMessage: 'Venue approval status and player booking updates will appear here.',
-      onRefresh: refreshPartnerBadges
+      onRefresh: refreshPartnerBadges,
+      pushApp: 'partner'
     });
   });
 

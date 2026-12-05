@@ -11,6 +11,7 @@ import { getApiClient, ensureSessionReady, queryWithRetry, mutateWithTimeout, re
 import { getAllSports } from './sports.js';
 import { BackendAuthAdapter } from './auth/backend-adapter.js';
 import { DemoOtpAuthAdapter, DEMO_TEST_PHONE_NUMBERS } from './auth/demo-adapter.js';
+import { clearLocalPushSubscriptions } from './services/web-push.js';
 
 // Pre-configured test phone numbers (active only in Demo mode)
 export const TEST_PHONE_NUMBERS = {
@@ -514,6 +515,11 @@ export async function switchPlayer() {
  */
 export async function signOut() {
   const adapter = getAuthAdapter();
+  try {
+    await clearLocalPushSubscriptions();
+  } catch (e) {
+    console.warn('[APEX Auth] Push subscription cleanup warning:', e.message || e);
+  }
   await adapter.signOut();
 
   activeUser = null;

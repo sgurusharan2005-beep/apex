@@ -15,6 +15,7 @@ Changing cloud means changing the **API's** env (`DATABASE_URL`, `STORAGE_DRIVER
 npm run dev          →  player http://localhost:8080/  +  admin http://localhost:8080/admin/
 npm run admin        →  admin alone on http://localhost:8081
 npm run test:admin   →  Playwright e2e on the REAL stack: fresh Postgres DB → API → admin site (needs TEST_PG_ADMIN_URL)
+npm run test:admin:insights → unit tests for matchmaking cohort metrics (no database required)
 npm run admin:sync   →  re-copy shared files after changing them in apex-pwa
 ```
 
@@ -99,7 +100,7 @@ Roles are defined in **both** `public/js/core/rbac.js` (UI) and the `admin_roles
 
 ## Modules
 
-**Live**, with real data and working actions: Dashboard · Analytics · Players (list + detail: verify, suspend, ban, warn, notes, rating correction) · Sports · Matchmaking (posts, requests, integrity queue, engine settings) · Matches (review queue, resolve or void, cancel) · Ratings (per-sport leaderboards, history, four-eyes corrections, suspicious-activity flags) · Turfs (venues CRUD, bookings, utilisation) · Reports & Safety (cases, notes, enforcement, blocks) · Announcements · Audit Log · Settings & Roles.
+**Live**, with real data and working actions: Dashboard · Analytics · Players (list + detail: verify, suspend, ban, warn, notes, rating correction) · Sports · Matchmaking (posts, requests, integrity queue, cohort insights, engine settings) · Matches (review queue, resolve or void, cancel) · Ratings (per-sport leaderboards, history, four-eyes corrections, suspicious-activity flags) · Turfs (venues CRUD, bookings, utilisation) · Reports & Safety (cases, notes, enforcement, blocks) · Announcements · Audit Log · Settings & Roles.
 
 **Payments** (live when the API has `PAYMENT_PROVIDER` set): collected / refunded / net revenue, every payment linked to its booking, refunds-due queue (also on the dashboard), and partial or full refunds through the gateway. Every refund is audited. Nothing here can mark a payment as paid.
 
@@ -107,6 +108,7 @@ Roles are defined in **both** `public/js/core/rbac.js` (UI) and the `admin_roles
 
 ### Known gaps (by design, stated in the UI)
 - Of the matchmaking settings, only *max open requests* and *request expiry* are enforced. The score weights, distance, rating tolerance and minimum score are stored for a future ranking engine. The player app is a post-and-request marketplace and doesn't rank opponents yet.
+- Matchmaking Insights uses post cohorts created in the selected 7/30/90-day window. It shows current request/match outcomes, response-time median, and operational aging queues; it is limited to the admin snapshot's 5,000-row cap and does not alter matching.
 - There is no realtime push to the admin console. It refreshes on focus, on navigation after 20 s, or with the reload button.
 - When a player disputes a result, the player app resets it to `none`. So the review queue shows results left in `pending_confirmation` for more than 48 hours.
 - Dashboards add up the numbers in the browser (up to 5,000 rows per table). Move to aggregate RPCs or materialised views as the data grows.

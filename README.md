@@ -13,6 +13,12 @@ npm start              # → http://localhost:8080/apex-pwa/ & http://localhost:
 
 No build step. Plain HTML/CSS/ES modules in `apex-pwa/` (Player App) and `apex-partner/` (Partner Portal).
 
+`npm start` runs the player and partner apps in demo mode by default. `npm run dev` serves Player, Partner, and Admin on one origin in demo mode. To connect all three to the same API and database, configure `backend/.env`, apply migrations, then run `npm run dev:live`:
+
+- Player: `http://localhost:8080/`
+- Partner: `http://localhost:8080/apex-partner/`
+- Admin: `http://localhost:8080/admin/`
+
 ## APEX Partner Portal (`apex-partner/`)
 
 Sports venue owners register, verify ownership, manage courts/pricing/photos, check players in by `APX-XXXXX` code (Pay at the venue), and block court availability in sync with the Player App:

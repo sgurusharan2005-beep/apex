@@ -51,9 +51,10 @@ const REQUIRED_TABLES = [
   'public.reports', 'public.blocked_users', 'public.rating_history', 'public.turfs', 'public.turf_bookings',
   'public.admin_users', 'public.admin_roles', 'public.admin_audit_logs', 'public.matching_settings',
   'public.payments', 'public.payment_events', 'public.payment_refunds', 'public.platform_settings',
+  'public.push_subscriptions', 'public.push_outbox',
   'storage.buckets', 'storage.objects', 'apex_auth.sessions', 'apex_auth.otp_challenges'
 ];
-const RLS_TABLES = ['public.profiles', 'public.reports', 'public.payments', 'public.payment_events', 'public.payment_refunds', 'public.admin_audit_logs', 'public.turf_bookings', 'storage.objects'];
+const RLS_TABLES = ['public.profiles', 'public.reports', 'public.payments', 'public.payment_events', 'public.payment_refunds', 'public.admin_audit_logs', 'public.turf_bookings', 'public.push_subscriptions', 'public.push_outbox', 'storage.objects'];
 const REQUIRED_FUNCTIONS = [
   'public.rpc_book_turf(text,text,date,integer)', 'public.rpc_accept_match_request(uuid)', 'public.rpc_confirm_match_result(uuid)',
   'public.rpc_notify(uuid,text,text,text,jsonb)', 'public.admin_whoami()', 'public.apex_delete_my_account(text)',
@@ -83,9 +84,11 @@ async function main() {
     return;
   }
   try {
-    const v = (await client.query("SELECT current_setting('server_version') AS v, current_user AS u, (SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()) AS ssl")).rows[0];
-    ok('database', `connected to ${maskUrl(config.db.url)} · Postgres ${v.v} · user ${v.u} · TLS ${v.ssl ? 'on' : 'off'}`);
-    if (config.isProd && !v.ssl && !/localhost|127\.0\.0\.1|\/cloudsql\//.test(config.db.url)) bad('database', 'TLS is off for a remote production database (set DATABASE_SSL=require or verify-full)');
+    const v = (await client.query("SELECT current_setting('server_version') AS v, current_user AS u")).rows[0];
+    // Check the client-to-endpoint socket; pg_stat_ssl can describe the pooler's upstream connection instead.
+    const tls = client.connection.stream.encrypted === true;
+    ok('database', `connected to ${maskUrl(config.db.url)} · Postgres ${v.v} · user ${v.u} · TLS ${tls ? 'on' : 'off'}`);
+    if (config.isProd && !tls && !/localhost|127\.0\.0\.1|\/cloudsql\//.test(config.db.url)) bad('database', 'TLS is off for a remote production database (set DATABASE_SSL=require or verify-full)');
 
     // ----------------------------------------------------------- migrations
     const files = fs.readdirSync(MIGRATIONS).filter((f) => /^\d{3}_[\w-]+\.sql$/.test(f)).sort();
@@ -163,6 +166,8 @@ async function main() {
     if (['console', 'memory'].includes(sms)) warn('sms', `${sms}: codes are printed, not sent (development only)`);
     else ok('sms', `${sms} configured`);
     if (config.otp.fixedCode) warn('sms', 'OTP_FIXED_CODE is set: every login accepts the same code (development only)');
+    if (config.webPush.enabled) ok('push', 'VAPID configured; the API worker delivers queued notifications');
+    else warn('push', 'disabled: configure WEB_PUSH_PUBLIC_KEY, WEB_PUSH_PRIVATE_KEY and WEB_PUSH_SUBJECT for closed-app delivery');
 
     const p = config.payments;
     if (!p.enabled) ok('payments', 'off (pay at venue)');

@@ -5,6 +5,7 @@
  *   npm run dev:live
  *     API          http://localhost:4000         (backend/, config from backend/.env)
  *     Player app   http://localhost:8080/        (live mode: talks to the API)
+ *     Partner      http://localhost:8080/apex-partner/ (same API, same database)
  *     Admin        http://localhost:8080/admin/  (same API, same database)
  *
  * Run `npm run doctor` in backend/ first if anything fails to start. Ctrl+C stops both.
@@ -45,5 +46,5 @@ const start = (name, args, opts) => {
 
 start('api', ['src/server.js'], { cwd: BACKEND, env: { ...process.env, PORT: String(apiPort), PUBLIC_API_URL: apiUrl, CORS_ORIGINS: cors } });
 start('web', ['dev-server.js'], { cwd: ROOT, env: { ...process.env, PORT: String(webPort), APEX_API_URL: apiUrl } });
-console.log(`\nAPEX live stack\n  API     ${apiUrl}\n  Player  http://localhost:${webPort}/\n  Admin   http://localhost:${webPort}/admin/\n`);
+console.log(`\nAPEX live stack\n  API     ${apiUrl}\n  Player  http://localhost:${webPort}/\n  Partner http://localhost:${webPort}/apex-partner/\n  Admin   http://localhost:${webPort}/admin/\n`);
 process.on('SIGINT', () => procs.forEach((p) => p.kill()));

@@ -16,6 +16,7 @@
     "admin:create": "node scripts/create-admin.js",
     "test": "node --test --test-concurrency=1 \"test/**/*.test.js\"",
     "jobs": "node scripts/run-jobs.js",
+    "push:worker": "node scripts/run-push-worker.js",
     "doctor": "node scripts/doctor.js",
     "storage:copy": "node scripts/copy-storage.js"
   },
@@ -29,6 +30,7 @@
     "helmet": "^8.0.0",
     "jose": "^5.9.6",
     "pg": "^8.13.1",
+    "web-push": "^4.0.0",
     "zod": "^3.24.1"
   },
   "optionalDependencies": {

@@ -35,6 +35,7 @@ For local OTP testing set `OTP_FIXED_CODE=123456`, or read the code from the con
 | RPCs | `POST /v1/rpc/:fn`: only `rpc_*` / `admin_*` functions, resolved from the catalog | A new RPC needs no backend code |
 | Auth | Phone OTP (players), email + password (admins, bcrypt), 15-min JWTs, rotating refresh tokens with reuse detection | Identities in `auth.users`, the same columns as Supabase |
 | Realtime | Triggers → `pg_notify` → each API instance `LISTEN`s → Server-Sent Events, routed by audience (participants only) | No replication slot, no Redis, scales horizontally |
+| Closed-app notifications | Notification trigger → durable push outbox → API workers claim deliveries with `SKIP LOCKED` → VAPID Web Push | Browser push services; no Firebase account or vendor SDK |
 | Storage | Upload permission = the RLS policies on `storage.objects`; bytes go to the driver | One S3-protocol driver covers AWS, GCP and Supabase |
 | Schema | `db/migrations/` (`npm run migrate`): advisory-locked, checksummed, one transaction per file | `000_platform_compat.sql` recreates the Supabase-only bits on vanilla Postgres |
 
@@ -52,6 +53,8 @@ For local OTP testing set `OTP_FIXED_CODE=123456`, or read the code from the con
 | PUT/DELETE | `/v1/storage/object/:bucket/<path>` | upload / delete (images and PDFs only) |
 | GET | `/v1/storage/public/:bucket/<path>` | public file |
 | GET | `/v1/realtime` | SSE change stream |
+| GET | `/v1/push/public-key` | public VAPID key and feature availability |
+| POST/DELETE | `/v1/push/subscriptions` | authenticated, user-consented browser subscription |
 | POST | `/v1/account/delete` `{confirm: "DELETE"}` | delete the signed-in player's account (see below) |
 | GET | `/v1/payments/config` | public: is online payment on, gateway, public key |
 | POST | `/v1/payments/checkout` `{booking_id}` | start/resume checkout for a held booking |
@@ -88,14 +91,27 @@ npm run doctor -- --env-file env/aws.env     # another environment
 It verifies:
 - the config is valid, and the database is reachable (with TLS where required);
 - every migration is applied and none was edited afterwards;
-- the 24 required tables, key functions, API roles and RLS are in place, and the `avatars` bucket row exists;
+- the required tables, key functions, API roles and RLS are in place, and the `avatars` bucket row exists;
 - storage works, with a real write → read → delete on the configured driver;
 - there is a Super Admin;
 - SMS and payments are ready. It also prints the webhook URL to register.
 
 Exit code 1 means something must be fixed.
 
-**Run the whole stack locally (connected):** `npm run dev:live` at the repo root. The API runs on :4000, the player app on :8080, the admin on :8080/admin/. The dev server hands both apps the API URL; the committed `env.js` files stay empty.
+## Background push notifications
+
+The Player and Partner apps can receive notification alerts after their page is closed. This is separate from SSE, which only reaches open clients.
+
+1. Apply migrations with `npm run migrate` (migration `017_web_push.sql` creates the private subscription table and durable delivery outbox).
+2. Generate one VAPID key pair from `backend/` with `node --input-type=module -e "import { generateVAPIDKeys } from 'web-push'; console.log(JSON.stringify(generateVAPIDKeys()))"`. Set `WEB_PUSH_PUBLIC_KEY`, `WEB_PUSH_PRIVATE_KEY`, and `WEB_PUSH_SUBJECT` on the API/worker. Keep the private key in the deployment secret manager; use the **same pair on every instance**. `npm run doctor` reports whether VAPID is configured.
+3. Serve the app over HTTPS (localhost is also a secure context for development). A signed-in user opens the notification inbox and explicitly chooses **Enable**; the browser permission prompt is never automatic.
+4. Every inserted database notification is queued for subscriptions that existed at insert time. The API can deliver from its in-process worker, or run a dedicated process with `npm run push:worker`; `SKIP LOCKED` prevents multiple workers from claiming the same row. Use a continuously running worker on scale-to-zero deployments. Expired browser subscriptions are removed automatically.
+
+The browser must support Web Push and grant notification permission. On iOS/iPadOS, Web Push requires iOS/iPadOS 16.4 or newer and the app added to the Home Screen. Notifications are delivered by the browser/OS push service; they may be delayed by device power or network settings. Foreground clients continue to use SSE, and the service worker suppresses a duplicate system alert while its app window is visible.
+
+The backend exposes only the public VAPID key. It validates browser subscription endpoints, keeps subscription credentials private from API roles, and deletes the current device's subscriptions when the user signs out.
+
+**Run the whole stack locally (connected):** `npm run dev:live` at the repo root. The API runs on :4000, the Player app on :8080, the Partner Portal on :8080/apex-partner/, and the Admin console on :8080/admin/. The dev server hands all three apps the same API URL; the committed `env.js` files stay empty.
 
 ## Deploying
 
@@ -107,10 +123,11 @@ DATABASE_URL=postgres://postgres.<ref>:<pw>@aws-0-<region>.pooler.supabase.com:5
 DATABASE_SSL=require
 STORAGE_DRIVER=s3  S3_ENDPOINT=https://<ref>.supabase.co/storage/v1/s3  S3_FORCE_PATH_STYLE=true  S3_BUCKET=avatars-bucket  S3_ACCESS_KEY_ID/S3_SECRET_ACCESS_KEY=<Supabase S3 keys>
 ```
-If you already ran the SQL by hand in the Supabase SQL editor, mark it as applied once with `npm run migrate -- --baseline 007`, then `npm run migrate` applies 008–010.
+If you already ran the core SQL by hand in the Supabase SQL editor, mark migrations 000–007 as applied with `npm run migrate -- --baseline 007`, then run `npm run migrate` to apply the remaining migrations.
 
 ### AWS
 - **Compute:** ECS Fargate, App Runner or EKS, behind an ALB. Health check: `/health/ready`.
+- **Push:** Keep the API worker enabled, or run `npm run push:worker` as a separate ECS service with the same database and VAPID secrets.
 - **Database:** RDS / Aurora PostgreSQL. `DATABASE_SSL=verify-full`, `DATABASE_SSL_CA=<rds-global-bundle.pem>`.
 - **Files:** `STORAGE_DRIVER=s3`, `S3_BUCKET`, `S3_REGION`. Leave the keys empty to use the task's IAM role. `STORAGE_PUBLIC_URL=<CloudFront URL>` is optional.
 - **SMS:** `SMS_PROVIDER=sns` with `AWS_REGION`, or Twilio/MSG91.
@@ -118,6 +135,7 @@ If you already ran the SQL by hand in the Supabase SQL editor, mark it as applie
 
 ### GCP
 - **Compute:** Cloud Run (enable "CPU always allocated" for realtime streams) or GKE.
+- **Push:** For scale-to-zero Cloud Run APIs, deploy `npm run push:worker` as a long-lived GKE worker (or keep a Cloud Run instance active with CPU always allocated).
 - **Database:** Cloud SQL Postgres. `DATABASE_URL=postgres://apex_app:<pw>@/apex?host=/cloudsql/<project>:<region>:<instance>`.
 - **Files:** Cloud Storage through its S3-compatible API: `STORAGE_DRIVER=s3`, `S3_ENDPOINT=https://storage.googleapis.com`, `S3_REGION=auto`, plus HMAC keys.
 - **Secrets:** Secret Manager → env vars.
@@ -145,7 +163,7 @@ Accounts, passwords, ratings and files all move. The apps don't change.
 6. **Check, then switch:**
    - `npm run doctor -- --env-file env/aws.env` must say **Ready**.
    - Deploy the API with the AWS env and point the `api.` DNS name at it.
-   - The player app and the admin console keep the same `apiUrl`, so no frontend deploy is needed.
+   - The Player app, Partner Portal, and Admin console keep the same `apiUrl`, so no frontend code change is needed.
 7. **Payments:** register the gateway webhook URL again if the API's host name changed.
 
 ## Account deletion

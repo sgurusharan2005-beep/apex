@@ -1,6 +1,6 @@
 // APEX Service Worker
 // Cache-first for offline app shell, network-first for dynamic requests with fallback to offline.html
-const CACHE_NAME = 'apex-shell-v20';
+const CACHE_NAME = 'apex-shell-v21';
 
 // Every module the app imports at boot must be listed, otherwise an offline
 // cold start fails. Demo-only modules (auth/demo-adapter.js, demo-seed.js) are
@@ -41,6 +41,7 @@ const APP_SHELL = [
   './js/services/posts.js',
   './js/services/elo.js',
   './js/services/notifications.js',
+  './js/services/web-push.js',
   './js/services/matches.js',
   './js/services/chat.js',
   './js/services/safety.js',
@@ -83,6 +84,53 @@ self.addEventListener('activate', (event) => {
       );
     }).then(() => self.clients.claim())
   );
+});
+
+self.addEventListener('push', (event) => {
+  event.waitUntil((async () => {
+    let payload = {};
+    try {
+      payload = event.data?.json() || {};
+    } catch {
+      payload = { body: event.data?.text() || '' };
+    }
+
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (windows.some((client) =>
+      client.url.startsWith(self.registration.scope) && client.visibilityState === 'visible'
+    )) return;
+
+    const title = String(payload.title || 'APEX').slice(0, 120);
+    const icon = new URL('./icons/icon-192.png', self.registration.scope).href;
+    await self.registration.showNotification(title, {
+      body: String(payload.body || '').slice(0, 300),
+      icon,
+      badge: icon,
+      tag: payload.id ? `apex-${payload.id}` : undefined,
+      data: { url: payload.url || './' }
+    });
+  })());
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const scope = new URL(self.registration.scope);
+    let target = new URL(event.notification.data?.url || './', scope);
+    if (target.origin !== scope.origin || !target.pathname.startsWith(scope.pathname)) target = new URL('./', scope);
+
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const client = windows.find((item) => item.url.startsWith(scope.href));
+    if (client && typeof client.navigate === 'function') {
+      try {
+        await client.navigate(target.href);
+      } catch {
+        // Opening a fresh window is the fallback for browsers without navigate support.
+      }
+      return client.focus();
+    }
+    return self.clients.openWindow(target.href);
+  })());
 });
 
 self.addEventListener('fetch', (event) => {

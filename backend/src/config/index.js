@@ -83,6 +83,11 @@ const schema = z
     MSG91_TEMPLATE_ID: str(''),
     AWS_REGION: str(''),
 
+    // ---------------------------------------------------------------- web push
+    WEB_PUSH_PUBLIC_KEY: str(''),
+    WEB_PUSH_PRIVATE_KEY: str(''),
+    WEB_PUSH_SUBJECT: str(''),
+
     // ---------------------------------------------------------------- storage
     /** local = disk (dev / single VM). s3 = any S3-compatible store: AWS S3, GCS (HMAC interop), Cloudflare R2, MinIO, Supabase Storage S3 */
     STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),
@@ -165,6 +170,18 @@ const schema = z
       fail('SMS_PROVIDER', 'msg91 needs MSG91_AUTH_KEY and MSG91_TEMPLATE_ID');
     }
     if (c.SMS_PROVIDER === 'sns' && !c.AWS_REGION) fail('AWS_REGION', 'required for SMS_PROVIDER=sns');
+    const hasWebPushPublicKey = Boolean(c.WEB_PUSH_PUBLIC_KEY);
+    const hasWebPushPrivateKey = Boolean(c.WEB_PUSH_PRIVATE_KEY);
+    if (hasWebPushPublicKey !== hasWebPushPrivateKey) {
+      fail('WEB_PUSH_PUBLIC_KEY', 'WEB_PUSH_PUBLIC_KEY and WEB_PUSH_PRIVATE_KEY must be configured together');
+    }
+    if (hasWebPushPublicKey) {
+      if (!/^[A-Za-z0-9_-]{80,100}$/.test(c.WEB_PUSH_PUBLIC_KEY)) fail('WEB_PUSH_PUBLIC_KEY', 'must be a base64url VAPID public key');
+      if (!/^[A-Za-z0-9_-]{40,60}$/.test(c.WEB_PUSH_PRIVATE_KEY)) fail('WEB_PUSH_PRIVATE_KEY', 'must be a base64url VAPID private key');
+      if (!/^(mailto:[^\s@]+@[^\s@]+|https:\/\/\S+)$/i.test(c.WEB_PUSH_SUBJECT)) {
+        fail('WEB_PUSH_SUBJECT', 'set a mailto: contact or HTTPS URL for VAPID');
+      }
+    }
     const bucketMap = parseBucketMap(c.S3_BUCKET_MAP);
     if (bucketMap === null) fail('S3_BUCKET_MAP', 'use app:physical pairs, e.g. avatars:apex-prod-avatars,documents:apex-prod-docs');
     if (c.STORAGE_DRIVER === 's3' && !c.S3_BUCKET && !(bucketMap && Object.keys(bucketMap).length)) {
@@ -268,6 +285,12 @@ function load(env = process.env) {
       twilio: { accountSid: c.TWILIO_ACCOUNT_SID, authToken: c.TWILIO_AUTH_TOKEN, from: c.TWILIO_FROM, messagingServiceSid: c.TWILIO_MESSAGING_SERVICE_SID },
       msg91: { authKey: c.MSG91_AUTH_KEY, templateId: c.MSG91_TEMPLATE_ID },
       sns: { region: c.AWS_REGION }
+    },
+    webPush: {
+      enabled: Boolean(c.WEB_PUSH_PUBLIC_KEY && c.WEB_PUSH_PRIVATE_KEY),
+      publicKey: c.WEB_PUSH_PUBLIC_KEY,
+      privateKey: c.WEB_PUSH_PRIVATE_KEY,
+      subject: c.WEB_PUSH_SUBJECT
     },
     storage: {
       driver: c.STORAGE_DRIVER,

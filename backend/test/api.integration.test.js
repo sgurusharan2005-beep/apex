@@ -12,6 +12,8 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
+import { randomBytes, randomUUID } from 'node:crypto';
+import * as webPush from 'web-push';
 import { loadConfig } from '../src/config/index.js';
 import { createContainer } from '../src/app.js';
 import { createLogger } from '../src/lib/logger.js';
@@ -23,6 +25,7 @@ let c;
 let server;
 let base;
 const storageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'apex-storage-'));
+const vapidKeys = webPush.generateVAPIDKeys();
 
 const rnd = () => String(Math.floor(Math.random() * 1e8)).padStart(8, '0');
 const phone = () => `+9196${rnd()}`;
@@ -114,6 +117,9 @@ before(async () => {
     REFRESH_REUSE_GRACE_SECONDS: '0',
     RATE_LIMIT_MAX: '100000',
     AUTH_RATE_LIMIT_MAX: '100000',
+    WEB_PUSH_PUBLIC_KEY: vapidKeys.publicKey,
+    WEB_PUSH_PRIVATE_KEY: vapidKeys.privateKey,
+    WEB_PUSH_SUBJECT: 'mailto:tests@example.com',
     LOG_LEVEL: 'error'
   });
   c = createContainer(config, { logger: createLogger('error') });
@@ -139,6 +145,58 @@ test('health endpoints', { skip }, async () => {
   const ready = await api('/health/ready');
   assert.equal(ready.status, 200);
   assert.equal(ready.json.checks.database, 'ok');
+});
+
+test('Web Push subscriptions are authenticated, scoped, and queued by notification inserts', { skip }, async () => {
+  const A = await signIn();
+  const B = await signIn();
+  const endpoint = `https://fcm.googleapis.com/fcm/send/${randomUUID()}`;
+  const subscription = {
+    app: 'player',
+    endpoint,
+    p256dh: randomBytes(65).toString('base64url'),
+    auth: randomBytes(16).toString('base64url')
+  };
+
+  const publicConfig = await api('/v1/push/public-key');
+  assert.equal(publicConfig.status, 200);
+  assert.equal(publicConfig.json.enabled, true);
+  assert.equal(publicConfig.json.publicKey, vapidKeys.publicKey);
+  assert.equal((await api('/v1/push/subscriptions', { method: 'POST', body: subscription })).status, 401);
+  assert.equal((await api('/v1/push/subscriptions', { method: 'POST', token: A.access_token, body: { ...subscription, endpoint: 'https://example.com/push' } })).status, 400);
+  assert.equal((await api('/v1/push/subscriptions', { method: 'POST', token: A.access_token, body: subscription })).status, 200);
+  const stolen = await api('/v1/push/subscriptions', {
+    method: 'POST',
+    token: B.access_token,
+    body: { ...subscription, p256dh: randomBytes(65).toString('base64url') }
+  });
+  assert.equal(stolen.status, 409);
+  assert.equal(stolen.json.error.code, 'PUSH_SUBSCRIPTION_IN_USE');
+
+  const notification = (await c.db.query(
+    `INSERT INTO public.notifications (user_id, type, title, body, data)
+     VALUES ($1, 'new_request', 'A new request', 'Someone wants to play.', '{}'::jsonb)
+     RETURNING id`,
+    [A.user.id]
+  )).rows[0];
+  const queued = await c.db.query(
+    'SELECT count(*)::int AS count FROM public.push_outbox WHERE notification_id = $1',
+    [notification.id]
+  );
+  assert.equal(queued.rows[0].count, 1);
+
+  assert.equal((await api('/v1/push/subscriptions', { method: 'DELETE', token: B.access_token, body: { endpoint } })).status, 204);
+  const stillOwned = await c.db.query('SELECT count(*)::int AS count FROM public.push_subscriptions WHERE endpoint = $1', [endpoint]);
+  assert.equal(stillOwned.rows[0].count, 1);
+
+  assert.equal((await api('/v1/push/subscriptions', { method: 'DELETE', token: A.access_token, body: { endpoint } })).status, 204);
+  const removed = await c.db.query(
+    `SELECT
+       (SELECT count(*)::int FROM public.push_subscriptions WHERE endpoint = $1) AS subscriptions,
+       (SELECT count(*)::int FROM public.push_outbox WHERE notification_id = $2) AS deliveries`,
+    [endpoint, notification.id]
+  );
+  assert.deepEqual(removed.rows[0], { subscriptions: 0, deliveries: 0 });
 });
 
 test('OTP sign-in creates the identity and its profile row', { skip }, async () => {
@@ -374,6 +432,71 @@ test('admin password login + admin RPCs + admin RLS reads', { skip }, async () =
   const players = await rpc(s.json.access_token, 'admin_list_profiles', { p_limit: 10 });
   assert.equal(players.status, 200, players.text);
   assert.ok(Array.isArray(players.json.data));
+});
+
+test('registered player can be verified by an admin and sees the decision', { skip }, async () => {
+  const player = await signIn();
+  const profileBefore = await q(player.access_token, {
+    table: 'profiles',
+    select: 'id, is_verified',
+    filters: [{ column: 'id', op: 'eq', value: player.user.id }]
+  });
+  assert.equal(profileBefore.status, 200, profileBefore.text);
+  assert.equal(profileBefore.json.data[0].is_verified, false);
+
+  const email = `verifier-${rnd()}@test.apex`;
+  const { id } = await c.auth.upsertPasswordUser(email, 'correct horse battery');
+  await c.db.query(
+    `INSERT INTO public.admin_users (user_id, email, full_name, role_id)
+     VALUES ($1, $2, 'Verification Admin', 'super_admin')`,
+    [id, email]
+  );
+  const admin = await api('/v1/auth/token', {
+    method: 'POST',
+    body: { grant_type: 'password', email, password: 'correct horse battery' }
+  });
+  assert.equal(admin.status, 200, admin.text);
+
+  const playerDenied = await rpc(player.access_token, 'admin_set_player_verified', {
+    p_user_id: player.user.id,
+    p_verified: true,
+    p_reason: 'player cannot verify self'
+  });
+  assert.notEqual(playerDenied.status, 200, 'a player cannot call the admin verification RPC');
+
+  const shortReason = await rpc(admin.json.access_token, 'admin_set_player_verified', {
+    p_user_id: player.user.id,
+    p_verified: true,
+    p_reason: 'no'
+  });
+  assert.notEqual(shortReason.status, 200, 'verification requires an audit reason');
+
+  const verified = await rpc(admin.json.access_token, 'admin_set_player_verified', {
+    p_user_id: player.user.id,
+    p_verified: true,
+    p_reason: 'Profile reviewed by the APEX team'
+  });
+  assert.equal(verified.status, 200, verified.text);
+
+  const profileAfter = await q(player.access_token, {
+    table: 'profiles',
+    select: 'id, is_verified, verified_at',
+    filters: [{ column: 'id', op: 'eq', value: player.user.id }]
+  });
+  assert.equal(profileAfter.status, 200, profileAfter.text);
+  assert.equal(profileAfter.json.data[0].is_verified, true);
+  assert.ok(profileAfter.json.data[0].verified_at, 'verification timestamp is visible to the player');
+
+  const notice = await q(player.access_token, {
+    table: 'notifications',
+    select: 'type, title, data',
+    filters: [
+      { column: 'user_id', op: 'eq', value: player.user.id },
+      { column: 'type', op: 'eq', value: 'account_notice' }
+    ]
+  });
+  assert.equal(notice.status, 200, notice.text);
+  assert.ok(notice.json.data.some((row) => row.data?.kind === 'verification' && row.data?.verified === true));
 });
 
 test('PostgREST-style aliased + hinted embeds used by the app', { skip }, async () => {
