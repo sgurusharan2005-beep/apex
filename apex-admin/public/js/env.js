@@ -10,5 +10,5 @@
  * Required: the console has no demo mode and shows a setup screen until it is set.
  */
 window.APEX_CONFIG = window.APEX_CONFIG || {
-  apiUrl: 'https://apex-vmqc.onrender.com'
+  apiUrl: ''
 };

@@ -10,9 +10,9 @@
  * - X6: Safety Reminder Component
  */
 
-import { syncMatchToLocal } from './matches.js';
-import { getApiClient, mutateWithTimeout } from '../db.js';
-import { getCurrentUser, signOut } from '../auth.js';
+import { syncMatchToLocal, cancelMatchCloud } from './matches.js';
+import { getApiClient, getSupabase, mutateWithTimeout } from '../db.js';
+import { getCurrentUser, signOut, isDemoMode } from '../auth.js';
 import { createNotification } from './notifications.js';
 
 const LOCAL_BLOCKED_KEY = 'apex_local_blocked_users';
@@ -152,6 +152,13 @@ export async function reportUser({ targetUserId, reason, details = '' }) {
 export async function unmatch(matchId, reason = 'Unmatched by player') {
   const user = await getCurrentUser();
   if (!user) throw new Error('Must be signed in to unmatch.');
+
+  // Cloud: one database function checks and cancels; the opponent is notified
+  // by the database. Throws if the match could not be cancelled.
+  if (getSupabase() && !isDemoMode()) {
+    await cancelMatchCloud(matchId, reason);
+    return { success: true, matchId, status: 'cancelled' };
+  }
 
   // Update match status to cancelled
   await syncMatchToLocal(matchId);

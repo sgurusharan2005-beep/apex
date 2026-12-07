@@ -218,6 +218,7 @@ export async function getCurrentProfile(forceRefresh = false) {
         table: 'profiles',
         queryName: `getProfile_${user.id}`,
         cacheKey: `profile:${user.id}`,
+        ttlMs: forceRefresh ? 0 : 25000,
         queryFn: (client) =>
           client
             .from('profiles')
@@ -340,9 +341,24 @@ export async function saveProfileStep(updates) {
     phone: user.phone || current.phone || ''
   };
 
-  // Re-seed ratings if experience changed
+  // Seed ratings for newly added sports while preserving existing/earned Elo
   if (updates.sports_experience) {
-    merged.sports_ratings = seedRatingsFromExperience(updates.sports_experience);
+    const seeded = seedRatingsFromExperience(updates.sports_experience);
+    const prevExpList = Array.isArray(current.sports_experience) ? current.sports_experience : [];
+    const prevRatings = current.sports_ratings || {};
+    const prevSeeded = seedRatingsFromExperience(prevExpList);
+    for (const entry of updates.sports_experience) {
+      const sp = entry?.sport;
+      if (!sp) continue;
+      const prevEntry = prevExpList.find((e) => e.sport === sp);
+      const existingRating = Number(prevRatings[sp]);
+      const unchanged = prevEntry && prevEntry.level === entry.level && prevEntry.years === entry.years;
+      const hasEarnedDelta = Number.isFinite(existingRating) && existingRating !== Number(prevSeeded[sp]);
+      if (Number.isFinite(existingRating) && (unchanged || hasEarnedDelta)) {
+        seeded[sp] = existingRating;
+      }
+    }
+    merged.sports_ratings = seeded;
   }
 
   merged.completion_percentage = calculateProfileCompletion(merged);
@@ -353,6 +369,7 @@ export async function saveProfileStep(updates) {
       const { error } = await mutateWithTimeout({
         table: 'profiles',
         mutationName: `saveProfileStep_${user.id}`,
+        cacheKeyToInvalidate: `profile:${user.id}`,
         mutateFn: (client) =>
           client.from('profiles').upsert({
             id: user.id,
@@ -376,6 +393,7 @@ export async function saveProfileStep(updates) {
   }
 
   // Persist locally as cache
+  clearMemoryCache('profile:');
   localStorage.setItem(`apex_profile_${user.id}`, JSON.stringify(merged));
   activeProfile = merged;
   notifyAuthChange(user, merged);

@@ -179,9 +179,13 @@ export async function renderProfileView(container) {
       ` : ''}
 
       <!-- Sports & Separate Elo Ratings -->
-      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--space-xs);">
+      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--space-xs); gap: 8px;">
         <span class="label-upper">SPORT RATINGS · 1V1 ELO</span>
-        <span class="text-muted" style="font-size: 0.75rem;">Win / Loss Record</span>
+        ${!isGuest ? `
+          <button id="btn-profile-edit-sports" type="button" class="link-btn" style="font-size: 0.78rem; font-weight: 600;">
+            + Add / edit sports
+          </button>
+        ` : `<span class="text-muted" style="font-size: 0.75rem;">Win / Loss Record</span>`}
       </div>
 
       <div class="card" style="padding: var(--space-sm); display: flex; flex-direction: column; gap: 8px;">
@@ -299,6 +303,13 @@ export async function renderProfileView(container) {
 
   container.querySelector('#btn-profile-edit')?.addEventListener('click', () => {
     showProfileSetup({
+      onComplete: () => renderProfileView(container)
+    });
+  });
+
+  container.querySelector('#btn-profile-edit-sports')?.addEventListener('click', () => {
+    showProfileSetup({
+      initialStep: 2,
       onComplete: () => renderProfileView(container)
     });
   });

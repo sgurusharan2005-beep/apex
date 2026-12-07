@@ -159,6 +159,7 @@ export async function getUserNotifications(limit = 20) {
       table: 'notifications',
       queryName: 'getUserNotifications',
       cacheKey: `notifs:${user.id}:${limit}`,
+      ttlMs: 3000,
       queryFn: async (client) => {
         return client
           .from('notifications')
@@ -259,6 +260,9 @@ export function subscribeToUserNotifications(userId, onNotification) {
     onEvent: (payload) => {
       if (payload.eventType === 'INSERT') {
         const notif = payload.new;
+        clearMemoryCache('notifs:');
+        clearMemoryCache('requests:');
+        clearMemoryCache('matches:');
         showNotificationToast({
           title: notif.title,
           body: notif.body,
@@ -270,6 +274,10 @@ export function subscribeToUserNotifications(userId, onNotification) {
           onNotification(notif);
         }
       }
+    },
+    onReconnect: () => {
+      clearMemoryCache('notifs:');
+      if (typeof onNotification === 'function') onNotification(null);
     }
   });
 }

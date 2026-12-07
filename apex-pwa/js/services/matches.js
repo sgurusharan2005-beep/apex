@@ -9,9 +9,20 @@
  * - In-app notification triggers
  */
 
-import { queryWithRetry, mutateWithTimeout, getApiClient } from '../db.js';
+import {
+  queryWithRetry,
+  mutateWithTimeout,
+  getSupabase,
+  getApiClient,
+  clearMemoryCache,
+  callRpcStrict,
+  friendlyDbMessage,
+  isDuplicateKeyError,
+  isRetryableDbError
+} from '../db.js';
 import { getCurrentUser, getCurrentProfile, isDemoMode, calculateProfileCompletion, getLocalProfileById, applyConfirmedRating } from '../auth.js';
 import { calculateEloChange } from './elo.js';
+import { newMessageId as newUuid } from './chat-store.js';
 import { localDateStr, formatDateLabel, formatSlotLabel } from '../components.js';
 import { createNotification } from './notifications.js';
 import { assertCanPlay, getPlatformRules, isRuleRejection } from './account.js';
@@ -35,6 +46,42 @@ function saveLocal(key, val) {
 }
 
 const isUuid = (v) => typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v);
+
+/**
+ * Cloud mode: Supabase is configured and the player is signed in for real.
+ * Every match/request action then runs as ONE database function that checks
+ * the whole state machine. It either succeeds or throws a clear error; the
+ * local cache is only refreshed from the server afterwards, never written
+ * optimistically, so the screen can't show something that didn't happen.
+ */
+function isCloud() {
+  return Boolean(getSupabase()) && !isDemoMode();
+}
+
+function clearMatchCaches() {
+  clearMemoryCache('requests:');
+  clearMemoryCache('matches:');
+  clearMemoryCache('posts:');
+  clearMemoryCache('notifs:');
+  clearMemoryCache('messages:');
+}
+
+/** Run a match RPC; on a timeout, re-read the match so the caller sees the real state. */
+async function runMatchRpc(fnName, args, matchId, fallback) {
+  try {
+    const row = await callRpcStrict(fnName, args, { fallback });
+    clearMatchCaches();
+    if (row && row.id) mergeLocal(LOCAL_MATCHES_KEY, [row]);
+    await syncMatchToLocal(matchId);
+    return getLocal(LOCAL_MATCHES_KEY).find((m) => m.id === matchId) || row;
+  } catch (err) {
+    clearMatchCaches();
+    await syncMatchToLocal(matchId);
+    throw err;
+  }
+}
+
+const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Upsert rows into a local cache by id (remote fields win). */
 function mergeLocal(key, rows) {
@@ -80,6 +127,12 @@ export async function syncMatchToLocal(matchId) {
   } catch (e) {
     console.warn('[APEX Matches] syncMatchToLocal failed:', e);
   }
+}
+
+/** Cancel an active match (used by the chat's safety menu). */
+export async function cancelMatchCloud(matchId, reason) {
+  return runMatchRpc('rpc_cancel_match', { p_match_id: matchId, p_reason: reason || null }, matchId,
+    'Could not cancel the match. Please try again.');
 }
 
 /** Same as syncMatchToLocal, for a match request. */
@@ -167,6 +220,10 @@ export async function sendMatchRequest({ postId, posterId, sport, postDetails = 
     : [];
   if (userSports.length > 0 && sport && !userSports.includes(sport)) {
     throw new Error(`Please add ${sport} to your sports profile before sending a request.`);
+  }
+
+  if (isCloud()) {
+    return sendMatchRequestCloud({ user, profile, postId, posterId, sport, postDetails });
   }
 
   // R6: Cannot request a post that is matched, cancelled or expired
@@ -285,6 +342,66 @@ export async function sendMatchRequest({ postId, posterId, sport, postDetails = 
 }
 
 /**
+ * Cloud request: the database checks the post (open, not expired, not your
+ * own), duplicates, blocks and the admin pending-request cap, and takes the
+ * poster and sport from the post itself. The request id is generated here so
+ * a retry after a network blip can't create a second request.
+ */
+async function sendMatchRequestCloud({ user, profile, postId, posterId, sport, postDetails }) {
+  const id = newUuid();
+  const row = { id, post_id: postId, requester_id: user.id, poster_id: posterId, sport, status: 'pending' };
+  let lastError = null;
+  let saved = null;
+
+  for (let attempt = 1; attempt <= 3 && !saved; attempt++) {
+    const { data, error } = await mutateWithTimeout({
+      table: 'requests',
+      mutationName: 'sendMatchRequest',
+      mutateFn: (client) =>
+        client.from('requests').insert(row).select('id, post_id, requester_id, poster_id, sport, status, created_at').single()
+    });
+    if (!error && data) {
+      saved = data;
+      break;
+    }
+    if (isDuplicateKeyError(error)) {
+      // requests_pkey: an earlier attempt already saved this exact request
+      if (/requests_pkey/.test(String(error?.message || error?.details?.message || ''))) {
+        await syncRequestToLocal(id);
+        saved = getLocal(LOCAL_REQUESTS_KEY).find((r) => r.id === id) || { ...row, created_at: new Date().toISOString() };
+        break;
+      }
+      throw new Error('You already have a pending request for this game.');
+    }
+    lastError = error;
+    if (!isRetryableDbError(error)) break;
+    if (attempt < 3) await sleepMs(600 * attempt);
+  }
+
+  if (!saved) {
+    const err = new Error(friendlyDbMessage(lastError, 'Could not send your request. Please try again.', 'You can’t request this game.'));
+    err.code = lastError?.code;
+    throw err;
+  }
+
+  clearMatchCaches();
+  const reqRecord = {
+    ...saved,
+    requester_name: profile.full_name || 'Player',
+    requester_photo: profile.photo_url || null,
+    requester_rating: profile.sports_ratings?.[saved.sport] || 1000,
+    poster_name: postDetails.poster_name || 'Player',
+    place: postDetails.place || undefined,
+    scheduled_date: postDetails.scheduled_date || undefined,
+    time_slot: postDetails.time_slot || undefined
+  };
+  Object.keys(reqRecord).forEach((k) => reqRecord[k] === undefined && delete reqRecord[k]);
+  mergeLocal(LOCAL_REQUESTS_KEY, [reqRecord]);
+  // The poster is notified by the database (trg_requests_notify_poster)
+  return reqRecord;
+}
+
+/**
  * Convenient alias for requesting a match from a post
  */
 export async function requestMatch(postId, sport, posterId = null) {
@@ -340,6 +457,7 @@ export async function getRequestsInbox() {
       table: 'requests',
       queryName: 'getRequestsInbox',
       cacheKey: `requests:${user.id}`,
+      ttlMs: 3000,
       queryFn: async (client) => {
         return client
           .from('requests')
@@ -413,6 +531,10 @@ export async function getRequestsInbox() {
 export async function respondToRequest(requestId, accept = true) {
   const user = await getCurrentUser();
   if (!user) throw new Error('Must be signed in to respond to a request.');
+
+  if (isCloud()) {
+    return accept ? acceptRequestCloud(requestId) : declineRequestCloud(requestId);
+  }
 
   await syncRequestToLocal(requestId);
   const localReqs = getLocal(LOCAL_REQUESTS_KEY);
@@ -514,6 +636,10 @@ export async function respondToRequest(requestId, accept = true) {
 
         if (!rpcErr && rpcRes && rpcRes.match_id) {
           createdMatch = { id: rpcRes.match_id };
+          clearMemoryCache('requests:');
+          clearMemoryCache('matches:');
+          clearMemoryCache('posts:');
+          clearMemoryCache('notifs:');
         } else {
           // Standard client fallback if RPC not installed
           await mutateWithTimeout({
@@ -624,6 +750,60 @@ export async function respondToRequest(requestId, accept = true) {
   return null;
 }
 
+/** The match created for an accepted request, if any (used after a timeout). */
+async function findMatchForRequest(requestId) {
+  await syncRequestToLocal(requestId);
+  const req = getLocal(LOCAL_REQUESTS_KEY).find((r) => r.id === requestId);
+  if (!req || req.status !== 'accepted') return null;
+  const sb = getSupabase();
+  try {
+    const { data } = await sb
+      .from('matches')
+      .select('id')
+      .eq('post_id', req.post_id)
+      .eq('player2_id', req.requester_id)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    return data?.id || null;
+  } catch (e) {
+    return null;
+  }
+}
+
+async function acceptRequestCloud(requestId) {
+  let matchId = null;
+  try {
+    const res = await callRpcStrict('rpc_accept_match_request', { p_request_id: requestId }, {
+      fallback: 'Could not accept the request. Please try again.'
+    });
+    matchId = res?.match_id || null;
+  } catch (err) {
+    clearMatchCaches();
+    // The server may have finished after we stopped waiting: check before reporting failure
+    if (err.isTimeout) matchId = await findMatchForRequest(requestId);
+    if (!matchId) {
+      await syncRequestToLocal(requestId);
+      throw err;
+    }
+  }
+  clearMatchCaches();
+  await Promise.all([syncMatchToLocal(matchId), syncRequestToLocal(requestId)]);
+  return getLocal(LOCAL_MATCHES_KEY).find((m) => m.id === matchId) || { id: matchId };
+}
+
+async function declineRequestCloud(requestId) {
+  try {
+    await callRpcStrict('rpc_decline_match_request', { p_request_id: requestId }, {
+      fallback: 'Could not decline the request. Please try again.'
+    });
+  } finally {
+    clearMatchCaches();
+    await syncRequestToLocal(requestId);
+  }
+  return null;
+}
+
 /**
  * Get matches for current user
  */
@@ -637,6 +817,7 @@ export async function getMatches({ status = 'active' } = {}) {
       table: 'matches',
       queryName: `getMatches_${status}`,
       cacheKey: `matches:${user.id}:${status}`,
+      ttlMs: 3000,
       queryFn: async (client) => {
         let q = client
           .from('matches')
@@ -735,6 +916,19 @@ export async function agreeVenueAndTime(matchId, { venue, scheduled_date, time_s
   const user = await getCurrentUser();
   if (!user) throw new Error('Must be signed in to update the match.');
 
+  if (isCloud()) {
+    if (String(venue || '').trim().length < 2) throw new Error('Please enter a valid venue name.');
+    if (!scheduled_date) throw new Error('Please pick a date.');
+    if (scheduled_date < localDateStr()) throw new Error('Match date cannot be in the past.');
+    // The opponent is notified by the database (trg_matches_notify_opponent)
+    return runMatchRpc('rpc_update_match_plan', {
+      p_match_id: matchId,
+      p_venue: String(venue).trim().slice(0, 80),
+      p_scheduled_date: scheduled_date,
+      p_time_slot: time_slot
+    }, matchId, 'Could not update the plan. Please try again.');
+  }
+
   await syncMatchToLocal(matchId);
   const existing = getLocal(LOCAL_MATCHES_KEY).find((m) => m.id === matchId);
   if (existing && existing.player1_id !== user.id && existing.player2_id !== user.id) {
@@ -801,6 +995,11 @@ export async function agreeVenueAndTime(matchId, { venue, scheduled_date, time_s
 export async function reportMatchResult(matchId, { winnerId }) {
   const user = await getCurrentUser();
   if (!user) throw new Error('Must be logged in to report result.');
+
+  if (isCloud()) {
+    return runMatchRpc('rpc_report_match_result', { p_match_id: matchId, p_winner_id: winnerId }, matchId,
+      'Could not report the result. Please try again.');
+  }
 
   await syncMatchToLocal(matchId);
   const local = getLocal(LOCAL_MATCHES_KEY);
@@ -883,6 +1082,16 @@ export async function reportMatchResult(matchId, { winnerId }) {
 export async function confirmMatchResult(matchId) {
   const user = await getCurrentUser();
   if (!user) throw new Error('Must be logged in to confirm result.');
+
+  if (isCloud()) {
+    // Elo is calculated and applied to both players inside the database
+    const match = await runMatchRpc('rpc_confirm_match_result', { p_match_id: matchId }, matchId,
+      'Could not confirm the result. Please try again.');
+    try {
+      await getCurrentProfile(true);
+    } catch (e) {}
+    return match;
+  }
 
   await syncMatchToLocal(matchId);
   const local = getLocal(LOCAL_MATCHES_KEY);
@@ -1035,6 +1244,11 @@ export async function disputeMatchResult(matchId) {
   const user = await getCurrentUser();
   if (!user) throw new Error('Must be logged in to dispute a result.');
 
+  if (isCloud()) {
+    return runMatchRpc('rpc_dispute_match_result', { p_match_id: matchId }, matchId,
+      'Could not dispute the result. Please try again.');
+  }
+
   await syncMatchToLocal(matchId);
   const local = getLocal(LOCAL_MATCHES_KEY);
   const match = local.find((m) => m.id === matchId);
@@ -1089,6 +1303,18 @@ export async function disputeMatchResult(matchId) {
 export async function cancelMatchRequest(requestId) {
   const user = await getCurrentUser();
   if (!user) throw new Error('Must be signed in to cancel a request.');
+
+  if (isCloud()) {
+    try {
+      await callRpcStrict('rpc_cancel_match_request', { p_request_id: requestId }, {
+        fallback: 'Could not cancel the request. Please try again.'
+      });
+    } finally {
+      clearMatchCaches();
+      await syncRequestToLocal(requestId);
+    }
+    return getLocal(LOCAL_REQUESTS_KEY).find((r) => r.id === requestId) || { id: requestId, status: 'cancelled' };
+  }
 
   await syncRequestToLocal(requestId);
   const localReqs = getLocal(LOCAL_REQUESTS_KEY);

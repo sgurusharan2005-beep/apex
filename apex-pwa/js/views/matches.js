@@ -9,13 +9,20 @@
 
 import { icons } from '../icons.js';
 import { esc, renderAvatar, renderCheckMark, renderEmptyState, renderErrorState, renderSkeletonList, formatDateLabel, formatSlotLabel } from '../components.js';
+import { subscribeToTable, clearMemoryCache } from '../db.js';
 import { getCurrentUser } from '../auth.js';
 import { showLoginSheet } from '../auth/login-sheet.js';
 import { getMatches, getRequestsInbox, respondToRequest, cancelMatchRequest } from '../services/matches.js';
 import { showToast, showNotificationToast } from '../services/notifications.js';
 import { refreshBadges } from './notifications-panel.js';
 
+let activeMatchesCleanup = null;
+
 export async function renderMatchesView(container) {
+  if (typeof activeMatchesCleanup === 'function') {
+    activeMatchesCleanup();
+    activeMatchesCleanup = null;
+  }
   const user = await getCurrentUser();
 
   if (!user) {
@@ -85,14 +92,76 @@ export async function renderMatchesView(container) {
   const tabButtons = container.querySelectorAll('.match-tab-btn');
   const requestsBadge = container.querySelector('#requests-badge');
 
+  async function syncRequestsBadge() {
+    try {
+      const { incoming } = await getRequestsInbox();
+      const pendingCount = incoming.filter((r) => r.status === 'pending').length;
+      if (requestsBadge) {
+        requestsBadge.textContent = String(pendingCount);
+        requestsBadge.style.display = pendingCount > 0 ? 'inline-flex' : 'none';
+      }
+    } catch (e) {}
+  }
+
   // Load badge count for requests
-  getRequestsInbox().then(({ incoming }) => {
-    const pendingCount = incoming.filter((r) => r.status === 'pending').length;
-    if (pendingCount > 0 && requestsBadge) {
-      requestsBadge.textContent = String(pendingCount);
-      requestsBadge.style.display = 'inline-flex';
+  syncRequestsBadge();
+
+  // Live Realtime updates for requests and matches while #/matches is open
+  const unsubReqPoster = subscribeToTable({
+    table: 'requests',
+    filter: `poster_id=eq.${user.id}`,
+    onEvent: () => {
+      clearMemoryCache('requests:');
+      syncRequestsBadge();
+      if (currentTab === 'requests') renderActiveTab();
+      refreshBadges();
     }
   });
+  const unsubReqRequester = subscribeToTable({
+    table: 'requests',
+    filter: `requester_id=eq.${user.id}`,
+    onEvent: () => {
+      clearMemoryCache('requests:');
+      clearMemoryCache('matches:');
+      syncRequestsBadge();
+      renderActiveTab();
+      refreshBadges();
+    }
+  });
+  const unsubMatchesP1 = subscribeToTable({
+    table: 'matches',
+    filter: `player1_id=eq.${user.id}`,
+    onEvent: () => {
+      clearMemoryCache('matches:');
+      renderActiveTab();
+      refreshBadges();
+    }
+  });
+  const unsubMatchesP2 = subscribeToTable({
+    table: 'matches',
+    filter: `player2_id=eq.${user.id}`,
+    onEvent: () => {
+      clearMemoryCache('matches:');
+      renderActiveTab();
+      refreshBadges();
+    }
+  });
+
+  const onLeaveMatches = () => {
+    const base = window.location.hash.replace('#/', '').split('?')[0];
+    if (base !== 'matches' && typeof activeMatchesCleanup === 'function') {
+      activeMatchesCleanup();
+      activeMatchesCleanup = null;
+    }
+  };
+  activeMatchesCleanup = () => {
+    window.removeEventListener('hashchange', onLeaveMatches);
+    unsubReqPoster();
+    unsubReqRequester();
+    unsubMatchesP1();
+    unsubMatchesP2();
+  };
+  window.addEventListener('hashchange', onLeaveMatches);
 
   // Switch tabs
   tabButtons.forEach((btn) => {

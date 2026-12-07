@@ -90,6 +90,13 @@ export function getApiClient() {
 }
 
 /**
+ * Same client under the name main's Supabase-era code uses. The APEX client has
+ * the supabase-js surface (from/rpc/auth/channel), so code merged from main runs
+ * unchanged against the backend. New code should call getApiClient().
+ */
+export const getSupabase = getApiClient;
+
+/**
  * Wait for auth.getSession() to resolve so guest/logged-in session is fully ready
  */
 export async function ensureSessionReady() {
@@ -411,6 +418,87 @@ export async function mutateWithTimeout({
       isOffline: standardizedError.isOffline
     };
   }
+}
+
+/**
+ * Error helpers for writes that must never fail silently.
+ * Errors raised by APEX database functions (RAISE ... P0001) already carry a
+ * player-friendly message; everything else is translated here.
+ */
+function dbErrorCode(err) {
+  return String(err?.code || err?.details?.code || '');
+}
+
+function dbErrorText(err) {
+  return String(err?.message || err?.details?.message || '');
+}
+
+/** True when trying the same write again may succeed (network, timeout, expired token). */
+export function isRetryableDbError(err) {
+  if (!err) return false;
+  if (err.isTimeout || err.isOffline) return true;
+  const code = dbErrorCode(err);
+  const text = dbErrorText(err);
+  if (/jwt|token/i.test(text)) return true;
+  if (/^(22|23|42|P0)/.test(code)) return false;
+  return /fetch|network|timed? ?out|load failed|econn|50[234]|unavailable/i.test(text) || code === '' || code === 'WRITE_FAILED';
+}
+
+/** True when the token expired and a session refresh should be attempted. */
+export function isAuthExpiredError(err) {
+  return /jwt|token.*expired|expired.*token/i.test(dbErrorText(err));
+}
+
+export function isDuplicateKeyError(err) {
+  return dbErrorCode(err) === '23505';
+}
+
+/** A message a player can act on. `forbiddenText` is used for row-level-security rejections. */
+export function friendlyDbMessage(err, fallback = 'Something went wrong. Please try again.', forbiddenText = null) {
+  if (!err) return fallback;
+  if (err.isOffline || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+    return "You're offline. Check your connection and try again.";
+  }
+  if (err.isTimeout) return 'The server took too long to answer. Please try again.';
+  const code = dbErrorCode(err);
+  const text = dbErrorText(err);
+  if (/row-level security/i.test(text)) return forbiddenText || fallback;
+  if ((code === 'P0001' || code === '42501') && text) return text;
+  if (/jwt|token/i.test(text)) return 'Your session expired. Please sign in again.';
+  if (/fetch|network|load failed/i.test(text)) return "Can't reach the server. Check your connection and try again.";
+  return fallback;
+}
+
+/**
+ * Call an APEX RPC exactly once and throw a player-friendly Error on failure.
+ * Database functions validate everything, so a thrown error always means the
+ * action did NOT happen.
+ */
+export async function callRpcStrict(fnName, args, { fallback, forbiddenText, timeoutMs } = {}) {
+  let res = await mutateWithTimeout({
+    table: fnName,
+    mutationName: fnName,
+    timeoutMs,
+    mutateFn: (client) => client.rpc(fnName, args)
+  });
+  if (res.error && isAuthExpiredError(res.error)) {
+    try {
+      await getSupabase()?.auth.refreshSession();
+    } catch (e) {}
+    res = await mutateWithTimeout({
+      table: fnName,
+      mutationName: `${fnName}_after_refresh`,
+      timeoutMs,
+      mutateFn: (client) => client.rpc(fnName, args)
+    });
+  }
+  if (res.error) {
+    const err = new Error(friendlyDbMessage(res.error, fallback, forbiddenText));
+    err.cause = res.error;
+    err.isTimeout = Boolean(res.error.isTimeout);
+    throw err;
+  }
+  return res.data;
 }
 
 /**

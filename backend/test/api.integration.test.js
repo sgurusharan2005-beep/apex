@@ -56,6 +56,19 @@ async function signIn(num = phone()) {
   return r.json;
 }
 
+/** Main's rule (migration 018): only players with a 100% profile can request a match */
+async function completeProfile(s, name = 'Test Player') {
+  const r = await q(s.access_token, {
+    table: 'profiles', action: 'upsert', select: 'completion_percentage',
+    values: { id: s.user.id, full_name: name, age: 25, sports_experience: [{ sport: 'badminton', level: 'intermediate', years: '3-5' }], photo_url: `https://cdn.example.test/avatars/${s.user.id}/p.jpg` }
+  });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json.data[0].completion_percentage, 100);
+}
+
+/** Calendar date in India: the database judges "today" with apex_today() (Asia/Kolkata) */
+const istDate = (days = 0) => new Date(Date.now() + 5.5 * 3600e3 + days * 86400e3).toISOString().slice(0, 10);
+
 /** Read SSE events from /v1/realtime until `predicate` matches or timeout */
 function listen(token) {
   const controller = new AbortController();
@@ -264,6 +277,8 @@ test('full player flow under RLS, with the authorization fixes', { skip }, async
   const A = await signIn();
   const B = await signIn();
   const C = await signIn();
+  await completeProfile(B, 'Bala');
+  await completeProfile(C, 'Chitra');
   const ta = A.access_token;
   const tb = B.access_token;
   const tc = C.access_token;
@@ -284,7 +299,7 @@ test('full player flow under RLS, with the authorization fixes', { skip }, async
   assert.equal(sneaky.json.error.code, 'P0001');
 
   // A posts a game
-  const today = new Date().toISOString().slice(0, 10);
+  const today = istDate();
   const post = await q(ta, { table: 'posts', action: 'insert', select: '*', values: { user_id: A.user.id, sport: 'badminton', skill_level: 'intermediate', place: 'Adyar', scheduled_date: today, time_slot: 'evening' } });
   assert.equal(post.status, 200, post.text);
   const postId = post.json.data[0].id;
@@ -313,8 +328,8 @@ test('full player flow under RLS, with the authorization fixes', { skip }, async
 
   // SECURITY FIX: the requester (not the poster) may NOT accept it
   const hijack = await rpc(tb, 'rpc_accept_match_request', { p_request_id: requestId });
-  assert.equal(hijack.status, 400, hijack.text);
-  assert.match(hijack.json.error.message, /Only the post author/);
+  assert.equal(hijack.status, 403, hijack.text);
+  assert.match(hijack.json.error.message, /Only the player who posted this game/);
   // Anonymous callers can't even execute it
   assert.equal((await rpc(null, 'rpc_accept_match_request', { p_request_id: requestId })).status, 403);
 
@@ -342,12 +357,16 @@ test('full player flow under RLS, with the authorization fixes', { skip }, async
   assert.deepEqual(cMsgs.json.data, []);
 
   // Result: B reports A won; B cannot confirm their own report (SECURITY FIX)
-  await q(tb, { table: 'matches', action: 'update', values: { result_status: 'pending_confirmation', reported_winner_id: A.user.id, reported_by_id: B.user.id }, filters: [{ column: 'id', op: 'eq', value: matchId }] });
+  const reported = await rpc(tb, 'rpc_report_match_result', { p_match_id: matchId, p_winner_id: A.user.id });
+  assert.equal(reported.status, 200, reported.text);
+  // Direct writes to matches are gone (migration 018): only the RPCs change a match
+  const direct = await q(tb, { table: 'matches', action: 'update', values: { result_status: 'confirmed' }, filters: [{ column: 'id', op: 'eq', value: matchId }] });
+  assert.ok(direct.status >= 400 || (direct.json.data || []).length === 0, 'direct match update refused');
   const selfConfirm = await rpc(tb, 'rpc_confirm_match_result', { p_match_id: matchId });
   assert.equal(selfConfirm.status, 400, selfConfirm.text);
-  assert.match(selfConfirm.json.error.message, /Opponent must confirm/);
+  assert.match(selfConfirm.json.error.message, /opponent must confirm/i);
   const outsider = await rpc(tc, 'rpc_confirm_match_result', { p_match_id: matchId });
-  assert.match(outsider.json.error.message, /not a participant/);
+  assert.match(outsider.json.error.message, /not a (participant|player in this match)/);
   const confirm = await rpc(ta, 'rpc_confirm_match_result', { p_match_id: matchId });
   assert.equal(confirm.status, 200, confirm.text);
 
@@ -534,7 +553,7 @@ test('PostgREST-style aliased + hinted embeds used by the app', { skip }, async 
   const A = await signIn();
   const B = await signIn();
   await q(A.access_token, { table: 'profiles', action: 'update', values: { full_name: 'Poster A' }, filters: [{ column: 'id', op: 'eq', value: A.user.id }] });
-  await q(B.access_token, { table: 'profiles', action: 'update', values: { full_name: 'Requester B' }, filters: [{ column: 'id', op: 'eq', value: B.user.id }] });
+  await completeProfile(B, 'Requester B');
   const date = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
   const post = await q(A.access_token, { table: 'posts', action: 'insert', select: 'id', values: { user_id: A.user.id, sport: 'tennis', skill_level: 'beginner', place: 'Embed Ct', scheduled_date: date, time_slot: 'morning' } });
   await q(B.access_token, { table: 'requests', action: 'insert', values: { post_id: post.json.data[0].id, requester_id: B.user.id, poster_id: A.user.id, sport: 'tennis' } });
@@ -564,6 +583,7 @@ test('rpc_notify: only counterparts, only player event types; rating seeds bound
   const A = await signIn();
   const B = await signIn();
   const S = await signIn(); // stranger
+  await completeProfile(B);
   const date = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
   const post = await q(A.access_token, { table: 'posts', action: 'insert', select: 'id', values: { user_id: A.user.id, sport: 'tennis', skill_level: 'beginner', place: 'Notify Ct', scheduled_date: date, time_slot: 'morning' } });
   await q(B.access_token, { table: 'requests', action: 'insert', values: { post_id: post.json.data[0].id, requester_id: B.user.id, poster_id: A.user.id, sport: 'tennis' } });
@@ -603,9 +623,11 @@ test('cross-device notifications come from the database, once each; public views
   const inbox = async (who) =>
     (await q(who.access_token, { table: 'notifications', select: 'type, data', filters: [{ column: 'user_id', op: 'eq', value: who.user.id }] })).json.data;
   const count = (list, type) => list.filter((n) => n.type === type).length;
-  await q(B.access_token, { table: 'profiles', action: 'upsert', values: { id: B.user.id, full_name: 'Bala' } });
+  await completeProfile(B, 'Bala');
+  await completeProfile(C, 'Chitra');
+  await completeProfile(D, 'Deepa');
 
-  const date = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+  const date = istDate(); // results can be reported from the match day on (migration 018)
   const mkPost = async () => (await q(A.access_token, { table: 'posts', action: 'insert', select: 'id', values: { user_id: A.user.id, sport: 'badminton', skill_level: 'intermediate', place: 'Sync Ct', scheduled_date: date, time_slot: 'evening' } })).json.data[0].id;
   const ask = async (who, postId) => (await q(who.access_token, { table: 'requests', action: 'insert', select: 'id', values: { post_id: postId, requester_id: who.user.id, poster_id: A.user.id, sport: 'badminton' } })).json.data[0].id;
 
@@ -620,25 +642,25 @@ test('cross-device notifications come from the database, once each; public views
   assert.ok(a.some((n) => n.type === 'new_request' && n.data.request_id === reqB));
 
   // Explicit decline -> one notice; auto-decline on accept -> still exactly one (from the RPC)
-  assert.equal((await q(A.access_token, { table: 'requests', action: 'update', values: { status: 'declined' }, filters: [{ column: 'id', op: 'eq', value: reqD }] })).status, 200);
+  assert.equal((await rpc(A.access_token, 'rpc_decline_match_request', { p_request_id: reqD })).status, 200);
   assert.equal(count(await inbox(D), 'request_declined'), 1);
   assert.equal((await rpc(A.access_token, 'rpc_accept_match_request', { p_request_id: reqB })).status, 200);
   assert.equal(count(await inbox(C), 'request_declined'), 1, 'auto-declined requester is told once');
   assert.equal(count(await inbox(B), 'request_accepted'), 1);
 
   const matchId = (await q(B.access_token, { table: 'matches', select: 'id', filters: [{ column: 'post_id', op: 'eq', value: post1 }] })).json.data[0].id;
-  const upd = (who, values) => q(who.access_token, { table: 'matches', action: 'update', values, filters: [{ column: 'id', op: 'eq', value: matchId }] });
+  const call = async (who, fn, args) => { const r = await rpc(who.access_token, fn, { p_match_id: matchId, ...args }); assert.equal(r.status, 200, r.text); };
 
   // Agreeing the venue notifies the opponent
-  assert.equal((await upd(B, { venue: 'Court 3', time_slot: '18:00' })).status, 200);
+  await call(B, 'rpc_update_match_plan', { p_venue: 'Court 3', p_scheduled_date: date, p_time_slot: '18:00' });
   assert.equal(count(await inbox(A), 'match_updated'), 1);
   // Result reported -> opponent asked to confirm; opponent disputes -> reporter told
-  assert.equal((await upd(A, { reported_winner_id: A.user.id, reported_by_id: A.user.id, result_status: 'pending_confirmation' })).status, 200);
+  await call(A, 'rpc_report_match_result', { p_winner_id: A.user.id });
   assert.equal(count(await inbox(B), 'result_reported'), 1);
-  assert.equal((await upd(B, { result_status: 'none', reported_winner_id: null, reported_by_id: null })).status, 200);
+  await call(B, 'rpc_dispute_match_result', {});
   assert.equal(count(await inbox(A), 'result_disputed'), 1);
   // Cancelled by a player -> the other is told
-  assert.equal((await upd(B, { status: 'cancelled' })).status, 200);
+  await call(B, 'rpc_cancel_match', { p_reason: 'Rain' });
   assert.equal(count(await inbox(A), 'match_cancelled'), 1);
 
   // Account deletion: the opponent gets the "deleted their account" notice only, not a second one
@@ -666,13 +688,13 @@ test('account deletion: activity cancelled, data erased, sessions and files gone
   const ta = A.access_token;
   const prof = { full_name: 'Delete Me', age: 30, sports_experience: [{ sport: 'badminton', level: 'intermediate', years: '1-3' }] };
   assert.equal((await q(ta, { table: 'profiles', action: 'update', values: prof, filters: [{ column: 'id', op: 'eq', value: A.user.id }] })).status, 200);
-  assert.equal((await q(B.access_token, { table: 'profiles', action: 'update', values: { ...prof, full_name: 'Opponent' }, filters: [{ column: 'id', op: 'eq', value: B.user.id }] })).status, 200);
+  await completeProfile(B, 'Opponent');
 
   // Avatar file, an open post, an active match with B, an upcoming booking
   const img = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 9, 9]);
   const up = await api(`/v1/storage/object/avatars/${A.user.id}/avatar.jpg`, { method: 'PUT', token: ta, raw: img, headers: { 'Content-Type': 'image/jpeg' } });
   assert.equal(up.status, 200, up.text);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = istDate();
   const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
   const mk = async (d) => (await q(ta, { table: 'posts', action: 'insert', select: 'id', values: { user_id: A.user.id, sport: 'badminton', skill_level: 'intermediate', place: 'Adyar', scheduled_date: d, time_slot: 'evening' } })).json.data[0].id;
   const openPost = await mk(tomorrow);

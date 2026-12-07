@@ -85,6 +85,7 @@ async function main() {
       NODE_ENV: 'test',
       PORT: String(API_PORT),
       DATABASE_URL: DB,
+      DATABASE_SSL: process.env.TEST_DATABASE_SSL || 'disable',
       JWT_SECRET: 'live-test-secret-live-test-secret-123456',
       SMS_PROVIDER: 'console',
       OTP_FIXED_CODE: '123456',
@@ -276,7 +277,7 @@ async function main() {
     await new Promise((resolve, reject) => {
       const p = spawn(process.execPath, ['scripts/create-admin.js', '--email', adminEmail, '--name', 'Live Ops', '--role', 'super_admin', '--password', adminPassword], {
         cwd: path.join(ROOT, '..', 'backend'),
-        env: { ...process.env, DATABASE_URL: DB, JWT_SECRET: 'live-test-secret-live-test-secret-123456', NODE_ENV: 'test' },
+        env: { ...process.env, DATABASE_URL: DB, DATABASE_SSL: process.env.TEST_DATABASE_SSL || 'disable', JWT_SECRET: 'live-test-secret-live-test-secret-123456', NODE_ENV: 'test' },
         stdio: 'ignore'
       });
       p.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`admin:create failed (${code})`))));

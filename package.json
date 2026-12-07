@@ -22,7 +22,8 @@
     "backend:doctor": "npm --prefix backend run doctor",
     "test:backend": "npm --prefix backend test",
     "test:live": "node apex-pwa/test-live-backend.js",
-    "dev:live": "node dev-live.js"
+    "dev:live": "node dev-live.js",
+    "test:chat": "node apex-pwa/tests/test-chat-reliability.js"
   },
   "keywords": [],
   "author": "",
