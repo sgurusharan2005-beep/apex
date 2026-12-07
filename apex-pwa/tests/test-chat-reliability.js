@@ -35,6 +35,15 @@ async function startServer() {
 
     await page.goto(`${BASE}/#/chat/33333333-3333-4333-8333-333333333333`);
     await page.waitForSelector('.message-bubble.theirs', { timeout: 10000 });
+    // A match made in the last 24h that this device hasn't celebrated yet shows the match screen once
+    await page.waitForSelector('.match-celebration-dialog.visible', { timeout: 4000 }).catch(() => {});
+    check(await page.isVisible('.match-celebration-dialog.visible'), 'Recent uncelebrated match shows the match screen on opening the app');
+    await page.click('#btn-close-celebration');
+    await page.waitForTimeout(400);
+    await page.reload();
+    await page.waitForSelector('.message-bubble.theirs', { timeout: 10000 });
+    await page.waitForTimeout(1500);
+    check(!(await page.isVisible('.match-celebration-dialog.visible')), 'Shown only once per match');
 
     const mine = (text) => page.$$eval('.message-row.mine', (rows, t) => rows.filter((r) => r.querySelector('.message-text')?.textContent === t).map((r) => ({ id: r.dataset.msgId, meta: r.querySelector('.message-time')?.textContent || '', cls: r.className })), text);
     const dbCount = (text) => page.evaluate((t) => window.__mock.db.messages.filter((m) => m.content === t).length, text);
@@ -189,6 +198,30 @@ async function startServer() {
     await page.click('.btn-accept-req');
     await page.waitForFunction(() => location.hash.startsWith('#/chat/7777'), null, { timeout: 5000 }).catch(() => {});
     check(page.url().includes('#/chat/7777'), 'Accepting opens the new match chat');
+    await page.waitForSelector('.match-celebration-dialog.visible', { timeout: 5000 }).catch(() => {});
+    check(await page.isVisible('.match-celebration-dialog.visible'), 'Player who accepted sees the match screen');
+    check((await page.$$('.confetti-piece')).length === 0, 'No confetti on the match screen');
+    check(!/Match on|Match Accepted/i.test(await page.textContent('.toast-container').catch(() => '')), 'No pop-up notification with it');
+    await page.click('#btn-close-celebration');
+    await page.waitForTimeout(400);
+
+    // The other side: our own request gets accepted -> realtime notification -> match screen, no pop-up
+    await page.evaluate(() => {
+      const m = window.__mock;
+      const id = '99999999-9999-4999-8999-999999999999';
+      m.db.matches.push({ id, post_id: 'aaaaaaaa-0000-4000-8000-000000000003', player1_id: m.U2, player2_id: m.U1, sport: 'badminton', venue: 'Anna Nagar', scheduled_date: m.db.posts[0].scheduled_date, time_slot: 'Evening (6:00 – 9:00 PM)', status: 'active', result_status: 'none', created_at: new Date().toISOString() });
+      const n = { id: 'cccccccc-0000-4000-8000-000000000001', user_id: m.U1, type: 'request_accepted', title: 'Match Accepted! 🏸', body: 'Your challenge was accepted', data: { match_id: id }, is_read: false, created_at: new Date().toISOString() };
+      m.db.notifications.push(n);
+      m.emit('notifications', 'INSERT', n);
+    });
+    await page.waitForSelector('.match-celebration-dialog.visible', { timeout: 6000 }).catch(() => {});
+    check(await page.isVisible('.match-celebration-dialog.visible') && /Anna Nagar/.test(await page.textContent('.match-celebration-dialog')), 'Requester sees the match screen the moment it is accepted');
+    if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/match-screen.png` });
+    check(!/Match Accepted/i.test(await page.textContent('.toast-container').catch(() => '')), 'Its notification stays in the bell only (no pop-up)');
+    await page.waitForTimeout(1500);
+    check(await page.isVisible('.match-celebration-dialog.visible'), 'Match screen stays until the player closes it');
+    await page.click('#btn-close-celebration');
+    await page.waitForTimeout(400);
     await page.evaluate(() => { location.hash = '#/matches?tab=requests'; });
     await page.waitForSelector('.req-section', { timeout: 8000 }).catch(async () => {
       console.log('    [debug] hash=', await page.evaluate(() => location.hash), 'html=', (await page.evaluate(() => (document.querySelector('#matches-tab-mount')?.innerHTML || document.querySelector('#app-content, main')?.innerHTML || '').slice(0, 400))).replace(/\s+/g, ' '));
