@@ -9,7 +9,7 @@
  */
 
 import { checkConfigStatus } from './config.js';
-import { ensureSessionReady } from './db.js';
+import { ensureSessionReady, getSupabase, clearMemoryCache } from './db.js';
 import { getCurrentUser } from './auth.js';
 import { showLoginSheet } from './auth/login-sheet.js';
 import { renderHomeView } from './views/home.js';
@@ -20,7 +20,7 @@ import { renderProfileView } from './views/profile.js';
 import { renderSportDiscoveryView } from './views/sport-discovery.js';
 import { showPostGameModal } from './views/post-game.js';
 import { renderTurfsPage, renderTurfDetailPage } from './views/turf-booking.js';
-import { subscribeToUserNotifications, showNotificationToast, notificationTarget } from './services/notifications.js';
+import { subscribeToUserNotifications, getUserNotifications, showNotificationToast, notificationTarget } from './services/notifications.js';
 import { renderAccountBanner } from './views/account-banner.js';
 import { showNotificationsPanel, refreshBadges } from './views/notifications-panel.js';
 import { checkAndShowMatchCelebration } from './views/match-celebration.js';
@@ -386,8 +386,68 @@ async function initApp() {
   // Notifications bell
   document.getElementById('btn-notifications')?.addEventListener('click', () => showNotificationsPanel());
 
+  // Live notification subscription + fallback sync across sign-in, tab focus & reconnects
+  let activeNotifSub = null;
+  let activeNotifUserId = null;
+  let seenLiveNotifIds = null;
+
+  async function syncLiveNotifications({ toastNew = true } = {}) {
+    const user = await getCurrentUser();
+    if (!user) {
+      if (activeNotifSub) { try { activeNotifSub(); } catch (e) {} activeNotifSub = null; }
+      activeNotifUserId = null;
+      seenLiveNotifIds = null;
+      return;
+    }
+
+    const userChanged = activeNotifUserId !== user.id;
+    if (userChanged) {
+      if (activeNotifSub) { try { activeNotifSub(); } catch (e) {} activeNotifSub = null; }
+      activeNotifUserId = user.id;
+      seenLiveNotifIds = null;
+      activeNotifSub = subscribeToUserNotifications(user.id, (notif) => {
+        if (notif?.id) {
+          if (!seenLiveNotifIds) seenLiveNotifIds = new Set();
+          seenLiveNotifIds.add(notif.id);
+        }
+        refreshBadges();
+        const route = window.location.hash.replace('#/', '').split('?')[0];
+        if (route === 'matches' && !document.querySelector('.modal-dialog.visible, .bottom-sheet.visible')) {
+          handleRoute();
+        }
+      });
+    }
+
+    if (!getSupabase()) return;
+    try {
+      clearMemoryCache('notifs:');
+      const list = await getUserNotifications(20);
+      if (!seenLiveNotifIds) {
+        seenLiveNotifIds = new Set(list.map((n) => n.id));
+      } else {
+        const fresh = list.filter((n) => !n.is_read && !seenLiveNotifIds.has(n.id));
+        list.forEach((n) => seenLiveNotifIds.add(n.id));
+        if (toastNew && fresh.length > 0) {
+          clearMemoryCache('requests:');
+          clearMemoryCache('matches:');
+          fresh.slice(0, 2).forEach((n) => {
+            showNotificationToast({
+              title: n.title,
+              body: n.body,
+              actionHash: notificationTarget(n)
+            });
+          });
+          refreshBadges();
+        }
+      }
+    } catch (e) {}
+  }
+
   // Badges follow auth changes (login / logout / profile save)
-  onAuthStateChange(() => refreshBadges());
+  onAuthStateChange(() => {
+    refreshBadges();
+    syncLiveNotifications({ toastNew: false });
+  });
 
   initCrossTabSync();
 
@@ -395,8 +455,16 @@ async function initApp() {
   // and a re-check whenever the player comes back to the tab.
   window.addEventListener('apex:account-changed', () => renderAccountBanner({ force: true }));
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') renderAccountBanner({ force: true });
+    if (document.visibilityState === 'visible') {
+      renderAccountBanner({ force: true });
+      syncLiveNotifications({ toastNew: true });
+    }
   });
+  setInterval(() => {
+    if (document.visibilityState === 'visible' && getSupabase()) {
+      syncLiveNotifications({ toastNew: true });
+    }
+  }, 15000);
   onAuthStateChange(() => renderAccountBanner({ force: true }));
 
   // Listen to hash changes for routing
@@ -413,13 +481,11 @@ async function initApp() {
   // Non-blocking background session initialization
   ensureSessionReady().then(async () => {
     try {
-      const user = await getCurrentUser();
-      if (user) {
-        subscribeToUserNotifications(user.id);
-      }
+      await syncLiveNotifications({ toastNew: false });
     } catch (e) {
       console.warn('[APEX] Session check non-blocking error:', e);
     }
+    refreshBadges();
   }).catch((e) => {
     console.warn('[APEX] Session readiness check error:', e);
   });
