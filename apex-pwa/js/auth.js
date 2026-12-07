@@ -217,6 +217,7 @@ export async function getCurrentProfile(forceRefresh = false) {
         table: 'profiles',
         queryName: `getProfile_${user.id}`,
         cacheKey: `profile:${user.id}`,
+        ttlMs: forceRefresh ? 0 : 25000,
         queryFn: (client) =>
           client
             .from('profiles')
@@ -367,6 +368,7 @@ export async function saveProfileStep(updates) {
       const { error } = await mutateWithTimeout({
         table: 'profiles',
         mutationName: `saveProfileStep_${user.id}`,
+        cacheKeyToInvalidate: `profile:${user.id}`,
         mutateFn: (client) =>
           client.from('profiles').upsert({
             id: user.id,
@@ -390,6 +392,7 @@ export async function saveProfileStep(updates) {
   }
 
   // Persist locally as cache
+  clearMemoryCache('profile:');
   localStorage.setItem(`apex_profile_${user.id}`, JSON.stringify(merged));
   activeProfile = merged;
   notifyAuthChange(user, merged);

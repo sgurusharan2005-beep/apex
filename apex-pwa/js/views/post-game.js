@@ -35,8 +35,8 @@ export async function showPostGameModal({ initialSport = 'badminton', onComplete
     return;
   }
 
-  // Check 100% profile completion
-  const profile = await getCurrentProfile();
+  // Check 100% profile completion (force refresh so newly added sports are reflected)
+  const profile = await getCurrentProfile(true);
   if (calculateProfileCompletion(profile) < 100) {
     showProfileSetup({
       onComplete: () => showPostGameModal({ initialSport, onComplete, ...prefill })
