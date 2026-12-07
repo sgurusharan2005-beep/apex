@@ -343,12 +343,28 @@ export async function renderSportDiscoveryView(container, sportId) {
     showPostGameModal({ initialSport: sport.id, onComplete: loadPosts });
   });
 
-  // Realtime subscription: new posts appear live
+  // Live updates: new posts arrive via realtime; posts that become matched or
+  // cancelled send no event to other players (they can no longer read them),
+  // so also refresh every 30 s and when the tab becomes visible again.
   let liveTimer = null;
-  activeRealtimeCleanup = subscribeToSportPosts(sport.id, () => {
+  const stillHere = () => document.body.contains(feedEl);
+  const liveRefresh = () => {
+    if (!stillHere()) return stopLive();
     clearTimeout(liveTimer);
-    liveTimer = setTimeout(() => loadPosts({ silent: true }), 300);
-  });
+    liveTimer = setTimeout(() => { if (stillHere()) loadPosts({ silent: true }); }, 300);
+  };
+  const unsubscribeLive = subscribeToSportPosts(sport.id, liveRefresh);
+  const livePoll = setInterval(() => { if (document.visibilityState === 'visible') liveRefresh(); }, 30000);
+  const onVisible = () => { if (document.visibilityState === 'visible') liveRefresh(); };
+  document.addEventListener('visibilitychange', onVisible);
+  function stopLive() {
+    clearTimeout(liveTimer);
+    clearInterval(livePoll);
+    document.removeEventListener('visibilitychange', onVisible);
+    try { unsubscribeLive(); } catch (e) {}
+    if (activeRealtimeCleanup === stopLive) activeRealtimeCleanup = null;
+  }
+  activeRealtimeCleanup = stopLive;
 
   // Initial load
   loadPosts();
