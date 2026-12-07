@@ -203,6 +203,30 @@ async function startServer() {
       await page.waitForSelector('.message-row'); await page.waitForTimeout(400);
       await page.screenshot({ path: `${process.env.SHOTS_DIR}/chat.png` });
     }
+    console.log('\n▶ No blinking: two tabs open, and bursts of live updates');
+    const page2 = await ctx.newPage();
+    await page2.goto(`${BASE}/#/matches?tab=requests`);
+    await page.evaluate(() => { location.hash = '#/matches?tab=requests'; });
+    await page.waitForSelector('.req-section'); await page2.waitForSelector('.req-section');
+    await page.waitForTimeout(1500);
+    await page.evaluate(() => {
+      window.__renders = 0; window.__skeletons = 0;
+      new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => {
+        if (n.nodeType !== 1) return;
+        window.__renders++;
+        if (n.matches?.('.skeleton, [class*="skeleton"]') || n.querySelector?.('[class*="skeleton"]')) window.__skeletons++;
+      }))).observe(document.getElementById('app-content'), { childList: true, subtree: true });
+    });
+    await page.waitForTimeout(5000);
+    check(await page.evaluate(() => window.__renders) === 0, 'Idle with a second tab open: page never re-renders');
+    await page.evaluate(() => {
+      const m = window.__mock; const r = m.db.requests[0];
+      m.emit('requests', 'UPDATE', { ...r }); m.emit('matches', 'UPDATE', { ...m.db.matches[0] }); m.emit('requests', 'UPDATE', { ...r });
+    });
+    await page.waitForTimeout(1500);
+    check(await page.evaluate(() => window.__skeletons) === 0, 'Live updates refresh in place (no loading flash)');
+    await page2.close();
+
     console.log('\n▶ Another player signs in on this browser in a different tab');
     await page.goto(`${BASE}/#/chat/33333333-3333-4333-8333-333333333333`);
     await page.waitForSelector('#chat-message-input');

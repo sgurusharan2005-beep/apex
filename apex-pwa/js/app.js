@@ -10,7 +10,7 @@
 
 import { checkConfigStatus } from './config.js';
 import { ensureSessionReady, getSupabase, clearMemoryCache } from './db.js';
-import { getCurrentUser } from './auth.js';
+import { getCurrentUser, isDemoMode } from './auth.js';
 import { showLoginSheet } from './auth/login-sheet.js';
 import { renderHomeView } from './views/home.js';
 import { renderMatchesView } from './views/matches.js';
@@ -154,6 +154,11 @@ function initCrossTabSync() {
 
   window.addEventListener('storage', (e) => {
     if (!e.key || !e.key.startsWith('apex_')) return;
+    // Live (Supabase) mode: the server is the source of truth and Realtime
+    // keeps each tab current. The apex_* keys are only local caches here, and
+    // re-rendering whenever another tab rewrites them made two open tabs
+    // re-render each other several times a second (pages "blinking").
+    if (getSupabase() && !isDemoMode()) return;
     changedKeys.add(e.key);
     clearTimeout(timer);
     timer = setTimeout(async () => {
@@ -411,10 +416,9 @@ async function initApp() {
           seenLiveNotifIds.add(notif.id);
         }
         refreshBadges();
-        const route = window.location.hash.replace('#/', '').split('?')[0];
-        if (route === 'matches' && !document.querySelector('.modal-dialog.visible, .bottom-sheet.visible')) {
-          handleRoute();
-        }
+        // The Matches page refreshes its own lists in place (no full re-render,
+        // so nothing flashes and buttons mid-action are left alone)
+        window.dispatchEvent(new CustomEvent('apex:live-refresh', { detail: { notification: notif || null } }));
       });
     }
 

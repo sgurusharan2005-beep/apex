@@ -118,9 +118,15 @@ export async function renderSportDiscoveryView(container, sportId) {
   let currentRequestId = 0;
 
   // Load and render posts
-  async function loadPosts() {
+  // silent: live updates keep the current cards on screen while new data loads
+  // (no skeleton flash), and wait if the player is mid-tap on a card button
+  async function loadPosts({ silent = false } = {}) {
+    if (silent && feedEl.querySelector('button:disabled')) {
+      setTimeout(() => loadPosts({ silent: true }), 600);
+      return;
+    }
     const thisRequestId = ++currentRequestId;
-    feedEl.innerHTML = renderSkeletonList(3, 'card');
+    if (!silent || !feedEl.querySelector('.card')) feedEl.innerHTML = renderSkeletonList(3, 'card');
 
     try {
       await refreshMyRequests();
@@ -338,8 +344,10 @@ export async function renderSportDiscoveryView(container, sportId) {
   });
 
   // Realtime subscription: new posts appear live
+  let liveTimer = null;
   activeRealtimeCleanup = subscribeToSportPosts(sport.id, () => {
-    loadPosts();
+    clearTimeout(liveTimer);
+    liveTimer = setTimeout(() => loadPosts({ silent: true }), 300);
   });
 
   // Initial load
