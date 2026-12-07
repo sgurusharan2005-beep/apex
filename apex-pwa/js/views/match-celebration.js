@@ -5,7 +5,11 @@
  * - Backdrop blur blurring out the background
  * - Headline: "YAYY YOU A PLAY PARTNER NOW"
  * - Partner ID Card with Profile & Message options in a horizontal manner
- * - Line-art athletic styling, confetti burst animation, theme-consistent colors
+ * - Line-art athletic styling, theme-consistent colors (no confetti)
+ *
+ * Shown to BOTH players the moment a match is made, on whatever page they are
+ * on. The notification for it stays in the bell list only (no pop-up).
+ * It stays open until the player closes it or taps Message.
  */
 
 import { icons } from '../icons.js';
@@ -43,9 +47,14 @@ export async function checkAndShowMatchCelebration(forceMatch = null) {
     }
 
     const celebratedSet = new Set(celebratedIds);
-    // Find newest uncelebrated match
-    const uncelebrated = activeMatches.find((m) => !celebratedSet.has(m.id));
+    // Newest uncelebrated match made in the last 24 hours (a first login on a
+    // new device should not celebrate old matches)
+    const dayAgo = Date.now() - 24 * 3600 * 1000;
+    const uncelebrated = activeMatches.find(
+      (m) => !celebratedSet.has(m.id) && (!m.created_at || Date.parse(m.created_at) > dayAgo)
+    );
     if (!uncelebrated) return;
+    if (activeCelebrationMatchId === uncelebrated.id) return;
 
     // Mark as celebrated so it doesn't repeatedly show
     celebratedSet.add(uncelebrated.id);
@@ -57,6 +66,39 @@ export async function checkAndShowMatchCelebration(forceMatch = null) {
   } catch (err) {
     console.warn('[APEX Celebration] Error checking celebration matches:', err);
   }
+}
+
+function markCelebrated(userId, matchId) {
+  const key = `apex_celebrated_matches_${userId}`;
+  try {
+    const ids = new Set(JSON.parse(localStorage.getItem(key) || '[]'));
+    if (ids.has(matchId)) return false;
+    ids.add(matchId);
+    localStorage.setItem(key, JSON.stringify([...ids]));
+  } catch (e) {}
+  return true;
+}
+
+/**
+ * Show the celebration for one specific match, right now, on any page.
+ * Used when the player accepts a request, and when the other player's
+ * "request accepted" notification arrives. Shown once per match per device.
+ */
+export async function celebrateMatch(matchId) {
+  if (!matchId || activeCelebrationMatchId === matchId) return;
+  const user = await getCurrentUser();
+  if (!user) return;
+  let match = null;
+  for (let attempt = 0; attempt < 3 && !match; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, 700));
+    try {
+      match = (await getMatches({ status: 'all' })).find((m) => m.id === matchId) || null;
+    } catch (e) {}
+  }
+  if (!match || match.status !== 'active') return;
+  if (activeCelebrationMatchId === matchId) return;
+  if (!markCelebrated(user.id, matchId)) return;
+  showMatchCelebrationModal(match, user);
 }
 
 /**
@@ -88,39 +130,12 @@ export function showMatchCelebrationModal(match, currentUser) {
     document.body.appendChild(container);
   }
 
-  // Generate 36 confetti pieces with randomized sports palette and trajectories
-  const confettiColors = ['#5BC87A', '#111111', '#F5A623', '#3DA059', '#E7F6EB', '#00E5FF'];
-  const confettiHtml = Array.from({ length: 36 }).map((_, i) => {
-    const color = confettiColors[i % confettiColors.length];
-    const left = Math.random() * 92 + 4;
-    const size = Math.random() * 6 + 6;
-    const animDelay = (Math.random() * 0.4).toFixed(2);
-    const animDur = (Math.random() * 0.8 + 1.2).toFixed(2);
-    const angle = Math.floor(Math.random() * 360);
-    const isCircle = i % 3 === 0;
-    return `
-      <div class="confetti-piece" style="
-        left: ${left}%;
-        width: ${size}px;
-        height: ${isCircle ? size : size * 1.5}px;
-        background-color: ${color};
-        border-radius: ${isCircle ? '50%' : '2px'};
-        animation-delay: ${animDelay}s;
-        animation-duration: ${animDur}s;
-        --rot: ${angle}deg;
-      "></div>
-    `;
-  }).join('');
-
   container.innerHTML = `
     <!-- Blurred Background Overlay -->
     <div class="match-celebration-backdrop visible" id="celebration-backdrop"></div>
 
     <!-- Centered Celebration Dialog -->
     <div class="match-celebration-dialog visible" role="dialog" aria-modal="true" aria-labelledby="celebration-title">
-      <!-- Confetti burst effect -->
-      <div class="confetti-container" aria-hidden="true">${confettiHtml}</div>
-
       <!-- Close Button -->
       <button class="celebration-close-btn" id="btn-close-celebration" type="button" aria-label="Close celebration">
         ${icons.close}
@@ -233,7 +248,7 @@ export function showMatchCelebrationModal(match, currentUser) {
 
       <!-- Bottom Dismiss Link -->
       <button class="celebration-dismiss-link" id="btn-dismiss-celebration" type="button">
-        Continue browsing home
+        Close
       </button>
     </div>
   `;
@@ -253,7 +268,6 @@ export function showMatchCelebrationModal(match, currentUser) {
   // Click listeners
   container.querySelector('#btn-close-celebration')?.addEventListener('click', dismissModal);
   container.querySelector('#btn-dismiss-celebration')?.addEventListener('click', dismissModal);
-  container.querySelector('#celebration-backdrop')?.addEventListener('click', dismissModal);
 
   // Message option: navigate directly to 1v1 chat with match partner
   container.querySelector('#btn-celebration-message')?.addEventListener('click', () => {

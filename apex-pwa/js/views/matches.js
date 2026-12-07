@@ -15,6 +15,7 @@ import { showLoginSheet } from '../auth/login-sheet.js';
 import { getMatches, getRequestsInbox, respondToRequest, cancelMatchRequest } from '../services/matches.js';
 import { showToast, showNotificationToast } from '../services/notifications.js';
 import { refreshBadges } from './notifications-panel.js';
+import { celebrateMatch } from './match-celebration.js';
 
 let activeMatchesCleanup = null;
 
@@ -438,8 +439,9 @@ async function renderRequestsInbox(mount, reload, preloadedInbox = null, matches
       const match = await respondToRequest(btn.getAttribute('data-req-id'), true);
       refreshBadges();
       if (match?.id) {
-        showNotificationToast({ title: 'Match on!', body: 'Chat is unlocked. Agree the court and time.' });
+        // The match screen comes first (the chat opens underneath it)
         window.location.hash = `#/chat/${match.id}`;
+        celebrateMatch(match.id);
       } else {
         reload();
       }

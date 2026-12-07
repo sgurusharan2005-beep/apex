@@ -239,11 +239,15 @@ export function subscribeToUserNotifications(userId, onNotification) {
         clearMemoryCache('notifs:');
         clearMemoryCache('requests:');
         clearMemoryCache('matches:');
-        showNotificationToast({
-          title: notif.title,
-          body: notif.body,
-          actionHash: notificationTarget(notif)
-        });
+        // "Request accepted" is announced by the full match screen instead;
+        // the notification itself stays in the bell list
+        if (notif.type !== 'request_accepted') {
+          showNotificationToast({
+            title: notif.title,
+            body: notif.body,
+            actionHash: notificationTarget(notif)
+          });
+        }
         // An admin changed this player's account: let the app re-read standing
         if (notif.type === 'account_notice') window.dispatchEvent(new CustomEvent('apex:account-changed'));
         if (typeof onNotification === 'function') {
