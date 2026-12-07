@@ -115,7 +115,7 @@ export async function renderMatchesView(container) {
     onEvent: () => {
       clearMemoryCache('requests:');
       syncRequestsBadge();
-      if (currentTab === 'requests') renderActiveTab({ silent: true });
+      if (currentTab === 'requests') scheduleSilentRefresh();
       refreshBadges();
     }
   });
@@ -126,7 +126,7 @@ export async function renderMatchesView(container) {
       clearMemoryCache('requests:');
       clearMemoryCache('matches:');
       syncRequestsBadge();
-      renderActiveTab({ silent: true });
+      scheduleSilentRefresh();
       refreshBadges();
     }
   });
@@ -135,7 +135,7 @@ export async function renderMatchesView(container) {
     filter: `player1_id=eq.${user.id}`,
     onEvent: () => {
       clearMemoryCache('matches:');
-      renderActiveTab({ silent: true });
+      scheduleSilentRefresh();
       refreshBadges();
     }
   });
@@ -144,10 +144,19 @@ export async function renderMatchesView(container) {
     filter: `player2_id=eq.${user.id}`,
     onEvent: () => {
       clearMemoryCache('matches:');
-      renderActiveTab({ silent: true });
+      scheduleSilentRefresh();
       refreshBadges();
     }
   });
+
+  // A new notification (request, acceptance, result…) refreshes the lists in place
+  const onLiveRefresh = () => {
+    clearMemoryCache('requests:');
+    clearMemoryCache('matches:');
+    syncRequestsBadge();
+    scheduleSilentRefresh();
+  };
+  window.addEventListener('apex:live-refresh', onLiveRefresh);
 
   const onLeaveMatches = () => {
     const base = window.location.hash.replace('#/', '').split('?')[0];
@@ -158,6 +167,8 @@ export async function renderMatchesView(container) {
   };
   activeMatchesCleanup = () => {
     window.removeEventListener('hashchange', onLeaveMatches);
+    window.removeEventListener('apex:live-refresh', onLiveRefresh);
+    clearTimeout(silentTimer);
     unsubReqPoster();
     unsubReqRequester();
     unsubMatchesP1();
@@ -184,6 +195,11 @@ export async function renderMatchesView(container) {
 
   let activeTabRequestId = 0;
   let lastRenderedTab = null;
+  let silentTimer = null;
+  function scheduleSilentRefresh() {
+    clearTimeout(silentTimer);
+    silentTimer = setTimeout(() => renderActiveTab({ silent: true }), 300);
+  }
 
   async function renderActiveTab({ silent = false } = {}) {
     // A live update while the player is mid-action waits for that action to finish
