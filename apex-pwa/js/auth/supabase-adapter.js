@@ -132,7 +132,8 @@ export class SupabaseAuthAdapter extends AuthAdapter {
     const sb = getSupabase();
     if (sb) {
       try {
-        await sb.auth.signOut();
+        // 'local': sign out this browser only, keep the player's other devices signed in
+        await sb.auth.signOut({ scope: 'local' });
       } catch (e) {
         console.warn('[SupabaseAuthAdapter] signOut error:', e);
       }

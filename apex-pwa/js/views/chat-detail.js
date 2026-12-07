@@ -34,13 +34,19 @@ function cleanupActiveChat() {
 export async function renderChatDetailView(container, matchId) {
   cleanupActiveChat();
 
+  // The player may navigate away while this chat is still loading; a late
+  // render must not paint over the page they moved to
+  const stillOnThisChat = () => window.location.hash.includes(matchId);
+
   const currentUser = await getCurrentUser();
+  if (!stillOnThisChat()) return;
   if (!currentUser) {
     window.location.hash = '#/chat';
     return;
   }
 
   const matches = await getMatches({ status: 'all' });
+  if (!stillOnThisChat()) return;
   let match = matches.find((m) => m.id === matchId);
 
   if (!match) {
@@ -437,7 +443,7 @@ export async function renderChatDetailView(container, matchId) {
       ? `<div class="chat-readonly-note">Chat archived · this match is ${esc(match.status)}.</div>`
       : `
         <form class="chat-input-bar" id="chat-input-form">
-          <input type="text" id="chat-message-input" class="chat-input-field" placeholder="Message ${esc(opponentName)}..." maxlength="500" autocomplete="off" enterkeyhint="send" aria-label="Type a message" />
+          <textarea id="chat-message-input" class="chat-input-field chat-input-textarea" rows="1" placeholder="Message ${esc(opponentName)}..." maxlength="2000" autocomplete="off" enterkeyhint="send" aria-label="Type a message. Enter sends, Shift+Enter adds a new line"></textarea>
           <button type="submit" class="chat-send-btn" aria-label="Send message">
             <svg class="icon-2px" viewBox="0 0 24 24" style="width: 18px; height: 18px;"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
           </button>
@@ -445,15 +451,28 @@ export async function renderChatDetailView(container, matchId) {
       `;
     const form = composerMount.querySelector('#chat-input-form');
     const input = composerMount.querySelector('#chat-message-input');
-    // Enter that only confirms an IME word (e.g. Tamil / Hindi keyboards) must not send
+    // Grow with the text (up to ~6 lines), like a messaging app
+    const autosize = () => {
+      if (!input) return;
+      input.style.height = 'auto';
+      input.style.height = `${Math.min(input.scrollHeight, 140)}px`;
+    };
+    input?.addEventListener('input', autosize);
+    // Enter sends; Shift+Enter is a new line; Enter that only confirms an IME
+    // word (Tamil / Hindi keyboards) does nothing
     input?.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && (e.isComposing || e.keyCode === 229)) e.preventDefault();
+      if (e.key !== 'Enter') return;
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.shiftKey) return;
+      e.preventDefault();
+      form.requestSubmit ? form.requestSubmit() : form.dispatchEvent(new Event('submit', { cancelable: true }));
     });
     form?.addEventListener('submit', (e) => {
       e.preventDefault();
       const text = input.value.trim();
       if (!text) return;
       input.value = '';
+      autosize();
       input.focus();
       sendNew(text);
     });

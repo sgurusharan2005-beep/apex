@@ -4978,3 +4978,38 @@ body:has(.modal-dialog.visible) .demo-mode-pill { display: none; }
   font-size: 0.75rem;
   text-align: center;
 }
+
+/* Free-flowing chat text: keep line breaks, wrap long words/links, grow the box */
+.message-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-input-bar { align-items: flex-end; }
+.chat-input-textarea {
+  resize: none;
+  min-height: 22px;
+  max-height: 140px;
+  line-height: 1.4;
+  padding: 8px 0;
+  overflow-y: auto;
+}
+.chat-input-bar { border-radius: 26px; }
+
+/* Requests tab: both sides of matchmaking */
+.req-columns { display: flex; flex-direction: column; gap: 22px; }
+@media (min-width: 900px) { .req-columns { display: grid; grid-template-columns: 1fr 1fr; align-items: start; } }
+.req-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.req-subhead { display: block; margin: 16px 0 8px; }
+.req-list { display: flex; flex-direction: column; gap: 10px; }
+.req-card { padding: 12px 14px; }
+.req-card-top { display: flex; align-items: flex-start; gap: 10px; }
+.req-card-body { flex: 1; min-width: 0; }
+.req-name { font-size: 0.95rem; display: block; }
+.req-sub { font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
+.req-game { font-size: 0.74rem; color: var(--muted); text-transform: capitalize; margin-top: 2px; overflow-wrap: anywhere; }
+.req-actions { display: flex; gap: 8px; margin-top: 12px; }
+.req-actions .btn-pill { flex: 1; }
+.req-open-chat { margin-top: 12px; }
+.req-empty { text-align: center; padding: 18px 12px; border-style: dashed; color: var(--muted); font-size: 0.85rem; }
+.req-card.req-declined, .req-card.req-cancelled, .req-card.req-expired { opacity: 0.65; }
+.req-card.req-accepted { border-color: var(--accent); }
+.req-status-accepted { background-color: var(--accent); color: var(--ink, #111512); border-color: var(--accent); }
+.req-status-pending { background-color: #FFF8E1; }
+.badge-muted { background-color: var(--outline-subtle, #E3E8E1); color: var(--ink, #111512); }

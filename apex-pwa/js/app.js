@@ -20,7 +20,7 @@ import { renderProfileView } from './views/profile.js';
 import { renderSportDiscoveryView } from './views/sport-discovery.js';
 import { showPostGameModal } from './views/post-game.js';
 import { renderTurfsPage, renderTurfDetailPage } from './views/turf-booking.js';
-import { subscribeToUserNotifications, getUserNotifications, showNotificationToast, notificationTarget } from './services/notifications.js';
+import { subscribeToUserNotifications, getUserNotifications, showNotificationToast, notificationTarget, showToast } from './services/notifications.js';
 import { renderAccountBanner } from './views/account-banner.js';
 import { showNotificationsPanel, refreshBadges } from './views/notifications-panel.js';
 import { checkAndShowMatchCelebration } from './views/match-celebration.js';
@@ -454,6 +454,8 @@ async function initApp() {
   // Admin decisions reach an open app: realtime account notices (live mode),
   // and a re-check whenever the player comes back to the tab.
   window.addEventListener('apex:account-changed', () => renderAccountBanner({ force: true }));
+  // Another tab signed in as a different player (one login per browser): say so before reloading
+  window.addEventListener('apex:identity-changed', (e) => showToast(e.detail?.message || 'Your account changed in another tab. Reloading…'));
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       renderAccountBanner({ force: true });

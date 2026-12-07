@@ -28,6 +28,8 @@ async function startServer() {
     await ctx.route('**/js/env.js', (r) => r.fulfill({ contentType: 'application/javascript', body: 'window.APEX_CONFIG = { supabaseUrl: "https://mock.supabase.co", supabaseAnonKey: "mock-key", otpMode: "sms" };' }));
     await ctx.route('**/js/vendor/supabase.js', (r) => r.fulfill({ contentType: 'application/javascript', body: MOCK }));
     const page = await ctx.newPage();
+    const allLogs = [];
+    page.on('console', (m) => allLogs.push(m.type() + ':' + m.text().slice(0, 160)));
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 
@@ -139,6 +141,88 @@ async function startServer() {
     const bodyText = await page.textContent('body');
     check(/already reported a result/.test(bodyText), 'Server rejection message is shown to the player');
     check(await page.isEnabled('#btn-winner-submit'), 'Submit button re-enabled so the player can try again');
+
+    console.log('\n▶ Free-flowing text: Shift+Enter = new line, Enter = send');
+    await page.fill('#chat-message-input', 'line one');
+    await page.press('#chat-message-input', 'Shift+Enter');
+    await page.type('#chat-message-input', 'line two');
+    check((await page.inputValue('#chat-message-input')) === 'line one\nline two', 'Shift+Enter adds a line instead of sending');
+    await page.press('#chat-message-input', 'Enter');
+    await page.waitForTimeout(500);
+    check(await dbCount('line one\nline two') === 1, 'Multi-line message stored with its line break');
+    const lines = await page.$$eval('.message-row.mine .message-text', (els) => els.map((e) => e.getBoundingClientRect().height));
+    check(lines[lines.length - 1] > 30, 'Line break shows inside the bubble');
+    const longWord = 'x'.repeat(180);
+    await send(longWord);
+    await page.waitForTimeout(400);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+    check(overflow, 'A very long word wraps instead of stretching the page');
+
+    console.log('\n▶ Requests tab: both sides');
+    await page.evaluate(() => {
+      const m = window.__mock; const d = m.db; const day = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+      d.posts.push({ id: 'aaaaaaaa-0000-4000-8000-000000000001', user_id: m.U1, sport: 'badminton', place: 'Besant Nagar', scheduled_date: day, time_slot: 'Evening (6:00 – 9:00 PM)', status: 'open', created_at: new Date().toISOString() });
+      d.posts.push({ id: 'aaaaaaaa-0000-4000-8000-000000000002', user_id: m.U2, sport: 'badminton', place: 'Velachery', scheduled_date: day, time_slot: 'Morning (6:00 – 9:00 AM)', status: 'open', created_at: new Date().toISOString() });
+      d.requests.push({ id: 'bbbbbbbb-0000-4000-8000-000000000001', post_id: 'aaaaaaaa-0000-4000-8000-000000000001', requester_id: m.U2, poster_id: m.U1, sport: 'badminton', status: 'pending', created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+      d.requests.push({ id: 'bbbbbbbb-0000-4000-8000-000000000002', post_id: 'aaaaaaaa-0000-4000-8000-000000000002', requester_id: m.U1, poster_id: m.U2, sport: 'badminton', status: 'pending', created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+    });
+    await page.goto(`${BASE}/#/matches?tab=requests`);
+    await page.waitForSelector('.req-section', { timeout: 8000 });
+    const inText = await page.textContent('.req-section:nth-of-type(1)');
+    const outText = await page.textContent('.req-section:nth-of-type(2)');
+    check(/Yadav/.test(inText) && /Accept/.test(inText) && /Besant Nagar/.test(inText), 'Poster side: incoming request with Accept / Decline and game details');
+    check(/Waiting for Yadav/.test(outText) && /Cancel request/.test(outText) && /Velachery/.test(outText), 'Requester side: sent request shows "Waiting for …" + Cancel');
+    check(!/Invalid Date|undefined|null/.test(inText + outText), 'No broken dates or placeholders');
+
+    // The other player accepts our request: requester side updates live, without a reload
+    await page.evaluate(() => {
+      const m = window.__mock; const d = m.db;
+      const r = d.requests.find((x) => x.id === 'bbbbbbbb-0000-4000-8000-000000000002');
+      r.status = 'accepted'; r.updated_at = new Date().toISOString();
+      d.matches.push({ id: '88888888-8888-4888-8888-888888888888', post_id: r.post_id, player1_id: m.U2, player2_id: m.U1, sport: 'badminton', venue: 'Velachery', scheduled_date: d.posts[1].scheduled_date, time_slot: d.posts[1].time_slot, status: 'active', result_status: 'none', created_at: new Date().toISOString() });
+      m.emit('requests', 'UPDATE', { ...r });
+    });
+    await page.waitForTimeout(1200);
+    const outAfter = await page.textContent('.req-section:nth-of-type(2)');
+    check(/accepted\. Match on!/.test(outAfter) && await page.isVisible('.req-section:nth-of-type(2) a.req-open-chat'), 'Live: accepted request shows "Match on!" + Open chat');
+
+    await page.click('.btn-accept-req');
+    await page.waitForFunction(() => location.hash.startsWith('#/chat/7777'), null, { timeout: 5000 }).catch(() => {});
+    check(page.url().includes('#/chat/7777'), 'Accepting opens the new match chat');
+    await page.evaluate(() => { location.hash = '#/matches?tab=requests'; });
+    await page.waitForSelector('.req-section', { timeout: 8000 }).catch(async () => {
+      console.log('    [debug] hash=', await page.evaluate(() => location.hash), 'html=', (await page.evaluate(() => (document.querySelector('#matches-tab-mount')?.innerHTML || document.querySelector('#app-content, main')?.innerHTML || '').slice(0, 400))).replace(/\s+/g, ' '));
+      console.log('    [debug] logs=', allLogs.slice(-15).join(' | '));
+    });
+    const inAfter = await page.textContent('.req-section:nth-of-type(1)');
+    if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/requests-tab.png`, fullPage: true });
+    check(/You accepted\. Match on!/.test(inAfter), 'Poster side history shows the accepted request with Open chat');
+
+    if (process.env.SHOTS_DIR) {
+      await page.evaluate(() => { location.hash = '#/chat/33333333-3333-4333-8333-333333333333'; });
+      await page.waitForSelector('.message-row'); await page.waitForTimeout(400);
+      await page.screenshot({ path: `${process.env.SHOTS_DIR}/chat.png` });
+    }
+    console.log('\n▶ Another player signs in on this browser in a different tab');
+    await page.goto(`${BASE}/#/chat/33333333-3333-4333-8333-333333333333`);
+    await page.waitForSelector('#chat-message-input');
+    const insertsBefore = await page.evaluate(() => window.__mock.insertLog.length);
+    await page.evaluate(() => { window.__mock.sessionUserId = window.__mock.U2; });
+    await send('sent after switch');
+    await page.waitForTimeout(500);
+    const toastText = await page.textContent('.toast-container').catch(() => '');
+    check(/different tab|another tab/i.test(toastText) && !/no longer active/i.test(toastText), 'Explains the account switch (not "match no longer active")');
+    check((await page.evaluate(() => window.__mock.insertLog.length)) === insertsBefore, 'Nothing is sent under the wrong player');
+    const reloaded = await page.waitForEvent('load', { timeout: 5000 }).then(() => true).catch(() => false);
+    check(reloaded, 'Tab reloads as the player who is now signed in');
+
+    await page.waitForSelector('#chat-message-input', { timeout: 8000 });
+    await page.evaluate(() => {
+      window.__mock.sessionUserId = window.__mock.U2;
+      window.dispatchEvent(new StorageEvent('storage', { key: 'sb-sfvucemhjmniknubvzck-auth-token' }));
+    });
+    const reloaded2 = await page.waitForEvent('load', { timeout: 5000 }).then(() => true).catch(() => false);
+    check(reloaded2, 'Login change in another tab is noticed straight away (no action needed)');
 
     console.log('\n▶ Console');
     const real = errors.filter((e) => !/favicon|mock\.supabase\.co|net::ERR|\[APEX DB Mutation Error\]/i.test(e));
