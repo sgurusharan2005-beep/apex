@@ -339,6 +339,15 @@ export async function queryWithRetry({
  * - Standardized error object
  * - Automatic cache invalidation for the table
  */
+/**
+ * Optional check run before every write (registered by auth.js): makes sure
+ * this tab is still signed in as the player shown on screen.
+ */
+let writeGuard = null;
+export function setWriteGuard(fn) {
+  writeGuard = typeof fn === 'function' ? fn : null;
+}
+
 export async function mutateWithTimeout({
   table,
   mutationName,
@@ -347,6 +356,19 @@ export async function mutateWithTimeout({
   mutateFn
 }) {
   await ensureSessionReady();
+
+  if (writeGuard) {
+    try {
+      await writeGuard();
+    } catch (err) {
+      return {
+        data: null,
+        error: new ApexDatabaseError({ message: err.message, code: 'P0001', table, operation: 'write' }),
+        isTimeout: false,
+        isOffline: false
+      };
+    }
+  }
 
   if (signal?.aborted) {
     throw new ApexDatabaseError({

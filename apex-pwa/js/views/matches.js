@@ -24,6 +24,8 @@ export async function renderMatchesView(container) {
     activeMatchesCleanup = null;
   }
   const user = await getCurrentUser();
+  // Navigated away while loading: don't paint over the next page
+  if (!/^#\/matches/.test(window.location.hash)) return;
 
   if (!user) {
     container.innerHTML = `
@@ -113,7 +115,7 @@ export async function renderMatchesView(container) {
     onEvent: () => {
       clearMemoryCache('requests:');
       syncRequestsBadge();
-      if (currentTab === 'requests') renderActiveTab();
+      if (currentTab === 'requests') renderActiveTab({ silent: true });
       refreshBadges();
     }
   });
@@ -124,7 +126,7 @@ export async function renderMatchesView(container) {
       clearMemoryCache('requests:');
       clearMemoryCache('matches:');
       syncRequestsBadge();
-      renderActiveTab();
+      renderActiveTab({ silent: true });
       refreshBadges();
     }
   });
@@ -133,7 +135,7 @@ export async function renderMatchesView(container) {
     filter: `player1_id=eq.${user.id}`,
     onEvent: () => {
       clearMemoryCache('matches:');
-      renderActiveTab();
+      renderActiveTab({ silent: true });
       refreshBadges();
     }
   });
@@ -142,7 +144,7 @@ export async function renderMatchesView(container) {
     filter: `player2_id=eq.${user.id}`,
     onEvent: () => {
       clearMemoryCache('matches:');
-      renderActiveTab();
+      renderActiveTab({ silent: true });
       refreshBadges();
     }
   });
@@ -181,10 +183,16 @@ export async function renderMatchesView(container) {
   });
 
   let activeTabRequestId = 0;
+  let lastRenderedTab = null;
 
-  async function renderActiveTab() {
+  async function renderActiveTab({ silent = false } = {}) {
+    // A live update while the player is mid-action waits for that action to finish
+    if (silent && mountEl.querySelector('button:disabled')) {
+      setTimeout(() => renderActiveTab({ silent: true }), 600);
+      return;
+    }
     const thisReqId = ++activeTabRequestId;
-    mountEl.innerHTML = renderSkeletonList(2, 'card');
+    if (!silent || lastRenderedTab !== currentTab) mountEl.innerHTML = renderSkeletonList(2, 'card');
 
     try {
       if (currentTab === 'active') {
@@ -192,16 +200,18 @@ export async function renderMatchesView(container) {
         if (thisReqId !== activeTabRequestId) return;
         renderActiveMatches(mountEl, matches);
       } else if (currentTab === 'requests') {
-        const inbox = await getRequestsInbox();
+        const [inbox, matches] = await Promise.all([getRequestsInbox(), getMatches({ status: 'all' })]);
         if (thisReqId !== activeTabRequestId) return;
-        renderRequestsInbox(mountEl, () => renderActiveTab(), inbox);
+        renderRequestsInbox(mountEl, () => renderActiveTab({ silent: true }), inbox, matches);
       } else if (currentTab === 'past') {
         const matches = await getMatches({ status: 'completed' });
         if (thisReqId !== activeTabRequestId) return;
         renderPastMatches(mountEl, matches);
       }
+      lastRenderedTab = currentTab;
     } catch (err) {
       if (thisReqId !== activeTabRequestId) return;
+      if (silent && lastRenderedTab === currentTab) return; // keep what is on screen
       mountEl.innerHTML = renderErrorState({
         message: 'Failed to load matches. Please check your connection.',
         onRetryId: 'btn-retry-tab'
@@ -269,134 +279,172 @@ async function renderActiveMatches(mount, preloadedMatches = null) {
 }
 
 /**
- * Render Requests Inbox (Incoming & Sent)
+ * Render Requests Inbox: both sides of matchmaking on one screen
+ *
+ *   REQUESTS TO YOUR GAMES  (you posted the game)
+ *     - waiting for you  -> Accept / Decline
+ *     - recent decisions -> Accepted (Open chat) / Declined / Cancelled by player
+ *
+ *   REQUESTS YOU SENT       (you asked to play)
+ *     - waiting          -> "Waiting for <poster>" + Cancel
+ *     - accepted         -> "Match on!" + Open chat
+ *     - declined / cancelled / expired (muted)
  */
-async function renderRequestsInbox(mount, reload, preloadedInbox = null) {
+const REQ_STATUS_LABEL = {
+  pending: 'WAITING',
+  accepted: 'ACCEPTED',
+  declined: 'DECLINED',
+  cancelled: 'CANCELLED',
+  expired: 'EXPIRED'
+};
+
+function byNewest(a, b) {
+  return new Date(b.updated_at || b.created_at) - new Date(a.updated_at || a.created_at);
+}
+
+function gameLine(req) {
+  const parts = [`1v1 ${req.sport}`, req.place, req.scheduled_date ? formatDateLabel(req.scheduled_date) : null, req.time_slot ? formatSlotLabel(req.time_slot) : null];
+  return parts.filter(Boolean).map((p) => esc(p)).join(' · ');
+}
+
+function findMatchFor(req, matches, otherPlayerId) {
+  return (matches || []).find((m) => m.post_id === req.post_id && m.opponent_id === otherPlayerId) ||
+    (matches || []).find((m) => m.post_id === req.post_id) || null;
+}
+
+async function renderRequestsInbox(mount, reload, preloadedInbox = null, matches = []) {
   const { incoming, sent } = preloadedInbox || await getRequestsInbox();
 
-  const pendingIncoming = incoming.filter((r) => r.status === 'pending');
-  const pastIncoming = incoming.filter((r) => r.status !== 'pending');
+  const waitingForMe = incoming.filter((r) => r.status === 'pending').sort(byNewest);
+  const decidedIncoming = incoming.filter((r) => r.status !== 'pending').sort(byNewest).slice(0, 8);
+  const SENT_ORDER = { pending: 0, accepted: 1, declined: 2, cancelled: 3, expired: 4 };
+  const sentSorted = sent.slice().sort((a, b) => ((SENT_ORDER[a.status] ?? 9) - (SENT_ORDER[b.status] ?? 9)) || byNewest(a, b)).slice(0, 15);
+
+  const incomingCard = (req) => `
+    <div class="card req-card req-card-action" data-req-card="${esc(req.id)}">
+      <div class="req-card-top">
+        ${renderAvatar({ name: req.requester_name, photoUrl: req.requester_photo, size: 44 })}
+        <div class="req-card-body">
+          <strong class="req-name">${esc(req.requester_name)}</strong>
+          <div class="req-sub">wants to play · Rating ${esc(req.requester_rating)}</div>
+          <div class="req-game">${gameLine(req)}</div>
+        </div>
+        <span class="skill-badge status-chip">NEW</span>
+      </div>
+      <div class="req-actions">
+        <button class="btn-pill btn-accent btn-sm btn-accept-req" data-req-id="${esc(req.id)}" type="button">
+          <span>Accept</span>${icons.check}
+        </button>
+        <button class="btn-pill btn-outline btn-sm btn-decline-req" data-req-id="${esc(req.id)}" type="button">
+          <span>Decline</span>
+        </button>
+      </div>
+    </div>`;
+
+  const historyRow = (req, { who, photo, otherId, mine }) => {
+    const match = req.status === 'accepted' ? findMatchFor(req, matches, otherId) : null;
+    const note = mine
+      ? (req.status === 'pending' ? `Waiting for ${esc(who)} to respond`
+        : req.status === 'accepted' ? `${esc(who)} accepted. Match on!`
+        : req.status === 'declined' ? `${esc(who)} declined`
+        : req.status === 'cancelled' ? 'You cancelled this request'
+        : 'This game expired')
+      : (req.status === 'accepted' ? 'You accepted. Match on!'
+        : req.status === 'declined' ? 'You declined'
+        : req.status === 'cancelled' ? `${esc(who)} cancelled the request`
+        : 'Expired');
+    return `
+      <div class="card req-card req-${esc(req.status)}" data-req-card="${esc(req.id)}">
+        <div class="req-card-top">
+          ${renderAvatar({ name: who, photoUrl: photo, size: 38 })}
+          <div class="req-card-body">
+            <strong class="req-name">${esc(who)}</strong>
+            <div class="req-game">${gameLine(req)}</div>
+            <div class="req-sub">${note}</div>
+          </div>
+          <span class="skill-badge status-chip req-status-${esc(req.status)}">${esc(REQ_STATUS_LABEL[req.status] || String(req.status).toUpperCase())}</span>
+        </div>
+        ${req.status === 'accepted' && match ? `
+          <a href="#/chat/${esc(match.id)}" class="btn-pill btn-sm btn-block req-open-chat"><span>Open chat</span>${icons.chevronRight}</a>` : ''}
+        ${mine && req.status === 'pending' ? `
+          <div class="req-actions"><button class="btn-pill btn-outline btn-sm btn-cancel-req" data-req-id="${esc(req.id)}" type="button"><span>Cancel request</span></button></div>` : ''}
+      </div>`;
+  };
 
   mount.innerHTML = `
-    <div>
-      <!-- Incoming Requests Section -->
-      <span class="label-upper" style="margin-bottom: 8px; display: block;">INCOMING REQUESTS (${pendingIncoming.length})</span>
-      
-      ${pendingIncoming.length === 0 ? `
-        <div class="card" style="text-align: center; padding: 20px 12px; margin-bottom: 16px; border-style: dashed;">
-          <p class="text-muted" style="font-size: 0.85rem;">No incoming match requests at the moment.</p>
+    <div class="req-columns">
+      <section class="req-section" aria-labelledby="req-in-title">
+        <div class="req-section-head">
+          <span class="label-upper" id="req-in-title">Requests to your games</span>
+          ${waitingForMe.length ? `<span class="badge-mini">${waitingForMe.length} waiting</span>` : ''}
         </div>
-      ` : `
-        <div style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 20px;">
-          ${pendingIncoming.map((req) => `
-            <div class="card" style="padding: 14px;">
-              <div style="display: flex; align-items: center; justify-content: space-between;">
-                <div style="display: flex; align-items: center; gap: 10px;">
-                  ${renderAvatar({ name: req.requester_name, photoUrl: req.requester_photo, size: 44 })}
-                  <div>
-                    <strong style="font-size: 0.95rem;">${esc(req.requester_name)}</strong>
-                    <div style="font-size: 0.75rem; color: var(--muted); text-transform: capitalize;">
-                      Wants to play 1v1 ${esc(req.sport)} · Rating ${esc(req.requester_rating)}
-                    </div>
-                    <div style="font-size: 0.72rem; color: var(--muted);">
-                      ${esc(req.place)} · ${esc(formatDateLabel(req.scheduled_date))} · ${esc(formatSlotLabel(req.time_slot))}
-                    </div>
-                  </div>
-                </div>
-                <span class="skill-badge beginner">NEW</span>
-              </div>
+        ${waitingForMe.length === 0 ? `
+          <div class="card req-empty">No one is waiting on you right now. Players who ask to join your games show up here.</div>
+        ` : `<div class="req-list">${waitingForMe.map(incomingCard).join('')}</div>`}
+        ${decidedIncoming.length ? `
+          <span class="label-upper req-subhead">Recent decisions</span>
+          <div class="req-list">${decidedIncoming.map((r) => historyRow(r, { who: r.requester_name, photo: r.requester_photo, otherId: r.requester_id, mine: false })).join('')}</div>
+        ` : ''}
+      </section>
 
-              <div style="display: flex; gap: 8px; margin-top: 14px;">
-                <button class="btn-pill btn-accent btn-sm btn-accept-req" data-req-id="${esc(req.id)}" style="flex: 1;">
-                  <span>Accept Match</span>
-                  ${icons.check}
-                </button>
-                <button class="btn-pill btn-outline btn-sm btn-decline-req" data-req-id="${esc(req.id)}" style="flex: 1;">
-                  <span>Decline</span>
-                </button>
-              </div>
-            </div>
-          `).join('')}
+      <section class="req-section" aria-labelledby="req-out-title">
+        <div class="req-section-head">
+          <span class="label-upper" id="req-out-title">Requests you sent</span>
+          ${sent.filter((r) => r.status === 'pending').length ? `<span class="badge-mini badge-muted">${sent.filter((r) => r.status === 'pending').length} pending</span>` : ''}
         </div>
-      `}
-
-      <!-- Sent Requests Section -->
-      <span class="label-upper" style="margin-bottom: 8px; display: block;">REQUESTS YOU SENT (${sent.length})</span>
-      ${sent.length === 0 ? `
-        <div class="card" style="text-align: center; padding: 18px 12px; border-style: dashed;">
-          <p class="text-muted" style="font-size: 0.85rem;">You have not sent any requests yet.</p>
-        </div>
-      ` : `
-        <div style="display: flex; flex-direction: column; gap: 8px;">
-          ${sent.map((req) => `
-            <div class="card" style="padding: 12px 14px; display: flex; align-items: center; justify-content: space-between;">
-              <div>
-                <strong style="font-size: 0.88rem; text-transform: capitalize;">1v1 ${esc(req.sport)} · ${esc(req.place)}</strong>
-                <div style="font-size: 0.75rem; color: var(--muted);">To ${esc(req.poster_name || 'Player')} · ${esc(formatDateLabel(req.scheduled_date))} · ${esc(formatSlotLabel(req.time_slot))}</div>
-              </div>
-              <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
-                <span class="skill-badge status-${esc(req.status)}">
-                  ${esc(req.status.toUpperCase())}
-                </span>
-                ${req.status === 'pending' ? `<button class="link-btn btn-cancel-req" data-req-id="${esc(req.id)}" type="button">Cancel</button>` : ''}
-              </div>
-            </div>
-          `).join('')}
-        </div>
-      `}
+        ${sentSorted.length === 0 ? `
+          <div class="card req-empty">You haven't asked to join a game yet. Open a sport and tap <strong>Request to play</strong>.</div>
+        ` : `<div class="req-list">${sentSorted.map((r) => historyRow(r, { who: r.poster_name || 'Player', photo: r.poster_photo, otherId: r.poster_id, mine: true })).join('')}</div>`}
+      </section>
     </div>
   `;
 
-  // Attach Accept & Decline handlers
+  // One action at a time per card; the card stays disabled until the server answers
+  const runAction = async (btn, label, fn) => {
+    const card = btn.closest('[data-req-card]');
+    const buttons = card ? card.querySelectorAll('button') : [btn];
+    buttons.forEach((b) => (b.disabled = true));
+    const original = btn.innerHTML;
+    btn.innerHTML = `<span>${label}</span>`;
+    try {
+      return await fn();
+    } catch (err) {
+      buttons.forEach((b) => (b.disabled = false));
+      btn.innerHTML = original;
+      showToast(err.message || 'Something went wrong. Please try again.', 'error');
+      reload();
+      return undefined;
+    }
+  };
+
   mount.querySelectorAll('.btn-accept-req').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const id = btn.getAttribute('data-req-id');
-      const original = btn.innerHTML;
-      btn.disabled = true;
-      btn.innerHTML = `<span>Accepting...</span>`;
-      try {
-        const match = await respondToRequest(id, true);
-        refreshBadges();
-        if (match) {
-          showNotificationToast({ title: 'Match on!', body: 'Chat is unlocked. Agree the court and time.' });
-          window.location.hash = `#/chat/${match.id}`;
-        } else {
-          reload();
-        }
-      } catch (err) {
-        btn.disabled = false;
-        btn.innerHTML = original;
-        showToast(err.message || 'Could not accept request.', 'error');
+    btn.addEventListener('click', () => runAction(btn, 'Accepting…', async () => {
+      const match = await respondToRequest(btn.getAttribute('data-req-id'), true);
+      refreshBadges();
+      if (match?.id) {
+        showNotificationToast({ title: 'Match on!', body: 'Chat is unlocked. Agree the court and time.' });
+        window.location.hash = `#/chat/${match.id}`;
+      } else {
+        reload();
       }
-    });
+    }));
   });
 
   mount.querySelectorAll('.btn-decline-req').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const id = btn.getAttribute('data-req-id');
-      btn.disabled = true;
-      try {
-        await respondToRequest(id, false);
-        showToast('Request declined');
-      } catch (err) {
-        showToast(err.message || 'Could not decline request.', 'error');
-      }
+    btn.addEventListener('click', () => runAction(btn, 'Declining…', async () => {
+      await respondToRequest(btn.getAttribute('data-req-id'), false);
+      showToast('Request declined');
       refreshBadges();
       reload();
-    });
+    }));
   });
 
   mount.querySelectorAll('.btn-cancel-req').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      btn.disabled = true;
-      try {
-        await cancelMatchRequest(btn.getAttribute('data-req-id'));
-        showToast('Request cancelled');
-      } catch (err) {
-        showToast(err.message || 'Could not cancel request.', 'error');
-      }
+    btn.addEventListener('click', () => runAction(btn, 'Cancelling…', async () => {
+      await cancelMatchRequest(btn.getAttribute('data-req-id'));
+      showToast('Request cancelled');
       reload();
-    });
+    }));
   });
 }
 

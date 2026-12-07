@@ -7,7 +7,7 @@
  */
 
 import { config, isSupabaseConfigured } from './config.js';
-import { getSupabase, ensureSessionReady, queryWithRetry, mutateWithTimeout, resetSessionReady, clearMemoryCache } from './db.js';
+import { getSupabase, ensureSessionReady, queryWithRetry, mutateWithTimeout, resetSessionReady, clearMemoryCache, setWriteGuard } from './db.js';
 import { getAllSports } from './sports.js';
 import { SupabaseAuthAdapter } from './auth/supabase-adapter.js';
 import { DemoOtpAuthAdapter, DEMO_TEST_PHONE_NUMBERS } from './auth/demo-adapter.js';
@@ -101,6 +101,89 @@ function notifyAuthChange(user, profile) {
   });
 }
 
+/* ---------------------------------------------------------------------------
+ * One signed-in player per browser (cloud mode)
+ *
+ * Supabase keeps ONE login per browser, shared by every tab. If a different
+ * player signs in (or signs out) in another tab, this tab must not keep acting
+ * as the old player: its requests would carry the new player's login under
+ * the old player's name, and the database rightly rejects them. So we watch
+ * for that and reload this tab as whoever is now signed in.
+ * ------------------------------------------------------------------------- */
+let identityWatchStarted = false;
+let identityChangeHandled = false;
+
+function cloudAuthActive() {
+  return Boolean(getSupabase()) && !isDemoMode();
+}
+
+function handleIdentityChange(newUserId) {
+  if (identityChangeHandled) return;
+  identityChangeHandled = true;
+  activeUser = null;
+  activeProfile = null;
+  clearMemoryCache();
+  const msg = newUserId
+    ? 'A different player signed in on this browser in another tab. Reloading as that player…'
+    : 'You were signed out in another tab. Reloading…';
+  try {
+    window.dispatchEvent(new CustomEvent('apex:identity-changed', { detail: { userId: newUserId, message: msg } }));
+  } catch (e) {}
+  setTimeout(() => window.location.reload(), 1800);
+}
+
+async function checkIdentity(event) {
+  if (!activeUser || identityChangeHandled || !cloudAuthActive()) return;
+  try {
+    const { data } = await getSupabase().auth.getSession();
+    const sessionUserId = data?.session?.user?.id || null;
+    if (sessionUserId !== activeUser.id) handleIdentityChange(sessionUserId);
+  } catch (e) {}
+}
+
+export function startIdentityWatch() {
+  if (identityWatchStarted || typeof window === 'undefined' || !cloudAuthActive()) return;
+  identityWatchStarted = true;
+  setWriteGuard(assertSignedInAsCurrentPlayer);
+  try {
+    getSupabase().auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_IN' || event === 'SIGNED_OUT' || event === 'USER_UPDATED') {
+        // Let this tab's own login/logout finish updating activeUser first
+        setTimeout(() => checkIdentity(event), 0);
+      }
+    });
+  } catch (e) {}
+  window.addEventListener('storage', (e) => {
+    if (e.key && /^sb-.*-auth-token$/.test(e.key)) checkIdentity('STORAGE');
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') checkIdentity('VISIBLE');
+  });
+}
+
+/**
+ * Call before any write in cloud mode. Throws (and reloads the tab) if this
+ * browser is now signed in as somebody else than the player on screen.
+ */
+export async function assertSignedInAsCurrentPlayer() {
+  if (!cloudAuthActive() || !activeUser) return;
+  let sessionUserId = null;
+  try {
+    const { data } = await getSupabase().auth.getSession();
+    sessionUserId = data?.session?.user?.id || null;
+  } catch (e) {
+    return;
+  }
+  if (sessionUserId !== activeUser.id) {
+    handleIdentityChange(sessionUserId);
+    throw new Error(
+      sessionUserId
+        ? 'Another player signed in on this browser in a different tab. This page is reloading as that player.'
+        : 'You were signed out in another tab. Please sign in again.'
+    );
+  }
+}
+
 /**
  * Register auth listener
  */
@@ -189,6 +272,7 @@ export async function getCurrentUser(forceRefresh = false) {
   try {
     const user = await adapter.getCurrentUser();
     activeUser = user || null;
+    startIdentityWatch();
     return activeUser;
   } catch (e) {
     console.warn('[APEX Auth] Could not retrieve user from adapter:', e);

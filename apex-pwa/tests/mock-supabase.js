@@ -37,7 +37,9 @@
       }));
     }
   });
-  const user = { id: U1, phone: '919000000001' };
+  const users = { [U1]: { id: U1, phone: '919000000001' }, [U2]: { id: U2, phone: '919000000002' } };
+  mock.sessionUserId = U1;
+  const currentSession = () => (mock.sessionUserId ? { access_token: 'x', refresh_token: 'y', user: users[mock.sessionUserId] } : null);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const clone = (x) => JSON.parse(JSON.stringify(x));
   const pub = (id) => { const p = db.profiles.find((x) => x.id === id); return p ? { full_name: p.full_name, photo_url: p.photo_url, sports_ratings: p.sports_ratings } : null; };
@@ -98,6 +100,11 @@
     out = out.map((r) => {
       const x = clone(r);
       if (st.table === 'matches') { x.p1 = pub(r.player1_id); x.p2 = pub(r.player2_id); }
+      if (st.table === 'requests') {
+        x.requester = pub(r.requester_id); x.poster = pub(r.poster_id);
+        const post = db.posts.find((p) => p.id === r.post_id);
+        x.post = post ? { place: post.place, scheduled_date: post.scheduled_date, time_slot: post.time_slot, status: post.status } : null;
+      }
       return x;
     });
     await sleep(20);
@@ -134,6 +141,21 @@
         db.messages.forEach((m) => { if (m.match_id === args.p_match_id && m.sender_id !== U1 && !m.is_read) { m.is_read = true; n++; } });
         return { data: n, error: null };
       }
+      if (name === 'rpc_accept_match_request') {
+        const r = db.requests.find((x) => x.id === args.p_request_id);
+        if (!r || r.status !== 'pending') return { data: null, error: { message: 'This request is already ' + (r ? r.status : 'gone') + ' and cannot be accepted.', code: 'P0001' } };
+        const post = db.posts.find((p) => p.id === r.post_id);
+        r.status = 'accepted'; r.updated_at = new Date().toISOString(); post.status = 'matched';
+        const id = '77777777-7777-4777-8777-77777777777' + db.matches.length;
+        db.matches.push({ id, post_id: r.post_id, player1_id: r.poster_id, player2_id: r.requester_id, sport: r.sport, venue: post.place, scheduled_date: post.scheduled_date, time_slot: post.time_slot, status: 'active', result_status: 'none', created_at: new Date().toISOString() });
+        return { data: { success: true, match_id: id }, error: null };
+      }
+      if (name === 'rpc_decline_match_request' || name === 'rpc_cancel_match_request') {
+        const r = db.requests.find((x) => x.id === args.p_request_id);
+        if (!r || r.status !== 'pending') return { data: null, error: { message: 'This request is already ' + (r ? r.status : 'gone') + '.', code: 'P0001' } };
+        r.status = name === 'rpc_decline_match_request' ? 'declined' : 'cancelled'; r.updated_at = new Date().toISOString();
+        return { data: { success: true }, error: null };
+      }
       if (name === 'rpc_report_match_result' && mock.rpcFail) {
         return { data: null, error: { message: 'Your opponent already reported a result. Please confirm or dispute it.', code: 'P0001' } };
       }
@@ -152,7 +174,6 @@
     return ch;
   }
 
-  const session = { access_token: 'x', refresh_token: 'y', user };
   window.supabase = {
     createClient() {
       return {
@@ -163,12 +184,12 @@
         storage: { from: () => ({ upload: async () => ({ error: null }), getPublicUrl: () => ({ data: { publicUrl: '' } }) }) },
         functions: { invoke: async () => ({ data: null, error: null }) },
         auth: {
-          getSession: async () => ({ data: { session }, error: null }),
-          getUser: async () => ({ data: { user }, error: null }),
-          refreshSession: async () => ({ data: { session }, error: null }),
+          getSession: async () => ({ data: { session: currentSession() }, error: null }),
+          getUser: async () => ({ data: { user: currentSession()?.user || null }, error: null }),
+          refreshSession: async () => ({ data: { session: currentSession() }, error: null }),
           onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
           signOut: async () => ({ error: null }),
-          setSession: async () => ({ data: { session }, error: null })
+          setSession: async () => ({ data: { session: currentSession() }, error: null })
         }
       };
     }
