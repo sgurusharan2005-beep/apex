@@ -9,7 +9,7 @@
  * - In-app notification triggers
  */
 
-import { queryWithRetry, mutateWithTimeout, getSupabase } from '../db.js';
+import { queryWithRetry, mutateWithTimeout, getSupabase, clearMemoryCache } from '../db.js';
 import { getCurrentUser, getCurrentProfile, isDemoMode, calculateProfileCompletion, getLocalProfileById, applyConfirmedRating } from '../auth.js';
 import { calculateEloChange } from './elo.js';
 import { localDateStr, formatDateLabel, formatSlotLabel } from '../components.js';
@@ -333,6 +333,7 @@ export async function getRequestsInbox() {
       table: 'requests',
       queryName: 'getRequestsInbox',
       cacheKey: `requests:${user.id}`,
+      ttlMs: 3000,
       queryFn: async (client) => {
         return client
           .from('requests')
@@ -503,6 +504,10 @@ export async function respondToRequest(requestId, accept = true) {
 
         if (!rpcErr && rpcRes && rpcRes.match_id) {
           createdMatch = { id: rpcRes.match_id };
+          clearMemoryCache('requests:');
+          clearMemoryCache('matches:');
+          clearMemoryCache('posts:');
+          clearMemoryCache('notifs:');
         } else {
           // Standard client fallback if RPC not installed
           await mutateWithTimeout({
@@ -626,6 +631,7 @@ export async function getMatches({ status = 'active' } = {}) {
       table: 'matches',
       queryName: `getMatches_${status}`,
       cacheKey: `matches:${user.id}:${status}`,
+      ttlMs: 3000,
       queryFn: async (client) => {
         let q = client
           .from('matches')

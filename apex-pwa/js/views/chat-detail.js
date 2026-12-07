@@ -12,6 +12,7 @@
 
 import { icons } from '../icons.js';
 import { esc, renderAvatar, renderCheckMark, renderSkeletonList, localDateStr, formatDateLabel, formatSlotLabel } from '../components.js';
+import { subscribeToTable, clearMemoryCache } from '../db.js';
 import { getCurrentUser } from '../auth.js';
 import { TIME_SLOTS } from '../sports.js';
 import { getMatches, agreeVenueAndTime, reportMatchResult, confirmMatchResult, disputeMatchResult } from '../services/matches.js';
@@ -334,15 +335,45 @@ export async function renderChatDetailView(container, matchId) {
       const text = input.value.trim();
       if (!text) return;
       input.value = '';
+
+      // Optimistic render so outgoing message appears instantaneously
+      const tempId = `opt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const optimisticMsg = {
+        id: tempId,
+        match_id: match.id,
+        sender_id: currentUser.id,
+        content: text,
+        is_read: false,
+        created_at: new Date().toISOString()
+      };
+      appendMessageBubble(optimisticMsg);
+
       try {
-        await sendChatMessage(match.id, text);
-        await loadHistory();
+        const saved = await sendChatMessage(match.id, text);
+        const el = messagesScroll.querySelector(`[data-msg-id="${tempId}"]`);
+        if (el && saved?.id) el.setAttribute('data-msg-id', saved.id);
       } catch (err) {
+        messagesScroll.querySelector(`[data-msg-id="${tempId}"]`)?.remove();
         input.value = text;
         showToast(err.message || 'Message not sent.', 'error');
       }
       input.focus();
     });
+  }
+
+  function appendMessageBubble(msg) {
+    if (!msg) return;
+    if (msg.id && messagesScroll.querySelector(`[data-msg-id="${CSS.escape(msg.id)}"]`)) return;
+    const emptyNote = messagesScroll.querySelector('.chat-empty-note');
+    if (emptyNote) messagesScroll.innerHTML = '';
+    const wrapper = document.createElement('div');
+    wrapper.innerHTML = renderMessageBubble(msg, currentUser.id);
+    const node = wrapper.firstElementChild;
+    if (node) {
+      messagesScroll.appendChild(node);
+      messagesScroll.scrollTop = messagesScroll.scrollHeight;
+      lastRenderedCount = messagesScroll.querySelectorAll('.message-row').length;
+    }
   }
 
   let lastRenderedCount = -1;
@@ -432,18 +463,42 @@ export async function renderChatDetailView(container, matchId) {
   window.addEventListener('apex:data-changed', onDataChanged);
 
   const unsubscribeRealtime = subscribeToMatchMessages(match.id, (newMsg) => {
-    if (newMsg.sender_id !== currentUser.id) loadHistory();
+    if (!newMsg) {
+      loadHistory();
+      return;
+    }
+    if (newMsg.sender_id !== currentUser.id) {
+      appendMessageBubble(newMsg);
+      markMatchMessagesRead(match.id).then(() => refreshBadges()).catch(() => {});
+    }
   });
+
+  const unsubscribeMatchRealtime = subscribeToTable({
+    table: 'matches',
+    filter: `id=eq.${match.id}`,
+    onEvent: () => {
+      clearMemoryCache('matches:');
+      reloadMatch();
+    }
+  });
+
+  const pollTimer = setInterval(() => {
+    if (document.visibilityState === 'visible') {
+      loadHistory();
+    }
+  }, 10000);
 
   const onLeave = () => {
     // Only tear down THIS chat's listeners, and only once we've navigated away
     if (activeChatCleanup === myCleanup && !window.location.hash.includes(match.id)) cleanupActiveChat();
   };
   const myCleanup = () => {
+    clearInterval(pollTimer);
     window.removeEventListener('apex:data-changed', onDataChanged);
     window.removeEventListener('hashchange', onLeave);
     document.removeEventListener('click', onDocClick);
     if (typeof unsubscribeRealtime === 'function') unsubscribeRealtime();
+    if (typeof unsubscribeMatchRealtime === 'function') unsubscribeMatchRealtime();
   };
   activeChatCleanup = myCleanup;
   window.addEventListener('hashchange', onLeave);
@@ -471,7 +526,7 @@ function renderMessageBubble(msg, currentUserId) {
   const isMine = msg.sender_id === currentUserId;
   const time = new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   return `
-    <div class="message-row ${isMine ? 'mine' : 'theirs'}">
+    <div class="message-row ${isMine ? 'mine' : 'theirs'}" data-msg-id="${esc(msg.id || '')}">
       <div class="message-bubble ${isMine ? 'mine' : 'theirs'}">
         <p class="message-text">${esc(msg.content)}</p>
         <span class="message-time">${esc(time)}${isMine && msg.is_read ? ' · Seen' : ''}</span>

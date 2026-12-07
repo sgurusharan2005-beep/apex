@@ -6,7 +6,7 @@
  * - In-memory and local cache fallback
  */
 
-import { queryWithRetry, mutateWithTimeout, subscribeToTable, getSupabase } from '../db.js';
+import { queryWithRetry, mutateWithTimeout, subscribeToTable, getSupabase, clearMemoryCache } from '../db.js';
 import { getCurrentUser } from '../auth.js';
 import { getMatches, syncMatchToLocal } from './matches.js';
 
@@ -34,10 +34,14 @@ export async function getMatchMessages(matchId) {
   const user = await getCurrentUser();
   if (!user) return [];
 
-  // R20: Check participant authorization
-  await syncMatchToLocal(matchId);
-  const localMatches = JSON.parse(localStorage.getItem('apex_local_matches') || '[]');
-  const match = localMatches.find((m) => m.id === matchId);
+  // R20: Check participant authorization (use local match cache first to avoid blocking every fetch)
+  let localMatches = JSON.parse(localStorage.getItem('apex_local_matches') || '[]');
+  let match = localMatches.find((m) => m.id === matchId);
+  if (!match) {
+    await syncMatchToLocal(matchId);
+    localMatches = JSON.parse(localStorage.getItem('apex_local_matches') || '[]');
+    match = localMatches.find((m) => m.id === matchId);
+  }
   if (!match || (match.player1_id !== user.id && match.player2_id !== user.id)) {
     throw new Error('Unauthorized: You are not a participant in this match chat.');
   }
@@ -48,6 +52,7 @@ export async function getMatchMessages(matchId) {
       table: 'messages',
       queryName: `getMessages_${matchId}`,
       cacheKey: `messages:${matchId}`,
+      ttlMs: 2000,
       queryFn: async (client) => {
         return client
           .from('messages')
@@ -84,10 +89,14 @@ export async function sendChatMessage(matchId, content, options = {}) {
     throw new Error('Message is too long (maximum 5000 characters).');
   }
 
-  // R20: Match participant check
-  await syncMatchToLocal(matchId);
-  const localMatches = JSON.parse(localStorage.getItem('apex_local_matches') || '[]');
-  const match = localMatches.find((m) => m.id === matchId);
+  // R20: Match participant check (skip extra network trip if match is already synced locally)
+  let localMatches = JSON.parse(localStorage.getItem('apex_local_matches') || '[]');
+  let match = localMatches.find((m) => m.id === matchId);
+  if (!match) {
+    await syncMatchToLocal(matchId);
+    localMatches = JSON.parse(localStorage.getItem('apex_local_matches') || '[]');
+    match = localMatches.find((m) => m.id === matchId);
+  }
   if (!match || (match.player1_id !== user.id && match.player2_id !== user.id)) {
     throw new Error('Unauthorized: You are not a participant in this match chat.');
   }
@@ -146,6 +155,7 @@ export async function sendChatMessage(matchId, content, options = {}) {
   const updatedLocal = getLocalMessages(matchId);
   updatedLocal.push(msgRecord);
   saveLocalMessages(matchId, updatedLocal);
+  clearMemoryCache('messages:');
 
   return msgRecord;
 }
@@ -197,6 +207,7 @@ export function subscribeToMatchMessages(matchId, onMessage) {
     onEvent: (payload) => {
       if (payload.eventType === 'INSERT') {
         const msg = payload.new;
+        clearMemoryCache('messages:');
         const local = getLocalMessages(matchId);
         if (!local.some((m) => m.id === msg.id)) {
           local.push(msg);
@@ -206,6 +217,10 @@ export function subscribeToMatchMessages(matchId, onMessage) {
           onMessage(msg);
         }
       }
+    },
+    onReconnect: () => {
+      clearMemoryCache('messages:');
+      if (typeof onMessage === 'function') onMessage(null);
     }
   });
 }
@@ -240,6 +255,7 @@ export async function getConversations() {
         table: 'messages',
         queryName: 'getConversationsMessagesBatch',
         cacheKey: `messages:batch:${matchIds.slice().sort().join(',')}`,
+        ttlMs: 2000,
         queryFn: async (client) => {
           return client
             .from('messages')
