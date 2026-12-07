@@ -16,7 +16,8 @@ import { subscribeToTable, clearMemoryCache } from '../db.js';
 import { getCurrentUser } from '../auth.js';
 import { TIME_SLOTS } from '../sports.js';
 import { getMatches, agreeVenueAndTime, reportMatchResult, confirmMatchResult, disputeMatchResult } from '../services/matches.js';
-import { getMatchMessages, sendChatMessage, subscribeToMatchMessages, markMatchMessagesRead } from '../services/chat.js';
+import { getMatchMessages, sendChatMessage, subscribeToMatchMessages, markMatchMessagesRead, newMessageId } from '../services/chat.js';
+import { createMessageStore, MESSAGE_STATUS } from '../services/chat-store.js';
 import { renderSafetyBanner, reportUser, blockUser, unmatch } from '../services/safety.js';
 import { showToast } from '../services/notifications.js';
 import { refreshBadges } from './notifications-panel.js';
@@ -315,14 +316,128 @@ export async function renderChatDetailView(container, matchId) {
     });
   }
 
-  /* ---------------- Messages ---------------- */
+  /* ---------------- Messages ----------------
+   * One store holds every message for this chat: server history, live
+   * Realtime events and messages still being sent. The thread is always
+   * drawn from the store, so a refresh can add messages but never drop one
+   * that is still sending or failed. A failed message stays on screen with
+   * "Tap to retry"; retrying re-sends the same id, so it is stored once. */
+  const store = createMessageStore();
+  let historyState = 'loading'; // loading | ready | error
+  let historyError = '';
+  let historyInFlight = null;
+
+  function isNearBottom() {
+    return messagesScroll.scrollHeight - messagesScroll.scrollTop - messagesScroll.clientHeight < 120;
+  }
+
+  function renderMessages({ forceBottom = false } = {}) {
+    const stick = forceBottom || isNearBottom();
+    const msgs = store.list();
+
+    if (msgs.length === 0) {
+      if (historyState === 'loading') {
+        messagesScroll.innerHTML = renderSkeletonList(2, 'text');
+      } else if (historyState === 'error') {
+        messagesScroll.innerHTML = `
+          <div class="chat-empty-note">
+            ${esc(historyError || 'Could not load messages.')}
+            <button type="button" class="link-btn" id="btn-chat-reload">Try again</button>
+          </div>`;
+      } else {
+        messagesScroll.innerHTML = `
+          <div class="chat-empty-note">
+            ${match.status === 'active' ? `Match unlocked 🎉 Say hello to ${esc(opponentName)} and lock in the court.` : 'No messages in this match.'}
+          </div>`;
+      }
+      return;
+    }
+
+    const banner = historyState === 'error'
+      ? `<div class="chat-sync-note" role="status">${esc(historyError || 'Can’t reach the server.')} Showing messages from earlier. <button type="button" class="link-btn" id="btn-chat-reload">Retry</button></div>`
+      : '';
+    messagesScroll.innerHTML = banner + renderMessagesWithDays(msgs, currentUser.id);
+    if (stick) messagesScroll.scrollTop = messagesScroll.scrollHeight;
+  }
+
+  function loadHistory() {
+    if (historyInFlight) return historyInFlight;
+    historyInFlight = (async () => {
+      try {
+        const msgs = await getMatchMessages(match.id);
+        store.mergeServer(msgs);
+        historyState = 'ready';
+        historyError = '';
+      } catch (err) {
+        historyState = 'error';
+        historyError = err.message || 'Could not load messages.';
+      }
+      renderMessages();
+      await markReadIfNeeded();
+    })().finally(() => {
+      historyInFlight = null;
+    });
+    return historyInFlight;
+  }
+
+  let markingRead = false;
+  async function markReadIfNeeded() {
+    if (markingRead || !store.hasUnreadFrom(currentUser.id)) return;
+    markingRead = true;
+    try {
+      if (await markMatchMessagesRead(match.id)) {
+        store.markReadFrom(currentUser.id);
+        refreshBadges();
+      }
+    } catch (e) {
+    } finally {
+      markingRead = false;
+    }
+  }
+
+  async function deliver(id, text) {
+    store.markSending(id);
+    renderMessages({ forceBottom: true });
+    try {
+      const saved = await sendChatMessage(match.id, text, { id });
+      store.mergeServer({ ...saved, id });
+    } catch (err) {
+      store.markFailed(id, err.message);
+      showToast(err.message || 'Message not sent.', 'error');
+    }
+    renderMessages();
+  }
+
+  function sendNew(text) {
+    const id = newMessageId();
+    store.addPending({
+      id,
+      match_id: match.id,
+      sender_id: currentUser.id,
+      content: text,
+      is_read: false,
+      created_at: new Date().toISOString()
+    });
+    return deliver(id, text);
+  }
+
+  messagesScroll.addEventListener('click', (e) => {
+    const retry = e.target.closest('[data-retry-id]');
+    if (retry) {
+      const msg = store.get(retry.getAttribute('data-retry-id'));
+      if (msg && msg._status === MESSAGE_STATUS.FAILED) deliver(msg.id, msg.content);
+      return;
+    }
+    if (e.target.closest('#btn-chat-reload')) loadHistory();
+  });
+
   function renderComposer() {
     const readOnly = match.status !== 'active';
     composerMount.innerHTML = readOnly
       ? `<div class="chat-readonly-note">Chat archived · this match is ${esc(match.status)}.</div>`
       : `
         <form class="chat-input-bar" id="chat-input-form">
-          <input type="text" id="chat-message-input" class="chat-input-field" placeholder="Message ${esc(opponentName)}..." maxlength="500" autocomplete="off" aria-label="Type a message" />
+          <input type="text" id="chat-message-input" class="chat-input-field" placeholder="Message ${esc(opponentName)}..." maxlength="500" autocomplete="off" enterkeyhint="send" aria-label="Type a message" />
           <button type="submit" class="chat-send-btn" aria-label="Send message">
             <svg class="icon-2px" viewBox="0 0 24 24" style="width: 18px; height: 18px;"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
           </button>
@@ -330,77 +445,18 @@ export async function renderChatDetailView(container, matchId) {
       `;
     const form = composerMount.querySelector('#chat-input-form');
     const input = composerMount.querySelector('#chat-message-input');
-    form?.addEventListener('submit', async (e) => {
+    // Enter that only confirms an IME word (e.g. Tamil / Hindi keyboards) must not send
+    input?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && (e.isComposing || e.keyCode === 229)) e.preventDefault();
+    });
+    form?.addEventListener('submit', (e) => {
       e.preventDefault();
       const text = input.value.trim();
       if (!text) return;
       input.value = '';
-
-      // Optimistic render so outgoing message appears instantaneously
-      const tempId = `opt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      const optimisticMsg = {
-        id: tempId,
-        match_id: match.id,
-        sender_id: currentUser.id,
-        content: text,
-        is_read: false,
-        created_at: new Date().toISOString()
-      };
-      appendMessageBubble(optimisticMsg);
-
-      try {
-        const saved = await sendChatMessage(match.id, text);
-        const el = messagesScroll.querySelector(`[data-msg-id="${tempId}"]`);
-        if (el && saved?.id) el.setAttribute('data-msg-id', saved.id);
-      } catch (err) {
-        messagesScroll.querySelector(`[data-msg-id="${tempId}"]`)?.remove();
-        input.value = text;
-        showToast(err.message || 'Message not sent.', 'error');
-      }
       input.focus();
+      sendNew(text);
     });
-  }
-
-  function appendMessageBubble(msg) {
-    if (!msg) return;
-    if (msg.id && messagesScroll.querySelector(`[data-msg-id="${CSS.escape(msg.id)}"]`)) return;
-    const emptyNote = messagesScroll.querySelector('.chat-empty-note');
-    if (emptyNote) messagesScroll.innerHTML = '';
-    const wrapper = document.createElement('div');
-    wrapper.innerHTML = renderMessageBubble(msg, currentUser.id);
-    const node = wrapper.firstElementChild;
-    if (node) {
-      messagesScroll.appendChild(node);
-      messagesScroll.scrollTop = messagesScroll.scrollHeight;
-      lastRenderedCount = messagesScroll.querySelectorAll('.message-row').length;
-    }
-  }
-
-  let lastRenderedCount = -1;
-  async function loadHistory() {
-    let msgs = [];
-    try {
-      msgs = await getMatchMessages(match.id);
-    } catch (err) {
-      messagesScroll.innerHTML = `<div class="chat-empty-note">${esc(err.message || 'Could not load messages.')}</div>`;
-      return;
-    }
-    if (!msgs || msgs.length === 0) {
-      messagesScroll.innerHTML = `
-        <div class="chat-empty-note">
-          ${match.status === 'active' ? `Match unlocked 🎉 Say hello to ${esc(opponentName)} and lock in the court.` : 'No messages in this match.'}
-        </div>
-      `;
-      lastRenderedCount = 0;
-      return;
-    }
-    if (msgs.length !== lastRenderedCount) {
-      messagesScroll.innerHTML = renderMessagesWithDays(msgs, currentUser.id);
-      messagesScroll.scrollTop = messagesScroll.scrollHeight;
-      lastRenderedCount = msgs.length;
-    }
-    await markMatchMessagesRead(match.id);
-    refreshBadges();
   }
 
   async function reloadMatch() {
@@ -467,10 +523,8 @@ export async function renderChatDetailView(container, matchId) {
       loadHistory();
       return;
     }
-    if (newMsg.sender_id !== currentUser.id) {
-      appendMessageBubble(newMsg);
-      markMatchMessagesRead(match.id).then(() => refreshBadges()).catch(() => {});
-    }
+    if (store.mergeServer(newMsg)) renderMessages();
+    if (newMsg.sender_id !== currentUser.id) markReadIfNeeded();
   });
 
   const unsubscribeMatchRealtime = subscribeToTable({
@@ -482,11 +536,19 @@ export async function renderChatDetailView(container, matchId) {
     }
   });
 
+  // Safety net behind Realtime: re-sync every 8s while visible, and straight
+  // away when the tab comes back or the network returns
   const pollTimer = setInterval(() => {
     if (document.visibilityState === 'visible') {
       loadHistory();
     }
-  }, 10000);
+  }, 8000);
+  const onVisible = () => {
+    if (document.visibilityState === 'visible') loadHistory();
+  };
+  const onOnline = () => loadHistory();
+  document.addEventListener('visibilitychange', onVisible);
+  window.addEventListener('online', onOnline);
 
   const onLeave = () => {
     // Only tear down THIS chat's listeners, and only once we've navigated away
@@ -494,6 +556,8 @@ export async function renderChatDetailView(container, matchId) {
   };
   const myCleanup = () => {
     clearInterval(pollTimer);
+    document.removeEventListener('visibilitychange', onVisible);
+    window.removeEventListener('online', onOnline);
     window.removeEventListener('apex:data-changed', onDataChanged);
     window.removeEventListener('hashchange', onLeave);
     document.removeEventListener('click', onDocClick);
@@ -525,11 +589,17 @@ function renderMessagesWithDays(msgs, currentUserId) {
 function renderMessageBubble(msg, currentUserId) {
   const isMine = msg.sender_id === currentUserId;
   const time = new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const status = msg._status || MESSAGE_STATUS.SENT;
+  let meta = `${esc(time)}${isMine && msg.is_read ? ' · Seen' : ''}`;
+  if (status === MESSAGE_STATUS.SENDING) meta = 'Sending…';
+  if (status === MESSAGE_STATUS.FAILED) {
+    meta = `<button type="button" class="msg-retry" data-retry-id="${esc(msg.id)}" title="${esc(msg._error || '')}">Not sent · Tap to retry</button>`;
+  }
   return `
-    <div class="message-row ${isMine ? 'mine' : 'theirs'}" data-msg-id="${esc(msg.id || '')}">
+    <div class="message-row ${isMine ? 'mine' : 'theirs'} ${status !== MESSAGE_STATUS.SENT ? `is-${status}` : ''}" data-msg-id="${esc(msg.id || '')}">
       <div class="message-bubble ${isMine ? 'mine' : 'theirs'}">
         <p class="message-text">${esc(msg.content)}</p>
-        <span class="message-time">${esc(time)}${isMine && msg.is_read ? ' · Seen' : ''}</span>
+        <span class="message-time">${meta}</span>
       </div>
     </div>
   `;

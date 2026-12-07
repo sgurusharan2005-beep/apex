@@ -1,16 +1,48 @@
 /**
  * APEX 1-to-1 Chat Service
- * 
- * - Real-time messaging using Supabase Realtime
- * - Timestamps, message history & unread counter
- * - In-memory and local cache fallback
+ *
+ * Cloud mode (Supabase):
+ *  - Every message gets a client-generated UUID that the database keeps, so a
+ *    retry after a network blip can never create a duplicate, and the same
+ *    message arriving by Realtime and by a refresh is recognised as one.
+ *  - A send either reaches the database or throws. Nothing is ever shown as
+ *    sent unless the server stored it (this is what used to make messages
+ *    appear and then vanish).
+ *  - The database decides who may post (RLS: players of an ACTIVE match).
+ *
+ * Demo mode (no Supabase keys): messages live in localStorage and sync
+ * between browser tabs, as before.
  */
 
-import { queryWithRetry, mutateWithTimeout, subscribeToTable, getSupabase, clearMemoryCache } from '../db.js';
-import { getCurrentUser } from '../auth.js';
+import {
+  queryWithRetry,
+  mutateWithTimeout,
+  subscribeToTable,
+  getSupabase,
+  clearMemoryCache,
+  isRetryableDbError,
+  isDuplicateKeyError,
+  isAuthExpiredError,
+  friendlyDbMessage
+} from '../db.js';
+import { getCurrentUser, isDemoMode } from '../auth.js';
 import { getMatches, syncMatchToLocal } from './matches.js';
+import { newMessageId } from './chat-store.js';
+
+export { newMessageId };
 
 const LOCAL_MESSAGES_KEY = 'apex_local_messages';
+const MESSAGE_COLUMNS = 'id, match_id, sender_id, content, is_read, created_at';
+const HISTORY_LIMIT = 200;
+const SEND_ATTEMPTS = 3;
+export const MAX_MESSAGE_LENGTH = 5000;
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Supabase is configured and the player is signed in for real. */
+function isCloud() {
+  return Boolean(getSupabase()) && !isDemoMode();
+}
 
 function getLocalMessages(matchId) {
   try {
@@ -27,145 +59,169 @@ function saveLocalMessages(matchId, msgs) {
   } catch (e) {}
 }
 
+function cleanMessage(content) {
+  const clean = (content || '').trim();
+  if (!clean) throw new Error('Cannot send an empty message.');
+  if (clean.length > MAX_MESSAGE_LENGTH) {
+    throw new Error(`Message is too long (maximum ${MAX_MESSAGE_LENGTH} characters).`);
+  }
+  return clean;
+}
+
+/** Demo mode only: participant check against the local match cache. */
+async function getLocalMatchForUser(matchId, userId) {
+  let localMatches = JSON.parse(localStorage.getItem('apex_local_matches') || '[]');
+  let match = localMatches.find((m) => m.id === matchId);
+  if (!match) {
+    await syncMatchToLocal(matchId);
+    localMatches = JSON.parse(localStorage.getItem('apex_local_matches') || '[]');
+    match = localMatches.find((m) => m.id === matchId);
+  }
+  if (!match || (match.player1_id !== userId && match.player2_id !== userId)) {
+    throw new Error('Unauthorized: You are not a participant in this match chat.');
+  }
+  return match;
+}
+
 /**
- * Get messages for a match
+ * Latest messages for a match, oldest first.
+ * Cloud mode throws when the server can't be reached, so the caller keeps
+ * what it is already showing instead of replacing it with stale data.
  */
 export async function getMatchMessages(matchId) {
   const user = await getCurrentUser();
   if (!user) return [];
 
-  // R20: Check participant authorization (use local match cache first to avoid blocking every fetch)
-  let localMatches = JSON.parse(localStorage.getItem('apex_local_matches') || '[]');
-  let match = localMatches.find((m) => m.id === matchId);
-  if (!match) {
-    await syncMatchToLocal(matchId);
-    localMatches = JSON.parse(localStorage.getItem('apex_local_matches') || '[]');
-    match = localMatches.find((m) => m.id === matchId);
-  }
-  if (!match || (match.player1_id !== user.id && match.player2_id !== user.id)) {
-    throw new Error('Unauthorized: You are not a participant in this match chat.');
-  }
-
-  const sb = getSupabase();
-  if (sb) {
-    const { data } = await queryWithRetry({
+  if (isCloud()) {
+    const { data, error, fromCache } = await queryWithRetry({
       table: 'messages',
       queryName: `getMessages_${matchId}`,
       cacheKey: `messages:${matchId}`,
-      ttlMs: 2000,
-      queryFn: async (client) => {
-        return client
+      maxRetries: 2,
+      queryFn: (client) =>
+        client
           .from('messages')
-          .select('id, match_id, sender_id, content, is_read, created_at')
+          .select(MESSAGE_COLUMNS)
           .eq('match_id', matchId)
-          .order('created_at', { ascending: true })
-          .order('id', { ascending: true })
-          .limit(100);
-      }
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: false })
+          .limit(HISTORY_LIMIT)
     });
-
-    if (Array.isArray(data)) {
-      saveLocalMessages(matchId, data);
-      return data;
+    if (error && !fromCache) {
+      throw new Error(friendlyDbMessage(error, "Couldn't load messages. Check your connection."));
     }
+    return Array.isArray(data) ? data.slice().reverse() : [];
   }
 
+  await getLocalMatchForUser(matchId, user.id);
   return getLocalMessages(matchId);
 }
 
+async function insertMessageOnce(row) {
+  return mutateWithTimeout({
+    table: 'messages',
+    mutationName: `sendChatMessage_${row.match_id}`,
+    timeoutMs: 10000,
+    mutateFn: (client) => client.from('messages').insert(row).select(MESSAGE_COLUMNS).single()
+  });
+}
+
+async function fetchMessageById(id) {
+  const sb = getSupabase();
+  if (!sb) return null;
+  try {
+    const { data } = await sb.from('messages').select(MESSAGE_COLUMNS).eq('id', id).maybeSingle();
+    return data || null;
+  } catch (e) {
+    return null;
+  }
+}
+
 /**
- * Send a new chat message
+ * Send a message. Resolves with the stored message, or throws a
+ * player-friendly Error. Pass `options.id` to retry a failed message: the
+ * same id can be sent any number of times and is stored at most once.
  */
 export async function sendChatMessage(matchId, content, options = {}) {
   const user = await getCurrentUser();
-  if (!user) throw new Error('Must be signed in to send messages.');
+  if (!user) throw new Error('Please sign in to send messages.');
+  const cleanContent = cleanMessage(content);
+  const id = options.id || newMessageId();
 
-  // J8 & W1: Cannot send empty or whitespace-only messages
-  const cleanContent = (content || '').trim();
-  if (!cleanContent) {
-    throw new Error('Cannot send an empty message.');
-  }
-  if (cleanContent.length > 5000) {
-    throw new Error('Message is too long (maximum 5000 characters).');
+  if (isCloud()) {
+    const row = { id, match_id: matchId, sender_id: user.id, content: cleanContent };
+    let lastError = null;
+    for (let attempt = 1; attempt <= SEND_ATTEMPTS; attempt++) {
+      const { data, error } = await insertMessageOnce(row);
+      if (!error && data) {
+        clearMemoryCache(`messages:${matchId}`);
+        return data;
+      }
+      // An earlier attempt reached the server after all: that is a success
+      if (isDuplicateKeyError(error)) {
+        const stored = await fetchMessageById(id);
+        clearMemoryCache(`messages:${matchId}`);
+        return stored || { ...row, is_read: false, created_at: new Date().toISOString() };
+      }
+      lastError = error;
+      if (isAuthExpiredError(error)) {
+        try {
+          await getSupabase().auth.refreshSession();
+        } catch (e) {}
+      } else if (!isRetryableDbError(error)) {
+        break;
+      }
+      if (attempt < SEND_ATTEMPTS) await sleep(600 * attempt);
+    }
+    throw new Error(
+      friendlyDbMessage(lastError, 'Message not sent. Tap to retry.', 'This match is no longer active, so new messages can’t be sent.')
+    );
   }
 
-  // R20: Match participant check (skip extra network trip if match is already synced locally)
-  let localMatches = JSON.parse(localStorage.getItem('apex_local_matches') || '[]');
-  let match = localMatches.find((m) => m.id === matchId);
-  if (!match) {
-    await syncMatchToLocal(matchId);
-    localMatches = JSON.parse(localStorage.getItem('apex_local_matches') || '[]');
-    match = localMatches.find((m) => m.id === matchId);
-  }
-  if (!match || (match.player1_id !== user.id && match.player2_id !== user.id)) {
-    throw new Error('Unauthorized: You are not a participant in this match chat.');
-  }
-  // R21: Read-only mode after match concludes
+  // ----- Demo mode: local only -----
+  const match = await getLocalMatchForUser(matchId, user.id);
   if (match.status === 'completed' || match.status === 'cancelled') {
     throw new Error('This match has concluded. Chat is in read-only archive mode.');
   }
-
   const local = getLocalMessages(matchId);
-
-  // R27: Spam throttling: max 20 messages per 10 seconds
   const tenSecAgo = Date.now() - 10000;
-  const recentMsgs = local.filter(
-    (m) => m.sender_id === user.id && new Date(m.created_at).getTime() > tenSecAgo
-  );
-  if (recentMsgs.length >= 20) {
-    throw new Error('Message rate limit exceeded. Please wait a few seconds.');
+  if (local.filter((m) => m.sender_id === user.id && Date.parse(m.created_at) > tenSecAgo).length >= 20) {
+    throw new Error('You are sending messages too fast. Wait a few seconds and try again.');
   }
-
+  const existing = local.find((m) => m.id === id);
+  if (existing) return existing;
   const msgRecord = {
-    id: `msg-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+    id,
     match_id: matchId,
-    sender_id: user.id, // R22: Authenticated sender id cannot be spoofed
+    sender_id: user.id,
     content: cleanContent,
     is_read: false,
     created_at: options.createdAt || new Date().toISOString()
   };
-
-  const sb = getSupabase();
-  if (sb) {
-    try {
-      const { data, error } = await mutateWithTimeout({
-        table: 'messages',
-        mutationName: `sendChatMessage_${matchId}`,
-        cacheKeyToInvalidate: `messages:${matchId}`,
-        mutateFn: (client) =>
-          client
-            .from('messages')
-            .insert({
-              match_id: matchId,
-              sender_id: user.id,
-              content: cleanContent,
-              is_read: false
-            })
-            .select('id, match_id, sender_id, content, is_read, created_at')
-            .single()
-      });
-
-      if (error) throw error;
-      if (data) msgRecord.id = data.id;
-    } catch (e) {
-      console.warn('[APEX Chat] Remote message send error, saving locally:', e);
-    }
-  }
-
-  const updatedLocal = getLocalMessages(matchId);
-  updatedLocal.push(msgRecord);
-  saveLocalMessages(matchId, updatedLocal);
+  local.push(msgRecord);
+  saveLocalMessages(matchId, local);
   clearMemoryCache('messages:');
-
   return msgRecord;
 }
 
 /**
- * Mark the opponent's messages in a match as read (clears unread badges)
+ * Mark the opponent's messages in a match as read (clears unread badges).
+ * Returns true when the server (or demo store) accepted it.
  */
 export async function markMatchMessagesRead(matchId) {
   const user = await getCurrentUser();
-  if (!user) return;
+  if (!user) return false;
+
+  if (isCloud()) {
+    const { error } = await mutateWithTimeout({
+      table: 'messages',
+      mutationName: `markRead_${matchId}`,
+      mutateFn: (client) => client.rpc('rpc_mark_messages_read', { p_match_id: matchId })
+    });
+    if (!error) clearMemoryCache('messages:');
+    return !error;
+  }
+
   const local = getLocalMessages(matchId);
   let changed = false;
   local.forEach((m) => {
@@ -175,18 +231,7 @@ export async function markMatchMessagesRead(matchId) {
     }
   });
   if (changed) saveLocalMessages(matchId, local);
-
-  const sb = getSupabase();
-  if (sb && changed) {
-    try {
-      await mutateWithTimeout({
-        table: 'messages',
-        mutationName: `markRead_${matchId}`,
-        mutateFn: (client) =>
-          client.from('messages').update({ is_read: true }).eq('match_id', matchId).neq('sender_id', user.id)
-      });
-    } catch (e) {}
-  }
+  return true;
 }
 
 /**
@@ -198,25 +243,20 @@ export async function getUnreadMessageCount() {
 }
 
 /**
- * Subscribe to realtime messages for a match
+ * Live messages for one match. `onMessage(msg, eventType)` receives every
+ * INSERT and UPDATE (read receipts); `onMessage(null)` after a reconnect,
+ * so the caller can re-fetch anything it missed.
  */
 export function subscribeToMatchMessages(matchId, onMessage) {
   return subscribeToTable({
     table: 'messages',
     filter: `match_id=eq.${matchId}`,
     onEvent: (payload) => {
-      if (payload.eventType === 'INSERT') {
-        const msg = payload.new;
-        clearMemoryCache('messages:');
-        const local = getLocalMessages(matchId);
-        if (!local.some((m) => m.id === msg.id)) {
-          local.push(msg);
-          saveLocalMessages(matchId, local);
-        }
-        if (typeof onMessage === 'function') {
-          onMessage(msg);
-        }
-      }
+      if (payload.eventType !== 'INSERT' && payload.eventType !== 'UPDATE') return;
+      const msg = payload.new;
+      if (!msg || !msg.id) return;
+      clearMemoryCache('messages:');
+      if (typeof onMessage === 'function') onMessage(msg, payload.eventType);
     },
     onReconnect: () => {
       clearMemoryCache('messages:');
@@ -226,7 +266,7 @@ export function subscribeToMatchMessages(matchId, onMessage) {
 }
 
 /**
- * Get all conversations for Chat tab (Batch-optimized: eliminates N+1 queries)
+ * Get all conversations for Chat tab (one batch query, no N+1)
  */
 export async function getConversations() {
   const matches = await getMatches({ status: 'all' });
@@ -236,59 +276,45 @@ export async function getConversations() {
   const currentUserId = user?.id;
   const matchIds = matches.map((m) => m.id);
 
-  // Group messages map
   const messagesByMatch = new Map();
   matchIds.forEach((id) => messagesByMatch.set(id, []));
 
-  // Populate from local storage first for instant rendering
-  matchIds.forEach((id) => {
-    const local = getLocalMessages(id);
-    if (local && local.length > 0) {
-      messagesByMatch.set(id, local);
-    }
-  });
-
-  const sb = getSupabase();
-  if (sb && matchIds.length > 0) {
+  let loadedFromServer = false;
+  if (isCloud()) {
     try {
-      const { data } = await queryWithRetry({
+      const { data, error, fromCache } = await queryWithRetry({
         table: 'messages',
         queryName: 'getConversationsMessagesBatch',
         cacheKey: `messages:batch:${matchIds.slice().sort().join(',')}`,
-        ttlMs: 2000,
-        queryFn: async (client) => {
-          return client
+        maxRetries: 2,
+        queryFn: (client) =>
+          client
             .from('messages')
-            .select('id, match_id, sender_id, content, is_read, created_at')
+            .select(MESSAGE_COLUMNS)
             .in('match_id', matchIds)
-            .order('created_at', { ascending: true })
-            .order('id', { ascending: true });
-        }
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: false })
+            .limit(1000)
       });
-
-      if (Array.isArray(data)) {
-        data.forEach((msg) => {
-          const list = messagesByMatch.get(msg.match_id) || [];
-          if (!list.some((existing) => existing.id === msg.id)) {
-            list.push(msg);
-          }
-          messagesByMatch.set(msg.match_id, list);
+      if (Array.isArray(data) && (!error || fromCache)) {
+        data.slice().reverse().forEach((msg) => {
+          const list = messagesByMatch.get(msg.match_id);
+          if (list) list.push(msg);
         });
-
-        // Persist batch to local cache
-        messagesByMatch.forEach((msgs, mId) => {
-          if (msgs.length > 0) saveLocalMessages(mId, msgs);
-        });
+        loadedFromServer = true;
       }
     } catch (e) {
       console.warn('[APEX Chat] Batch conversations messages fetch error:', e);
     }
   }
 
+  if (!loadedFromServer) {
+    matchIds.forEach((id) => messagesByMatch.set(id, getLocalMessages(id)));
+  }
+
   const conversations = matches.map((m) => {
     const msgs = messagesByMatch.get(m.id) || [];
     const lastMsg = msgs.length > 0 ? msgs[msgs.length - 1] : null;
-
     return {
       match: m,
       lastMessage: lastMsg ? lastMsg.content : 'Chat unlocked. Agree venue and time!',
