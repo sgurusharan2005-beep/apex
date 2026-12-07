@@ -28,10 +28,14 @@ let userDraft = null;
 /**
  * Show the modal profile setup wizard
  */
-export async function showProfileSetup({ onComplete = null } = {}) {
+export async function showProfileSetup({ onComplete = null, initialStep = null } = {}) {
   pendingAction = onComplete;
   userDraft = (await getCurrentProfile(true)) || {};
-  currentStep = getNextIncompleteStep(userDraft);
+  const nextIncomplete = getNextIncompleteStep(userDraft);
+  currentStep =
+    Number.isInteger(initialStep) && initialStep >= 0 && initialStep <= 4
+      ? initialStep
+      : nextIncomplete;
 
   let $container = document.getElementById('profile-setup-container');
   if (!$container) {
