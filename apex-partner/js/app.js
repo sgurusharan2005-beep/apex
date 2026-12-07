@@ -23,6 +23,8 @@ import {
   getPartnerNotifications,
   markPartnerNotificationRead,
   markAllPartnerNotificationsRead,
+  deletePartnerNotification,
+  deleteAllPartnerNotifications,
   resolvePartnerNotifHash,
   subscribeToPartnerNotifications
 } from './services/partner-notifications.js';
@@ -225,6 +227,8 @@ async function initPartnerApp() {
       getNotifications: () => getPartnerNotifications(30),
       markRead: markPartnerNotificationRead,
       markAllRead: markAllPartnerNotificationsRead,
+      deleteOne: deletePartnerNotification,
+      deleteAll: deleteAllPartnerNotifications,
       resolveHash: resolvePartnerNotifHash,
       emptyMessage: 'Venue approval status and player booking updates will appear here.',
       onRefresh: refreshPartnerBadges

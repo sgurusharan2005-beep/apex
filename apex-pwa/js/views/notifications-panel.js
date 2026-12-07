@@ -9,7 +9,7 @@
 import { icons } from '../icons.js';
 import { esc, renderEmptyState } from '../components.js';
 import { getCurrentUser } from '../auth.js';
-import { getUserNotifications, markAllNotificationsAsRead, markNotificationAsRead, notificationTarget } from '../services/notifications.js';
+import { getUserNotifications, markAllNotificationsAsRead, markNotificationAsRead, notificationTarget, deleteNotification, deleteAllNotifications, showToast } from '../services/notifications.js';
 import { getRequestsInbox } from '../services/matches.js';
 import { getUnreadMessageCount } from '../services/chat.js';
 
@@ -24,6 +24,8 @@ function timeAgo(iso) {
 }
 
 const targetHashFor = (n) => notificationTarget(n) || '';
+
+const trashIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V4.5h6V7"/><path d="M6.5 7l1 13h9l1-13"/><path d="M10 11v5.5M14 11v5.5"/></svg>`;
 
 function setBadge(el, count) {
   if (!el) return;
@@ -94,6 +96,8 @@ export async function showNotificationsPanel(options = {}) {
   const resolveHash = options.resolveHash || targetHashFor;
   const emptyMessage = options.emptyMessage || 'Match requests, accepted games and result updates will show up here.';
   const onRefresh = options.onRefresh || refreshBadges;
+  const deleteOne = options.deleteOne || deleteNotification;
+  const deleteAll = options.deleteAll || deleteAllNotifications;
 
   const notifs = await fetchList();
 
@@ -108,6 +112,7 @@ export async function showNotificationsPanel(options = {}) {
         </div>
         <div style="display: flex; gap: 8px; align-items: center;">
           ${notifs.some((n) => !n.is_read) ? `<button class="link-btn" id="btn-notif-read-all" type="button">Mark all read</button>` : ''}
+          ${notifs.length ? `<button class="link-btn notif-clear-all" id="btn-notif-clear-all" type="button">Clear all</button>` : ''}
           <button class="sheet-close-btn" id="btn-notif-close" aria-label="Close notifications">${icons.close}</button>
         </div>
       </div>
@@ -119,15 +124,20 @@ export async function showNotificationsPanel(options = {}) {
               icon: icons.alert
             })
           : notifs.map((n) => `
-            <button type="button" class="notif-item ${n.is_read ? '' : 'unread'}" data-id="${esc(n.id)}" data-hash="${esc(resolveHash(n))}">
-              <span class="notif-dot" aria-hidden="true"></span>
-              <span class="notif-body">
-                <strong>${esc(n.title)}</strong>
-                <span>${esc(n.body)}</span>
-                <small>${esc(timeAgo(n.created_at))}</small>
-              </span>
-              ${icons.chevronRight}
-            </button>
+            <div class="notif-row" data-row-id="${esc(n.id)}">
+              <button type="button" class="notif-item ${n.is_read ? '' : 'unread'}" data-id="${esc(n.id)}" data-hash="${esc(resolveHash(n))}">
+                <span class="notif-dot" aria-hidden="true"></span>
+                <span class="notif-body">
+                  <strong>${esc(n.title)}</strong>
+                  <span>${esc(n.body)}</span>
+                  <small>${esc(timeAgo(n.created_at))}</small>
+                </span>
+                ${icons.chevronRight}
+              </button>
+              <button type="button" class="notif-delete-btn" data-delete-id="${esc(n.id)}" aria-label="Delete notification: ${esc(n.title)}" title="Delete">
+                ${trashIcon}
+              </button>
+            </div>
           `).join('')}
       </div>
     </div>
@@ -140,6 +150,43 @@ export async function showNotificationsPanel(options = {}) {
     await onRefresh();
     showNotificationsPanel(options);
   });
+  c.querySelector('#btn-notif-clear-all')?.addEventListener('click', async () => {
+    if (!confirm('Delete all notifications? This cannot be undone.')) return;
+    const rows = c.querySelectorAll('.notif-row');
+    rows.forEach((r) => r.classList.add('removing'));
+    try {
+      await deleteAll();
+      showNotificationsPanel({ ...options, getNotifications: async () => [] });
+      onRefresh();
+    } catch (err) {
+      rows.forEach((r) => r.classList.remove('removing'));
+      showToast(err.message || 'Could not clear notifications.', 'error');
+    }
+  });
+
+  c.querySelectorAll('.notif-delete-btn').forEach((btn) => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const id = btn.getAttribute('data-delete-id');
+      const row = btn.closest('.notif-row');
+      btn.disabled = true;
+      row?.classList.add('removing');
+      try {
+        await deleteOne(id);
+        // let the slide-out finish, then drop the row (or show the empty state)
+        setTimeout(() => {
+          row?.remove();
+          if (!c.querySelector('.notif-row')) showNotificationsPanel(options);
+        }, 200);
+        onRefresh();
+      } catch (err) {
+        row?.classList.remove('removing');
+        btn.disabled = false;
+        showToast(err.message || 'Could not delete the notification.', 'error');
+      }
+    });
+  });
+
   c.querySelectorAll('.notif-item').forEach((item) => {
     item.addEventListener('click', async () => {
       await markNotificationAsRead(item.getAttribute('data-id'));
