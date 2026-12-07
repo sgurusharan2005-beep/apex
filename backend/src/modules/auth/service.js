@@ -102,7 +102,8 @@ export function createAuthService({ db, sms, tokens, config, logger }) {
       throw new ApiError(502, 'Could not send the SMS. Please try again.', 'SMS_FAILED');
     }
     logger.info('otp sent', { phone: maskPhone(phone), provider: sms.name });
-    return { phone };
+    // On-screen mode: the app shows the code instead of an SMS delivering it
+    return sms.onscreen ? { phone, code } : { phone };
   }
 
   async function verifyOtp(rawPhone, rawCode, meta = {}) {

@@ -73,7 +73,8 @@ const schema = z
     OTP_FIXED_CODE: str(''),
 
     // ---------------------------------------------------------------- SMS
-    SMS_PROVIDER: z.enum(['console', 'memory', 'twilio', 'msg91', 'sns']).default('console'),
+    /** onscreen = no SMS: the API returns the code and the app shows it (any number can sign in). */
+    SMS_PROVIDER: z.enum(['console', 'memory', 'onscreen', 'twilio', 'msg91', 'sns']).default('console'),
     SMS_SENDER_NAME: str('APEX'),
     TWILIO_ACCOUNT_SID: str(''),
     TWILIO_AUTH_TOKEN: str(''),

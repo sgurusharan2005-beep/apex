@@ -29,6 +29,9 @@ const server = app.listen(config.port, config.host, async () => {
     logger.error('could not read database schema (did you run `npm run migrate`?)', { err });
   }
   hub.start();
+  if (config.sms.provider === 'onscreen') {
+    logger.warn('SMS_PROVIDER=onscreen: sign-in codes are shown in the app, not sent by SMS, so anyone can sign in as any number. Set up twilio/msg91/sns before launch.');
+  }
   if (push.enabled) {
     push.start();
     logger.info('web push delivery enabled');

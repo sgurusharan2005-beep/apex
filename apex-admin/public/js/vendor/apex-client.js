@@ -294,8 +294,9 @@ function createAuth(baseUrl, { storageKey = 'apex-auth', persistSession = true, 
 
   const api = {
     async signInWithOtp({ phone }) {
-      const { error } = await post('/v1/auth/otp', { phone });
-      return { data: error ? null : { user: null, session: null }, error };
+      const { data, error } = await post('/v1/auth/otp', { phone });
+      // code is present only when the API runs SMS_PROVIDER=onscreen (no SMS sent)
+      return { data: error ? null : { user: null, session: null, code: data?.code || null }, error };
     },
     async verifyOtp({ phone, token }) {
       const { data, error } = await post('/v1/auth/verify', { phone, token });

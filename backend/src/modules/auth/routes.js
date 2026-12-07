@@ -20,8 +20,8 @@ export function authRoutes({ auth, db, config }) {
   r.use(limiter({ windowSeconds: config.limits.windowSeconds, max: config.limits.authMax, keyPrefix: 'auth:' }));
 
   r.post('/otp', wrap(async (req, res) => {
-    await auth.requestOtp(req.body?.phone, meta(req));
-    res.json({ ok: true });
+    const sent = await auth.requestOtp(req.body?.phone, meta(req));
+    res.json(sent.code ? { ok: true, code: sent.code } : { ok: true });
   }));
 
   r.post('/verify', wrap(async (req, res) => {

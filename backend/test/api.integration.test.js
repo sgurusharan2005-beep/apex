@@ -140,6 +140,37 @@ after(async () => {
   fs.rmSync(storageDir, { recursive: true, force: true });
 });
 
+test('SMS_PROVIDER=onscreen: /v1/auth/otp returns the code (no SMS); other providers never do', { skip }, async () => {
+  // The shared app uses the memory provider: the code must NOT be in the response
+  const hidden = await api('/v1/auth/otp', { method: 'POST', body: { phone: phone() } });
+  assert.equal(hidden.status, 200);
+  assert.deepEqual(hidden.json, { ok: true });
+
+  const config = loadConfig({
+    NODE_ENV: 'production', DATABASE_URL: DB, DATABASE_SSL: 'require', JWT_SECRET: 'test-secret-test-secret-test-secret-1234',
+    SMS_PROVIDER: 'onscreen', PUBLIC_API_URL: 'https://api.example.test', CORS_ORIGINS: 'https://app.example.test',
+    STORAGE_DRIVER: 'local', STORAGE_LOCAL_DIR: storageDir, LOG_LEVEL: 'error'
+  });
+  assert.equal(config.sms.provider, 'onscreen', 'allowed in production (until an SMS provider is set up)');
+  const own = createContainer({ ...config, db: { ...config.db, ssl: 'disable' } }, { logger: createLogger('error') });
+  await own.schemaCache.load();
+  const srv = own.app.listen(0);
+  await new Promise((r) => srv.once('listening', r));
+  try {
+    const url = `http://127.0.0.1:${srv.address().port}`;
+    const num = phone();
+    const sent = await (await fetch(`${url}/v1/auth/otp`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone: num }) })).json();
+    assert.match(sent.code, /^\d{6}$/);
+    const verified = await fetch(`${url}/v1/auth/verify`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone: num, token: sent.code }) });
+    assert.equal(verified.status, 200, 'the on-screen code signs in');
+    assert.ok((await verified.json()).access_token);
+  } finally {
+    srv.closeAllConnections?.();
+    srv.close();
+    await own.db.end();
+  }
+});
+
 test('health endpoints', { skip }, async () => {
   assert.equal((await api('/health/live')).status, 200);
   const ready = await api('/health/ready');

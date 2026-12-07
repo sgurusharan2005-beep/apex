@@ -3,6 +3,8 @@
  *
  *   SMS_PROVIDER=console   dev: prints the message to the log
  *   SMS_PROVIDER=memory    tests: keeps messages in `outbox`
+ *   SMS_PROVIDER=onscreen  no SMS: /v1/auth/otp returns the code and the app shows it.
+ *                          Proves nothing about owning the number; use until an SMS provider is set up.
  *   SMS_PROVIDER=twilio    Twilio REST API (global)
  *   SMS_PROVIDER=msg91     MSG91 OTP flow (India, DLT-registered template)
  *   SMS_PROVIDER=sns       AWS SNS (uses the IAM role on ECS/EKS/EC2/Lambda)
@@ -25,6 +27,13 @@ export function createSmsProvider(smsConfig, logger) {
         async send({ to, body }) {
           logger.warn('DEV SMS (not sent)', { to: maskPhone(to), body });
         }
+      };
+
+    case 'onscreen':
+      return {
+        name: 'onscreen',
+        onscreen: true,
+        async send() {}
       };
 
     case 'memory': {

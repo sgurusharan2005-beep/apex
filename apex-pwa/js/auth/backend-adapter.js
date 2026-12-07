@@ -23,12 +23,20 @@ export class BackendAuthAdapter extends AuthAdapter {
   }
 
   async sendCode(phone) {
-    const { error } = await this._getClient().auth.signInWithOtp({ phone });
+    this._issuedCode = null;
+    const { data, error } = await this._getClient().auth.signInWithOtp({ phone });
     if (error) {
       console.error('[BackendAuthAdapter] signInWithOtp error:', error);
       throw error;
     }
-    return { success: true, isTest: false };
+    // On-screen mode (backend SMS_PROVIDER=onscreen): the login sheet shows this code
+    this._issuedCode = data?.code || null;
+    return { success: true, isTest: false, code: this._issuedCode };
+  }
+
+  /** The code issued on screen for the number being verified, or null when it went by SMS */
+  getIssuedCode() {
+    return this._issuedCode || null;
   }
 
   async verifyCode(phone, code) {
