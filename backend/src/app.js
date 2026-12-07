@@ -45,6 +45,23 @@ export function createContainer(config, overrides = {}) {
   return { ...deps, app: createApp(deps) };
 }
 
+function corsAllowList(origins, logger) {
+  const allowed = new Set(origins);
+  const refused = new Set();
+  logger.info('CORS allowed origins', { origins });
+  return (origin, cb) => {
+    // No Origin header: same-origin, curl, server-to-server, payment webhooks
+    if (!origin) return cb(null, true);
+    const o = origin.toLowerCase();
+    if (allowed.has(o)) return cb(null, true);
+    if (!refused.has(o) && refused.size < 100) {
+      refused.add(o);
+      logger.warn('CORS refused origin; add it to CORS_ORIGINS if it is one of your apps', { origin: o, allowed: origins });
+    }
+    return cb(null, false);
+  };
+}
+
 export function createApp({ config, logger, db, tokens, auth, data, storage, hub, schemaCache, payments, push }) {
   const app = express();
   app.disable('x-powered-by');
@@ -55,7 +72,8 @@ export function createApp({ config, logger, db, tokens, auth, data, storage, hub
   app.use(
     cors({
       // Production: explicit allow-list. Development with no list: reflect any origin.
-      origin: config.corsOrigins.length ? config.corsOrigins : !config.isProd,
+      // A refused origin is logged once, so a typo in CORS_ORIGINS shows up in the logs.
+      origin: config.corsOrigins.length ? corsAllowList(config.corsOrigins, logger) : !config.isProd,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
       allowedHeaders: ['Authorization', 'Content-Type', 'X-Upsert', 'X-Request-Id', 'X-Client-Info'],
       exposedHeaders: ['X-Request-Id'],

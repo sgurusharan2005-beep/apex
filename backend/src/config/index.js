@@ -23,6 +23,23 @@ const list = (def = '') =>
     .default(def)
     .transform((v) => v.split(',').map((s) => s.trim()).filter(Boolean));
 
+/**
+ * Browsers send Origin as scheme://host[:port], lower-case, no slash. People
+ * paste "https://app.vercel.app/", quoted values or mixed case, which would
+ * never match, so normalise each entry. Anything with a path is a mistake → null.
+ */
+export function normalizeOrigin(raw) {
+  const s = String(raw).trim().replace(/^['"]+|['"]+$/g, '').trim();
+  if (!s) return '';
+  try {
+    const u = new URL(s);
+    if (!/^https?:$/.test(u.protocol) || (u.pathname !== '/' && u.pathname !== '') || u.search || u.hash) return null;
+    return u.origin.toLowerCase();
+  } catch (e) {
+    return null;
+  }
+}
+
 const schema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -31,7 +48,7 @@ const schema = z
     /** Public base URL of this API (used to build public file URLs) */
     PUBLIC_API_URL: str(''),
     /** Comma-separated browser origins allowed to call the API */
-    CORS_ORIGINS: list(''),
+    CORS_ORIGINS: list('').transform((xs) => xs.map(normalizeOrigin).filter((x) => x !== '')),
     /** Number of reverse proxies in front (load balancer = 1). Needed for correct client IPs. */
     TRUST_PROXY: int(1),
     LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
@@ -154,6 +171,9 @@ const schema = z
   })
   .superRefine((c, ctx) => {
     const fail = (path, message) => ctx.addIssue({ code: z.ZodIssueCode.custom, path: [path], message });
+    if (c.CORS_ORIGINS.includes(null)) {
+      fail('CORS_ORIGINS', 'each entry must be an origin like https://apex-app.vercel.app (no path)');
+    }
     if (c.NODE_ENV === 'production') {
       if (c.OTP_FIXED_CODE) fail('OTP_FIXED_CODE', 'must be empty in production');
       if (c.PAYMENT_PROVIDER === 'mock') fail('PAYMENT_PROVIDER', 'mock is for development only');
