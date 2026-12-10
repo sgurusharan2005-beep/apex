@@ -561,3 +561,22 @@ select.text-input:focus {
   color: var(--muted);
   cursor: not-allowed;
 }
+
+/* Header link back to the player app (mirrors the player app's "Partner login") */
+.player-portal-btn {
+  text-decoration: none;
+  white-space: nowrap;
+}
+.player-portal-btn svg { width: 16px; height: 16px; }
+
+@media (max-width: 600px) {
+  .player-portal-word { display: none; }
+  /* The logo already reads APEX; drop the repeated word to make room */
+  .topbar .brand-pill .brand-title, .brand-pill .brand-title { display: none; }
+  .btn-pill.player-portal-btn { padding: 8px 10px; gap: 5px; }
+  .topbar-right { gap: 6px; }
+}
+
+@media (max-width: 380px) {
+  .player-portal-btn svg { display: none; }
+}
