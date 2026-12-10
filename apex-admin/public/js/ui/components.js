@@ -19,7 +19,7 @@ export const errorState = (err) =>
 // ---------------------------------------------------------------- bits
 const BADGE_TONES = {
   active: 'ok', open: 'info', confirmed: 'ok', completed: 'ok', accepted: 'ok', approved: 'ok', resolved: 'ok', live: 'ok', ok: 'ok',
-  pending: 'warn', pending_confirmation: 'warn', investigating: 'warn', suspended: 'warn', medium: 'warn', warn: 'warn', planned: 'muted',
+  pending: 'warn', pending_review: 'warn', pending_confirmation: 'warn', investigating: 'warn', suspended: 'warn', medium: 'warn', warn: 'warn', planned: 'muted',
   cancelled: 'muted', expired: 'muted', declined: 'muted', dismissed: 'muted', none: 'muted', low: 'muted', matched: 'info',
   bad: 'bad', info: 'info', muted: 'muted', banned: 'bad', disputed: 'bad', rejected: 'bad', high: 'bad', critical: 'bad', fail: 'bad'
 };

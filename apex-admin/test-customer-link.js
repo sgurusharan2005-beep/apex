@@ -117,6 +117,8 @@ async function adminConfirm(A, reason) {
   await new Promise((r) => server.stdout.once('data', r));
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' });
+  // Both apps run in demo mode, whatever keys env.js ships with: never touch live data
+  await ctx.route('**/js/env.js', (route) => route.fulfill({ contentType: 'application/javascript', body: "window.APEX_CONFIG = { supabaseUrl: '', supabaseAnonKey: '' };" }));
   const errors = [];
   const P = await ctx.newPage();
   const A = await ctx.newPage();

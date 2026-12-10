@@ -129,6 +129,17 @@ export function createSupabaseAdapter(client, can) {
       return res?.recipients ?? 0;
     },
 
+    async listPartners() {
+      const res = await rpc('admin_list_partners', { p_status: null, p_search: '', p_limit: 200, p_offset: 0 }, 'partners');
+      return (res?.rows || []).map((r) => ({ ...r, venues: r.venue_name ? [{ name: r.venue_name, area: r.area, city: r.city }] : [] }));
+    },
+    reviewPartner: (id, decision, reason) => rpc('admin_review_partner', { p_partner_id: id, p_decision: decision, p_reason: reason }),
+    async partnerDocUrl(partner) {
+      const path = (await rpc('admin_get_partner', { p_partner_id: partner.id }, 'partner'))?.partner?.proof_doc_path;
+      if (!path) throw new Error('This partner has not uploaded a proof document.');
+      return unwrap(await client.storage.from('partner-docs').createSignedUrl(path, 60), 'proof document').signedUrl;
+    },
+
     async listAdmins() {
       return unwrap(await client.from('admin_users').select('*').order('created_at'), 'admin team');
     },

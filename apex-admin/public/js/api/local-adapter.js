@@ -479,6 +479,42 @@ export function createLocalAdapter(getAdmin) {
       return targets.length;
     },
 
+    // ---------------- Partners ----------------
+    // Demo records exist only if the Partner Portal ran on this same origin.
+    async listPartners() {
+      return Object.keys(localStorage)
+        .filter((k) => k.startsWith('apex_partner_record_'))
+        .map((k) => read(k, null))
+        .filter((r) => r?.partner)
+        .map((r) => ({ ...r.partner, id: r.partner.id || r.turf?.owner_partner_id, venues: r.turf ? [r.turf] : [] }));
+    },
+
+    async reviewPartner(id, decision, reason) {
+      requireReason(reason);
+      const key = `apex_partner_record_${id}`;
+      const record = read(key, null);
+      if (!record?.partner) throw new Error('Partner not found in this browser.');
+      const before = record.partner.status;
+      const live = decision === 'approved';
+      Object.assign(record.partner, { status: decision, rejection_reason: live ? null : reason, reviewed_at: new Date().toISOString() });
+      if (record.turf) record.turf.is_active = live;
+      write(key, record);
+      const catalog = read('apex_local_turfs');
+      const entry = catalog.find((t) => t.id === record.turf?.id);
+      if (entry) {
+        Object.assign(entry, { is_active: live, isActive: live, _partnerStatus: decision });
+        write('apex_local_turfs', catalog);
+      }
+      const notes = read('apex_partner_notifications');
+      notes.unshift({ id: uid('notif'), user_id: id, type: `partner_${decision}`, title: `Venue ${decision}`, body: live ? 'Your venue is verified.' : reason, data: { partner_id: id, status: decision }, is_read: false, created_at: new Date().toISOString() });
+      write('apex_partner_notifications', notes);
+      audit(`partner.${decision}`, 'partner', id, reason, { status: before }, { status: decision });
+    },
+
+    async partnerDocUrl() {
+      throw new Error('Documents can be viewed in live mode only.');
+    },
+
     // ---------------- Admin team ----------------
     async listAdmins() {
       return [];

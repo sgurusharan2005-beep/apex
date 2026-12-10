@@ -79,6 +79,10 @@ function seed() {
   localStorage.setItem('apex_local_reports', JSON.stringify([
     { id: 'rep-1', reporter_id: 'u-zoya', reported_user_id: 'u-ravi', reason: 'no_show', details: 'Did not turn up', created_at: iso(day) }
   ]));
+  localStorage.setItem('apex_partner_record_u-owner', JSON.stringify({
+    partner: { id: 'u-owner', business_name: 'Net Zone', contact_name: 'Meera', status: 'pending_review', submitted_at: iso(day) },
+    turf: { id: 'turf-netzone', name: 'Net Zone Courts', area: 'Adyar', city: 'Chennai', is_active: false }
+  }));
   localStorage.setItem('apex_local_turf_bookings', JSON.stringify([
     { id: 'bk-1', code: 'APX-TEST1', user_id: 'u-asha', turf_id: 'turf-adyar-smash', turf_name: 'Smash Arena', sport: 'badminton', date: d(2), slot: '18:00', price: 350, payment: 'pay_at_venue', status: 'confirmed', created_at: iso(7200000) }
   ]));
@@ -113,6 +117,8 @@ async function confirmWithReason(page, reason = 'Automated admin test action', t
   await new Promise((r) => server.stdout.once('data', r));
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1366, height: 900 } });
+  // Always test in demo mode, whatever keys env.js ships with: never touch live data
+  await page.route('**/js/env.js', (route) => route.fulfill({ contentType: 'application/javascript', body: "window.APEX_CONFIG = { supabaseUrl: '', supabaseAnonKey: '' };" }));
   const errors = [];
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   page.on('console', (m) => m.type() === 'error' && errors.push(`console: ${m.text()}`));
@@ -137,7 +143,7 @@ async function confirmWithReason(page, reason = 'Automated admin test action', t
     const routes = ['dashboard', 'analytics', 'players', 'players/u-asha', 'players/u-asha/sports', 'players/u-asha/matches', 'players/u-asha/notes',
       'sports', 'matchmaking/posts', 'matchmaking/requests', 'matchmaking/queue', 'matchmaking/settings', 'matches/all', 'matches/review',
       'matches/all/match-done', 'ratings/leaderboard/badminton', 'ratings/history', 'ratings/corrections', 'ratings/integrity',
-      'turfs/venues', 'turfs/bookings', 'turfs/utilisation', 'safety', 'safety/blocks', 'safety/case/rep-1', 'communication',
+      'turfs/venues', 'turfs/bookings', 'turfs/utilisation', 'safety', 'safety/blocks', 'safety/case/rep-1', 'partners', 'communication',
       'payments', 'subscriptions', 'tournaments', 'marketing', 'support', 'audit', 'settings'];
     for (const r of routes) {
       const before = errors.length;
@@ -229,9 +235,21 @@ async function confirmWithReason(page, reason = 'Automated admin test action', t
     await page.click('#mm-settings button[type=submit]');
     check((await page.textContent('#mm-settings .form-error')).includes('100'), 'weights not totalling 100 are rejected');
 
+    // Approve a venue partner
+    await go(page, '#/partners');
+    await page.click('[data-decide=approved][data-id=u-owner]');
+    await confirmWithReason(page);
+    const owner = await page.evaluate(() => JSON.parse(localStorage.getItem('apex_partner_record_u-owner')));
+    check(owner.partner.status === 'approved' && owner.turf.is_active === true, 'partner approved and venue live');
+    // Every decision needs a reason
+    await page.click('[data-decide=suspended][data-id=u-owner]');
+    await page.click('.modal button[type=submit]');
+    check(await page.isVisible('.modal .form-error'), 'suspending without a reason is rejected');
+    await confirmWithReason(page, 'Venue closed for inspection');
+
     console.log('\n[4] Audit trail');
     const audit = await page.evaluate(() => JSON.parse(localStorage.getItem('apex_admin_audit')).map((a) => a.action));
-    ['player.status', 'post.cancel', 'match.award', 'rating.correction_requested', 'rating.correction_approved', 'report.update', 'booking.cancel', 'comms.broadcast'].forEach((a) =>
+    ['player.status', 'post.cancel', 'match.award', 'rating.correction_requested', 'rating.correction_approved', 'report.update', 'booking.cancel', 'comms.broadcast', 'partner.approved', 'partner.suspended'].forEach((a) =>
       check(audit.includes(a), `audit has ${a}`)
     );
     await go(page, '#/audit');
@@ -242,6 +260,7 @@ async function confirmWithReason(page, reason = 'Automated admin test action', t
     check(!(await page.isVisible('a[data-route=turfs]')), 'moderator has no Turfs menu');
     await go(page, '#/turfs');
     check(await page.isVisible('text=No access'), 'moderator blocked from #/turfs by URL');
+    check(!(await page.isVisible('a[data-route=partners]')), 'moderator has no Partners menu');
     await signIn(page, 'finance_admin');
     await go(page, '#/payments');
     check(await page.isVisible('text=Needed before it can go live'), 'planned module is explicit, not mocked');

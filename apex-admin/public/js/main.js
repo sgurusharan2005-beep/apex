@@ -21,6 +21,7 @@ const MODULES = {
   ratings: () => import('./modules/ratings.js'),
   turfs: () => import('./modules/turfs.js'),
   safety: () => import('./modules/safety.js'),
+  partners: () => import('./modules/partners.js'),
   communication: () => import('./modules/communication.js'),
   audit: () => import('./modules/audit.js'),
   settings: () => import('./modules/settings.js'),

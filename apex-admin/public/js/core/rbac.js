@@ -92,6 +92,7 @@ export const NAV = [
   { route: 'ratings', label: 'Ratings & Leaderboard', icon: 'medal', perm: 'ratings.read', status: 'live' },
   { group: 'Venues' },
   { route: 'turfs', label: 'Turfs & Bookings', icon: 'pin', perm: 'turfs.read', status: 'live' },
+  { route: 'partners', label: 'Partners', icon: 'users', perm: 'partners.read', status: 'live' },
   { group: 'Trust & Comms' },
   { route: 'safety', label: 'Reports & Safety', icon: 'shield', perm: 'safety.read', status: 'live' },
   { route: 'communication', label: 'Announcements', icon: 'bell', perm: 'comms.send', status: 'live' },
