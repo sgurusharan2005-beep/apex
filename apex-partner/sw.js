@@ -1,6 +1,6 @@
 // APEX Partner Portal Service Worker (scoped to ./ within Partner Portal)
 // Caches partner shell + shared design system/modules, excluding demo-only modules.
-const CACHE_NAME = 'apex-partner-shell-v1';
+const CACHE_NAME = 'apex-partner-shell-v2';
 
 const APP_SHELL = [
   './',
