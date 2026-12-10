@@ -17,6 +17,7 @@ import { esc, partnerPortalUrl, renderAvatar, renderEmptyState, renderErrorState
 import { getCurrentUser, isDemoMode } from '../auth.js';
 import { showLoginSheet } from '../auth/login-sheet.js';
 import { getOpenPostsCountBySport, getRecentPosts, subscribeToAllPosts } from '../services/posts.js';
+import { handleMissingSport } from './add-sport-prompt.js';
 import { requestMatch, getRequestsInbox } from '../services/matches.js';
 import { showToast, showNotificationToast } from '../services/notifications.js';
 import { showPostGameModal } from './post-game.js';
@@ -473,7 +474,7 @@ async function loadRecentPostsRow(container) {
                 await requestMatch(postId, sport);
                 showToast('Match request sent!');
               } catch (err) {
-                showToast(err.message || 'Request failed', 'error');
+                if (!handleMissingSport(err)) showToast(err.message || 'Request failed', 'error');
               }
               loadRecentPostsRow(container);
             }
@@ -489,7 +490,7 @@ async function loadRecentPostsRow(container) {
           btn.innerHTML = `<span>Requested</span> ${icons.check}`;
         } catch (err) {
           btn.disabled = false;
-          showToast(err.message || 'Request failed', 'error');
+          if (!handleMissingSport(err)) showToast(err.message || 'Request failed', 'error');
         }
       });
     });

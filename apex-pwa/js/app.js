@@ -25,6 +25,7 @@ import { renderAccountBanner } from './views/account-banner.js';
 import { showNotificationsPanel, refreshBadges } from './views/notifications-panel.js';
 import { checkAndShowMatchCelebration, celebrateMatch } from './views/match-celebration.js';
 import { onAuthStateChange } from './auth.js';
+import { maybeAskForResult } from './views/result-prompt.js';
 
 // DOM Elements
 const $appContent = document.getElementById('app-content');
@@ -469,8 +470,12 @@ async function initApp() {
       renderAccountBanner({ force: true });
       syncLiveNotifications({ toastNew: true });
       checkAndShowMatchCelebration();
+      maybeAskForResult();
     }
   });
+  // Give the first screen (and any match screen) time to appear first
+  setTimeout(maybeAskForResult, 2500);
+  onAuthStateChange(() => setTimeout(maybeAskForResult, 2500));
   setInterval(() => {
     if (document.visibilityState === 'visible' && getSupabase()) {
       syncLiveNotifications({ toastNew: true });

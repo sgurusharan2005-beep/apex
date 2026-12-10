@@ -17,6 +17,7 @@ import { esc, renderAvatar, renderSkeletonList, renderEmptyState, renderErrorSta
 import { getCurrentUser } from '../auth.js';
 import { showLoginSheet } from '../auth/login-sheet.js';
 import { getPostsBySport, cancelPost, subscribeToSportPosts, getPostById } from '../services/posts.js';
+import { handleMissingSport } from './add-sport-prompt.js';
 import { requestMatch } from '../services/matches.js';
 import { showNotificationToast, showToast } from '../services/notifications.js';
 import { getRequestsInbox } from '../services/matches.js';
@@ -278,7 +279,7 @@ export async function renderSportDiscoveryView(container, sportId) {
                   await send();
                   showNotificationToast({ title: 'Match request sent! 🏸', body: 'The poster has been notified.', actionHash: '#/matches?tab=requests' });
                 } catch (err) {
-                  showToast(err.message || 'Could not send request.', 'error');
+                  if (!handleMissingSport(err)) showToast(err.message || 'Could not send request.', 'error');
                 }
               }
               loadPosts();
@@ -303,7 +304,7 @@ export async function renderSportDiscoveryView(container, sportId) {
         } catch (err) {
           btn.disabled = false;
           btn.innerHTML = `<span>Request to play</span> ${icons.chevronRight}`;
-          showToast(err.message || 'Error sending request.', 'error');
+          if (!handleMissingSport(err)) showToast(err.message || 'Error sending request.', 'error');
         }
       });
     });

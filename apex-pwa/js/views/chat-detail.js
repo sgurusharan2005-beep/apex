@@ -65,7 +65,7 @@ export async function renderChatDetailView(container, matchId) {
   let editingPlan = false;
 
   const statusLabel = () =>
-    match.status === 'completed' ? 'COMPLETED' : match.status === 'cancelled' ? 'CANCELLED' : match.result_status === 'pending_confirmation' ? 'RESULT PENDING' : 'ACTIVE';
+    match.status === 'completed' ? 'COMPLETED' : match.status === 'cancelled' ? 'CANCELLED' : match.result_status === 'pending_confirmation' ? 'RESULT PENDING' : match.result_status === 'disputed' ? 'UNDER REVIEW' : 'ACTIVE';
 
   container.innerHTML = `
     <section class="chat-detail-section">
@@ -95,7 +95,7 @@ export async function renderChatDetailView(container, matchId) {
             <div class="popover-menu" id="match-menu" role="menu" hidden>
               <button type="button" role="menuitem" data-action="report">Report player</button>
               <button type="button" role="menuitem" data-action="block">Block player</button>
-              ${match.status === 'active' ? `<button type="button" role="menuitem" data-action="unmatch" class="danger">Cancel match</button>` : ''}
+              ${match.status === 'active' && match.result_status !== 'disputed' ? `<button type="button" role="menuitem" data-action="unmatch" class="danger">Cancel match</button>` : ''}
             </div>
           </div>
         </div>
@@ -214,6 +214,18 @@ export async function renderChatDetailView(container, matchId) {
       return;
     }
 
+    if (match.result_status === 'disputed') {
+      resultPanel.innerHTML = `
+        <div class="result-box pending">
+          <div>
+            <strong style="font-size: 0.86rem; display: block;">Result under review</strong>
+            <span style="font-size: 0.75rem; color: var(--muted);">You and ${esc(opponentName)} disagree. APEX will decide; ratings don't change until then, and by at most 16 points.</span>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
     if (match.result_status === 'pending_confirmation') {
       const winnerLabel = match.reported_winner_id === currentUser.id ? 'You won' : `${esc(opponentName)} won`;
       if (match.reported_by_id === currentUser.id) {
@@ -258,7 +270,7 @@ export async function renderChatDetailView(container, matchId) {
         try {
           await disputeMatchResult(match.id);
           await reloadMatch();
-          showToast('Result disputed. Agree in chat and report again.');
+          showToast('Result disputed. APEX will review it.');
         } catch (err) {
           showToast(err.message || 'Could not dispute result.', 'error');
         }

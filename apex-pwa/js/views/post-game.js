@@ -17,13 +17,16 @@ import { getCurrentUser, getCurrentProfile, calculateProfileCompletion } from '.
 import { showLoginSheet } from '../auth/login-sheet.js';
 import { showProfileSetup } from '../auth/profile-setup.js';
 import { createPost } from '../services/posts.js';
+import { showAddSportPrompt } from './add-sport-prompt.js';
 
 let activeModal = null;
 
 /**
  * Open the Post a Game modal
  */
-export async function showPostGameModal({ initialSport = 'badminton', onComplete = null, initialPlace = '', initialDate = '', initialHour = null } = {}) {
+export async function showPostGameModal({ initialSport = null, onComplete = null, initialPlace = '', initialDate = '', initialHour = null } = {}) {
+  // Opened from the header or "+" button on a sport page: keep that sport
+  initialSport = initialSport || window.location.hash.match(/^#\/sport\/([a-z]+)/)?.[1] || null;
   const prefill = { initialPlace, initialDate, initialHour };
   // Check auth
   const user = await getCurrentUser();
@@ -75,8 +78,8 @@ function renderModal(container, initialSport, onComplete, profileSports = [], pr
   const popularPlaces = ['Guindy', 'Adyar', 'T. Nagar', 'Velachery', 'Anna Nagar'];
   const timeSlots = TIME_SLOTS;
 
-  let selectedSport = initialSport || 'badminton';
-  if (profileSports.length && !profileSports.includes(selectedSport)) selectedSport = profileSports[0];
+  let selectedSport = initialSport || profileSports[0] || 'badminton';
+  const missing = (id) => profileSports.length > 0 && !profileSports.includes(id);
   let selectedSkill = 'intermediate';
   // Default to the next slot that hasn't started yet today
   const hour = new Date().getHours();
@@ -119,6 +122,10 @@ function renderModal(container, initialSport, onComplete, profileSports = [], pr
                 ${esc(s.name)}
               </button>
             `).join('')}
+          </div>
+          <div class="result-box action" id="post-missing-sport">
+            <p style="font-size: 0.82rem; margin-bottom: 8px;"></p>
+            <button type="button" class="btn-pill btn-sm btn-accent">Add to my profile</button>
           </div>
         </div>
 
@@ -200,12 +207,32 @@ function renderModal(container, initialSport, onComplete, profileSports = [], pr
   container.querySelector('#post-modal-backdrop')?.addEventListener('click', hidePostGameModal);
   container.querySelector('#btn-close-post-modal')?.addEventListener('click', hidePostGameModal);
 
+  const missingBox = container.querySelector('#post-missing-sport');
+  const askToAddSport = () => {
+    const sport = selectedSport;
+    hidePostGameModal();
+    showAddSportPrompt(sport, {
+      onAdded: () => {
+        window.location.hash = `#/sport/${sport}`;
+        showPostGameModal({ initialSport: sport, onComplete, ...prefill });
+      }
+    });
+  };
+  const showMissing = () => {
+    missingBox.style.display = missing(selectedSport) ? '' : 'none';
+    const name = sports.find((s) => s.id === selectedSport)?.name || selectedSport;
+    missingBox.querySelector('p').textContent = `You haven't added ${name} to your profile yet.`;
+  };
+  missingBox.querySelector('button').addEventListener('click', askToAddSport);
+  showMissing();
+
   // Sport selector buttons
   container.querySelectorAll('#sport-selector-group .pill-radio').forEach((btn) => {
     btn.addEventListener('click', () => {
       container.querySelectorAll('#sport-selector-group .pill-radio').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
       selectedSport = btn.getAttribute('data-sport');
+      showMissing();
     });
   });
 
@@ -238,6 +265,7 @@ function renderModal(container, initialSport, onComplete, profileSports = [], pr
   form?.addEventListener('submit', async (e) => {
     e.preventDefault();
     errorEl.textContent = '';
+    if (missing(selectedSport)) return askToAddSport();
 
     const placeVal = placeInput.value.trim();
     if (!placeVal || placeVal.length < 2) {

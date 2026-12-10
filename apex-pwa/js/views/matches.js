@@ -274,7 +274,7 @@ async function renderActiveMatches(mount, preloadedMatches = null) {
                 </div>
               </div>
             </div>
-            <span class="skill-badge intermediate">${m.result_status === 'pending_confirmation' ? 'RESULT PENDING' : 'ACTIVE'}</span>
+            <span class="skill-badge intermediate">${m.result_status === 'pending_confirmation' ? 'RESULT PENDING' : m.result_status === 'disputed' ? 'UNDER REVIEW' : 'ACTIVE'}</span>
           </div>
 
           <div class="match-meta-row">

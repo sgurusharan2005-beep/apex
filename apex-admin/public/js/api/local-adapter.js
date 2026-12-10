@@ -366,6 +366,11 @@ export function createLocalAdapter(getAdmin) {
       const r1 = Number(p1.sports_ratings?.[m.sport]) || 1000;
       const r2 = Number(p2.sports_ratings?.[m.sport]) || 1000;
       const elo = calculateEloChange(r1, r2, winnerId === m.player1_id);
+      // Disputed results move at most 16 points
+      if (m.result_status === 'disputed' && Math.abs(elo.deltaA) > 16) {
+        const d = Math.sign(elo.deltaA) * 16;
+        Object.assign(elo, { deltaA: d, newRatingA: Math.max(MIN_RATING_FLOOR, r1 + d), newRatingB: Math.max(MIN_RATING_FLOOR, r2 - d) });
+      }
       writeRating(m.player1_id, m.sport, elo.newRatingA);
       writeRating(m.player2_id, m.sport, elo.newRatingB);
 
@@ -382,6 +387,24 @@ export function createLocalAdapter(getAdmin) {
     },
 
     // ---------------- Ratings ----------------
+    async adjustRating(userId, sport, delta, reason) {
+      reason = requireReason(reason);
+      const change = Math.round(Number(delta));
+      if (!change || Math.abs(change) > 1000) throw new Error('Enter a change between -1000 and +1000 (not 0).');
+      const prof = readProfile(userId);
+      if (!prof) throw new Error('Player not found.');
+      const current = Number(prof.sports_ratings?.[sport]) || 1000;
+      const next = Math.min(3500, Math.max(MIN_RATING_FLOOR, current + change));
+      if (next === current) throw new Error('The rating is already at its limit.');
+      writeRating(userId, sport, next);
+      const hist = read(K.ratingAdjust);
+      hist.unshift({ id: uid('rh'), match_id: null, user_id: userId, sport, rating_before: current, rating_after: next, delta: next - current, source: 'admin_correction', recorded_at: new Date().toISOString() });
+      write(K.ratingAdjust, hist);
+      const msg = RATING_NOTICE(sport, current, next);
+      notify(userId, 'account_notice', msg.title, msg.body, { kind: 'rating', sport });
+      audit('rating.adjust', 'profile', userId, reason, { sport, rating: current }, { sport, rating: next });
+    },
+
     async requestRatingCorrection(userId, sport, newRating, reason) {
       reason = requireReason(reason);
       const value = Math.round(Number(newRating));
