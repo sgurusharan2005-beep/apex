@@ -240,6 +240,7 @@ export function createAuthService({ db, sms, tokens, config, logger }) {
       if (existing) {
         await client.query('UPDATE auth.users SET encrypted_password = $2, updated_at = NOW() WHERE id = $1', [existing.id, hash]);
         await client.query(`UPDATE apex_auth.sessions SET revoked_at = NOW(), revoked_reason = 'password_changed' WHERE user_id = $1 AND revoked_at IS NULL`, [existing.id]);
+        await supabaseLoginCompat(client, existing.id);
         return { id: existing.id, created: false };
       }
       const { rows } = await client.query(
@@ -248,8 +249,42 @@ export function createAuthService({ db, sms, tokens, config, logger }) {
          RETURNING id`,
         [normalized, hash]
       );
+      await supabaseLoginCompat(client, rows[0].id);
       return { id: rows[0].id, created: true };
     });
+  }
+
+  /**
+   * On a Supabase database, Supabase's own password login (GoTrue) only finds a
+   * user whose instance_id is the zero UUID, whose token columns are '' (not
+   * NULL), and who has an 'email' identity. Our login doesn't need any of it,
+   * but the same account must work in both while apps move to this API.
+   * A plain Postgres (000_platform_compat) has none of these: nothing to do.
+   */
+  async function supabaseLoginCompat(client, userId) {
+    const cols = new Set((await client.query(
+      `SELECT column_name FROM information_schema.columns
+        WHERE table_schema = 'auth' AND table_name = 'users' AND is_generated = 'NEVER'`
+    )).rows.map((r) => r.column_name));
+    if (!cols.has('instance_id')) return;
+    const tokens = ['confirmation_token', 'recovery_token', 'email_change', 'email_change_token_new',
+      'email_change_token_current', 'phone_change', 'phone_change_token', 'reauthentication_token'].filter((c) => cols.has(c));
+    await client.query(
+      `UPDATE auth.users SET instance_id = coalesce(instance_id, '00000000-0000-0000-0000-000000000000'::uuid)
+         ${tokens.map((c) => `, ${c} = coalesce(${c}, '')`).join('')}
+       WHERE id = $1`,
+      [userId]
+    );
+    if ((await client.query(`SELECT to_regclass('auth.identities') AS t`)).rows[0].t) {
+      await client.query(
+        `INSERT INTO auth.identities (provider_id, user_id, identity_data, provider, last_sign_in_at, created_at, updated_at)
+         SELECT u.id::text, u.id, jsonb_build_object('sub', u.id::text, 'email', u.email, 'email_verified', true, 'phone_verified', false),
+                'email', NOW(), NOW(), NOW()
+           FROM auth.users u
+          WHERE u.id = $1 AND NOT EXISTS (SELECT 1 FROM auth.identities i WHERE i.user_id = u.id AND i.provider = 'email')`,
+        [userId]
+      );
+    }
   }
 
   return { requestOtp, verifyOtp, passwordLogin, refresh, logout, getUser, upsertPasswordUser };
