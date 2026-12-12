@@ -20,6 +20,10 @@ jobs:
   e2e-full-workflow:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      # Read by the email step's `if:` below (secrets can't be used there directly)
+      SMTP_SERVER: ${{ secrets.SMTP_SERVER }}
+      ALERT_EMAIL_TO: ${{ secrets.ALERT_EMAIL_TO }}
 
     steps:
       - name: Checkout repository
@@ -90,7 +94,8 @@ jobs:
             });
 
       - name: Send failure email alert (if SMTP secrets are configured)
-        if: ${{ failure() && secrets.SMTP_SERVER != '' && secrets.ALERT_EMAIL_TO != '' }}
+        # `secrets` is not allowed in a step's `if:` (GitHub rejects the whole workflow), so check the job env copies
+        if: ${{ failure() && env.SMTP_SERVER != '' && env.ALERT_EMAIL_TO != '' }}
         uses: dawidd6/action-send-mail@v3
         with:
           server_address: ${{ secrets.SMTP_SERVER }}
