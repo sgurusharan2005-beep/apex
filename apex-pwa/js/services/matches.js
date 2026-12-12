@@ -219,7 +219,7 @@ export async function sendMatchRequest({ postId, posterId, sport, postDetails = 
     ? profile.sports_experience.map((s) => s.sport)
     : [];
   if (userSports.length > 0 && sport && !userSports.includes(sport)) {
-    throw new Error(`Please add ${sport} to your sports profile before sending a request.`);
+    throw Object.assign(new Error(`Please add ${sport} to your sports profile before sending a request.`), { code: 'SPORT_NOT_ADDED', sport });
   }
 
   if (isCloud()) {
@@ -469,6 +469,7 @@ export async function getRequestsInbox() {
             sport,
             status,
             created_at,
+            updated_at,
             requester:public_profiles!requests_requester_id_fkey(full_name, photo_url, sports_ratings),
             poster:public_profiles!requests_poster_id_fkey(full_name, photo_url, sports_ratings),
             post:posts!requests_post_id_fkey(place, scheduled_date, time_slot)
@@ -499,8 +500,11 @@ export async function getRequestsInbox() {
           requester_photo: r.requester?.photo_url || null,
           requester_rating: r.requester?.sports_ratings?.[r.sport] || 1000,
           poster_name: r.poster?.full_name || 'Poster',
+          poster_photo: r.poster?.photo_url || null,
           place: r.post?.place || 'Venue',
-          time_slot: r.post?.time_slot || 'Slot'
+          scheduled_date: r.post?.scheduled_date || null,
+          time_slot: r.post?.time_slot || 'Slot',
+          updated_at: r.updated_at || r.created_at
         };
 
         if (r.poster_id === user.id) incoming.push(item);
@@ -883,6 +887,7 @@ function formatMatch(m, currentUserId) {
 
   return {
     id: m.id,
+    post_id: m.post_id || null,
     sport: m.sport,
     venue: m.venue || 'Agreed Court',
     scheduled_date: m.scheduled_date || 'Today',
@@ -1017,6 +1022,9 @@ export async function reportMatchResult(matchId, { winnerId }) {
   }
   if (match.status === 'cancelled') {
     throw new Error('This match was cancelled.');
+  }
+  if (match.result_status === 'disputed') {
+    throw new Error('This result is under review by APEX.');
   }
   if (winnerId !== match.player1_id && winnerId !== match.player2_id) {
     throw new Error('Winner must be one of the two players.');
@@ -1264,9 +1272,8 @@ export async function disputeMatchResult(matchId) {
   }
 
   const reporterId = match.reported_by_id;
-  match.result_status = 'none';
-  match.reported_winner_id = null;
-  match.reported_by_id = null;
+  match.result_status = 'disputed';
+  match.updated_at = new Date().toISOString();
   saveLocal(LOCAL_MATCHES_KEY, local);
 
   const sb = getApiClient();
@@ -1278,7 +1285,7 @@ export async function disputeMatchResult(matchId) {
         mutateFn: (client) =>
           client
             .from('matches')
-            .update({ result_status: 'none', reported_winner_id: null, reported_by_id: null, updated_at: new Date().toISOString() })
+            .update({ result_status: 'disputed', updated_at: new Date().toISOString() })
             .eq('id', matchId)
       });
     } catch (e) {
@@ -1290,7 +1297,7 @@ export async function disputeMatchResult(matchId) {
     userId: reporterId,
     type: 'result_disputed',
     title: 'Result disputed',
-    body: 'Your opponent disagreed with the reported result. Sort it out in chat and report again.',
+    body: 'Your opponent disagreed. APEX will review it; ratings stay unchanged until then.',
     data: { match_id: matchId }
   });
 

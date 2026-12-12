@@ -24,12 +24,14 @@ import {
 let pendingAction = null;
 let currentStep = 0;
 let userDraft = null;
+let focusedSport = null;
 
 /**
  * Show the modal profile setup wizard
  */
-export async function showProfileSetup({ onComplete = null, initialStep = null } = {}) {
+export async function showProfileSetup({ onComplete = null, initialStep = null, focusSport = null } = {}) {
   pendingAction = onComplete;
+  focusedSport = focusSport;
   userDraft = (await getCurrentProfile(true)) || {};
   const nextIncomplete = getNextIncompleteStep(userDraft);
   currentStep =
@@ -287,6 +289,11 @@ function renderStepExperience(stepContainer, rootContainer) {
     });
   });
 
+  // Arrived from "Add this sport": pre-select it
+  if (focusedSport && !selectedMap.has(focusedSport)) {
+    selectedMap.set(focusedSport, { level: 'intermediate', years: '1-3' });
+  }
+
   function renderSportsList() {
     return allSports.map((sport) => {
       const isSelected = selectedMap.has(sport.id);
@@ -409,6 +416,9 @@ function renderStepExperience(stepContainer, rootContainer) {
   }
 
   attachListListeners();
+  if (focusedSport) {
+    setTimeout(() => listContainer.querySelector(`[data-sport="${focusedSport}"]`)?.scrollIntoView({ block: 'center' }), 60);
+  }
 
   saveBtn?.addEventListener('click', async () => {
     if (selectedMap.size === 0) {

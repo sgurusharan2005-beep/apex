@@ -129,6 +129,10 @@ export function createApiAdapter(client, can) {
     resolveMatch: (id, action, winnerId, reason) =>
       rpc('admin_resolve_match', { p_match_id: id, p_action: action, p_winner_id: winnerId || null, p_reason: reason }),
 
+    adjustRating: (userId, sport, delta, reason) => rpc('admin_adjust_rating', { p_user_id: userId, p_sport: sport, p_delta: delta, p_reason: reason }),
+
+    adjustRating: (userId, sport, delta, reason) => rpc('admin_adjust_rating', { p_user_id: userId, p_sport: sport, p_delta: delta, p_reason: reason }),
+
     requestRatingCorrection: (userId, sport, rating, reason) =>
       rpc('admin_request_rating_correction', { p_user_id: userId, p_sport: sport, p_new_rating: Math.round(Number(rating)), p_reason: reason }),
     decideRatingCorrection: (id, approve, note) => rpc('admin_decide_rating_correction', { p_id: id, p_approve: approve, p_note: note }),

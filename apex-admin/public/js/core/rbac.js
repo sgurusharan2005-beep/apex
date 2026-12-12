@@ -20,6 +20,7 @@ export const PERMISSIONS = {
   'ratings.read': 'View ratings and leaderboards',
   'ratings.request': 'Request rating corrections',
   'ratings.approve': 'Approve rating corrections',
+  'ratings.adjust': 'Add or subtract Elo directly (Super Admin)',
   'turfs.read': 'View venues and bookings',
   'turfs.write': 'Create and edit venues',
   'bookings.write': 'Cancel bookings',

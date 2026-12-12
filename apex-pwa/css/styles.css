@@ -5000,3 +5000,75 @@ body:has(.modal-dialog.visible) .demo-mode-pill { display: none; }
   font-size: 0.75rem;
   text-align: center;
 }
+
+/* Free-flowing chat text: keep line breaks, wrap long words/links, grow the box */
+.message-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-input-bar { align-items: flex-end; }
+.chat-input-textarea {
+  resize: none;
+  min-height: 22px;
+  max-height: 140px;
+  line-height: 1.4;
+  padding: 8px 0;
+  overflow-y: auto;
+}
+.chat-input-bar { border-radius: 26px; }
+
+/* Requests tab: both sides of matchmaking */
+.req-columns { display: flex; flex-direction: column; gap: 22px; }
+@media (min-width: 900px) { .req-columns { display: grid; grid-template-columns: 1fr 1fr; align-items: start; } }
+.req-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.req-subhead { display: block; margin: 16px 0 8px; }
+.req-list { display: flex; flex-direction: column; gap: 10px; }
+.req-card { padding: 12px 14px; }
+.req-card-top { display: flex; align-items: flex-start; gap: 10px; }
+.req-card-body { flex: 1; min-width: 0; }
+.req-name { font-size: 0.95rem; display: block; }
+.req-sub { font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
+.req-game { font-size: 0.74rem; color: var(--muted); text-transform: capitalize; margin-top: 2px; overflow-wrap: anywhere; }
+.req-actions { display: flex; gap: 8px; margin-top: 12px; }
+.req-actions .btn-pill { flex: 1; }
+.req-open-chat { margin-top: 12px; }
+.req-empty { text-align: center; padding: 18px 12px; border-style: dashed; color: var(--muted); font-size: 0.85rem; }
+.req-card.req-declined, .req-card.req-cancelled, .req-card.req-expired { opacity: 0.65; }
+.req-card.req-accepted { border-color: var(--accent); }
+.req-status-accepted { background-color: var(--accent); color: var(--ink, #111512); border-color: var(--accent); }
+.req-status-pending { background-color: #FFF8E1; }
+.badge-muted { background-color: var(--outline-subtle, #E3E8E1); color: var(--ink, #111512); }
+
+/* Notifications: per-row delete + Clear all */
+.notif-row {
+  position: relative;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+.notif-row .notif-item { padding-right: 52px; }
+.notif-row.removing { opacity: 0; transform: translateX(24px); pointer-events: none; }
+
+.notif-delete-btn {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--card-bg);
+  color: var(--ink);
+  border: 1.5px solid var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+.notif-delete-btn svg { width: 15px; height: 15px; }
+.notif-delete-btn:hover,
+.notif-delete-btn:focus-visible { background: var(--error-light); color: var(--error); border-color: var(--error); }
+.notif-delete-btn:active { transform: translate(1px, calc(-50% + 1px)); box-shadow: 1px 1px 0 var(--ink); }
+.notif-delete-btn:disabled { opacity: 0.5; cursor: default; }
+
+/* the chevron sits just left of the delete button */
+.notif-row .notif-item > svg:last-child { margin-right: 2px; }
+
+.link-btn.notif-clear-all { color: var(--error); }

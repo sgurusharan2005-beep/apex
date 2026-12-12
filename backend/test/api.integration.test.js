@@ -659,8 +659,17 @@ test('cross-device notifications come from the database, once each; public views
   assert.equal(count(await inbox(B), 'result_reported'), 1);
   await call(B, 'rpc_dispute_match_result', {});
   assert.equal(count(await inbox(A), 'result_disputed'), 1);
-  // Cancelled by a player -> the other is told
-  await call(B, 'rpc_cancel_match', { p_reason: 'Rain' });
+  // A disputed result waits for APEX: the claim is kept and nobody can cancel or re-report it
+  const disputed = (await q(A.access_token, { table: 'matches', select: 'status, result_status, reported_winner_id', filters: [{ column: 'id', op: 'eq', value: matchId }] })).json.data[0];
+  assert.deepEqual([disputed.status, disputed.result_status, disputed.reported_winner_id], ['active', 'disputed', A.user.id]);
+  assert.match((await rpc(B.access_token, 'rpc_cancel_match', { p_match_id: matchId, p_reason: 'Rain' })).text, /under review/);
+  assert.match((await rpc(A.access_token, 'rpc_report_match_result', { p_match_id: matchId, p_winner_id: A.user.id })).text, /under review/);
+  // Cancelled by a player -> the other is told (a fresh match)
+  const postX = await mkPost();
+  const reqX = await ask(B, postX);
+  assert.equal((await rpc(A.access_token, 'rpc_accept_match_request', { p_request_id: reqX })).status, 200);
+  const matchX = (await q(B.access_token, { table: 'matches', select: 'id', filters: [{ column: 'post_id', op: 'eq', value: postX }] })).json.data[0].id;
+  assert.equal((await rpc(B.access_token, 'rpc_cancel_match', { p_match_id: matchX, p_reason: 'Rain' })).status, 200);
   assert.equal(count(await inbox(A), 'match_cancelled'), 1);
 
   // Account deletion: the opponent gets the "deleted their account" notice only, not a second one
@@ -1064,4 +1073,68 @@ test('partner portal: register → upload → submit → admin review → bookab
     if (turfId) await c.db.query('DELETE FROM public.turf_bookings WHERE turf_id = $1', [turfId]);
     await c.db.query('DELETE FROM public.admin_users WHERE email = $1', [email]);
   }
+});
+
+test('disputes go to admin review (max 16 Elo), Super Admin Elo adjust, players delete own notifications', { skip }, async () => {
+  const A = await signIn();
+  const B = await signIn();
+  await completeProfile(A, 'Disputer A');
+  await completeProfile(B, 'Disputer B');
+  const setRating = (id, r) => c.db.query(`BEGIN; SELECT set_config('apex.allow_rating_write', 'true', true);
+    UPDATE public.profiles SET sports_ratings = jsonb_set(coalesce(sports_ratings, '{}'), '{badminton}', '${Number(r)}') WHERE id = '${id}'; COMMIT;`);
+  const rating = async (id) => Number((await c.db.query("SELECT sports_ratings->>'badminton' AS r FROM public.profiles WHERE id = $1", [id])).rows[0].r);
+  await setRating(A.user.id, 700);
+  await setRating(B.user.id, 1300);
+
+  const post = (await q(A.access_token, { table: 'posts', action: 'insert', select: 'id', values: { user_id: A.user.id, sport: 'badminton', skill_level: 'intermediate', place: 'Adyar court', scheduled_date: istDate(), time_slot: 'evening' } })).json.data[0].id;
+  const req = (await q(B.access_token, { table: 'requests', action: 'insert', select: 'id', values: { post_id: post, requester_id: B.user.id, poster_id: A.user.id, sport: 'badminton' } })).json.data[0].id;
+  assert.equal((await rpc(A.access_token, 'rpc_accept_match_request', { p_request_id: req })).status, 200);
+  const matchId = (await q(A.access_token, { table: 'matches', select: 'id', filters: [{ column: 'post_id', op: 'eq', value: post }] })).json.data[0].id;
+
+  // A claims the win, B disputes: the claim is kept for review and ratings don't move
+  assert.equal((await rpc(A.access_token, 'rpc_report_match_result', { p_match_id: matchId, p_winner_id: A.user.id })).status, 200);
+  assert.equal((await rpc(A.access_token, 'rpc_dispute_match_result', { p_match_id: matchId })).status >= 400, true, "the reporter can't dispute their own claim");
+  assert.equal((await rpc(B.access_token, 'rpc_dispute_match_result', { p_match_id: matchId })).status, 200);
+  assert.equal(await rating(A.user.id), 700);
+
+  // Blocking the opponent doesn't escape the review
+  assert.equal((await rpc(B.access_token, 'rpc_block_user', { p_target_id: A.user.id })).status, 200);
+  const held = (await c.db.query('SELECT status, result_status, reported_winner_id FROM public.matches WHERE id = $1', [matchId])).rows[0];
+  assert.deepEqual([held.status, held.result_status, held.reported_winner_id], ['active', 'disputed', A.user.id]);
+  await c.db.query('DELETE FROM public.blocked_users WHERE user_id = $1', [B.user.id]);
+
+  // Super Admin awards the disputed win: capped at 16 (uncapped K=32 would be ~31 here)
+  const email = `sa-${rnd()}@test.apex`;
+  const { id: adminId } = await c.auth.upsertPasswordUser(email, 'correct horse battery');
+  await c.db.query(`INSERT INTO public.admin_users (user_id, email, full_name, role_id) VALUES ($1, $2, 'Super', 'super_admin')`, [adminId, email]);
+  const sa = (await api('/v1/auth/token', { method: 'POST', body: { grant_type: 'password', email, password: 'correct horse battery' } })).json.access_token;
+  const award = await rpc(sa, 'admin_resolve_match', { p_match_id: matchId, p_action: 'award', p_winner_id: A.user.id, p_reason: 'Opponent admitted the loss on call' });
+  assert.equal(award.status, 200, award.text);
+  assert.equal(award.json.data.delta, 16);
+  assert.deepEqual([await rating(A.user.id), await rating(B.user.id)], [716, 1284]);
+
+  // Direct Elo adjust: Super Admin only, bounded, audited, the player is told
+  const adj = await rpc(sa, 'admin_adjust_rating', { p_user_id: A.user.id, p_sport: 'badminton', p_delta: 50, p_reason: 'Tournament result entered by hand' });
+  assert.equal(adj.status, 200, adj.text);
+  assert.equal(await rating(A.user.id), 766);
+  assert.equal((await rpc(sa, 'admin_adjust_rating', { p_user_id: A.user.id, p_sport: 'badminton', p_delta: 0, p_reason: 'no change at all' })).status >= 400, true);
+  assert.equal((await rpc(sa, 'admin_adjust_rating', { p_user_id: A.user.id, p_sport: 'chess', p_delta: 5, p_reason: 'unknown sport here' })).status >= 400, true);
+  assert.equal((await rpc(A.access_token, 'admin_adjust_rating', { p_user_id: A.user.id, p_sport: 'badminton', p_delta: 500, p_reason: 'give myself points' })).status >= 400, true, 'players cannot adjust ratings');
+  const hist = (await c.db.query("SELECT delta FROM public.rating_history WHERE user_id = $1 AND source = 'admin_correction'", [A.user.id])).rows;
+  assert.deepEqual(hist.map((h) => h.delta), [50]);
+  assert.equal((await c.db.query("SELECT count(*)::int AS n FROM public.admin_audit_logs WHERE action = 'rating.adjust' AND entity_id = $1", [A.user.id])).rows[0].n, 1);
+
+  // Inbox: delete one, then the rest; never someone else's
+  const mine = (await q(A.access_token, { table: 'notifications', select: 'id, type', filters: [{ column: 'user_id', op: 'eq', value: A.user.id }] })).json.data;
+  assert.ok(mine.some((n) => n.type === 'account_notice'), 'player told about the Elo change');
+  const theirs = (await q(B.access_token, { table: 'notifications', select: 'id', filters: [{ column: 'user_id', op: 'eq', value: B.user.id }] })).json.data;
+  assert.ok(theirs.length > 0);
+  await q(A.access_token, { table: 'notifications', action: 'delete', filters: [{ column: 'id', op: 'eq', value: theirs[0].id }] });
+  assert.equal((await c.db.query('SELECT count(*)::int AS n FROM public.notifications WHERE id = $1', [theirs[0].id])).rows[0].n, 1, "can't delete another player's notification");
+  const one = await q(A.access_token, { table: 'notifications', action: 'delete', filters: [{ column: 'id', op: 'eq', value: mine[0].id }] });
+  assert.equal(one.status, 200, one.text);
+  const all = await q(A.access_token, { table: 'notifications', action: 'delete', filters: [{ column: 'user_id', op: 'eq', value: A.user.id }] });
+  assert.equal(all.status, 200, all.text);
+  assert.equal((await c.db.query('SELECT count(*)::int AS n FROM public.notifications WHERE user_id = $1', [A.user.id])).rows[0].n, 0);
+  await c.db.query('DELETE FROM public.admin_users WHERE email = $1', [email]);
 });

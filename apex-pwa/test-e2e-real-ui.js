@@ -201,6 +201,19 @@ async function run() {
     await A.click('.btn-accept-req');
     await A.waitForSelector('#chat-input-form', { timeout: 5000 });
     check(A.url().includes('#/chat/'), 'Accepting opens the 1v1 Chat & Match Hub');
+    await A.waitForSelector('.match-celebration-dialog.visible', { timeout: 5000 });
+    check(await A.isVisible('.match-celebration-dialog.visible'), 'Player 1 (accepted) sees the match screen first');
+    check((await A.$$('.confetti-piece')).length === 0, 'Match screen has no confetti');
+    await A.waitForTimeout(1500);
+    check(await A.isVisible('.match-celebration-dialog.visible'), 'Match screen stays until closed');
+    check(!/Match on|Match Accepted/i.test(await A.textContent('.toast-container').catch(() => '')), 'No pop-up notification on top of the match screen');
+    await A.click('#btn-close-celebration');
+    await A.waitForSelector('.match-celebration-dialog.visible', { state: 'detached', timeout: 3000 }).catch(() => {});
+
+    // Player 2 sees the match screen too, wherever they are
+    await B.waitForSelector('.match-celebration-dialog.visible', { timeout: 6000 }).catch(() => {});
+    check(await B.isVisible('.match-celebration-dialog.visible'), 'Player 2 (requester) sees the match screen as soon as it is accepted');
+    await B.click('#btn-close-celebration').catch(() => {});
 
     const postStatus = await A.evaluate(() => JSON.parse(localStorage.getItem('apex_local_posts'))[0].status);
     check(postStatus === 'matched', 'Post is marked matched (removed from open feed)');

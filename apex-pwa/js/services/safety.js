@@ -171,6 +171,9 @@ export async function unmatch(matchId, reason = 'Unmatched by player') {
   if (match.status !== 'active') {
     throw new Error('Only active matches can be cancelled.');
   }
+  if (match.result_status === 'disputed') {
+    throw new Error('This result is under review by APEX and cannot be cancelled.');
+  }
 
   match.status = 'cancelled';
   match.cancelled_by_id = user.id;

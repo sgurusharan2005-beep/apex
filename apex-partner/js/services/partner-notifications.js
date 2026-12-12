@@ -113,6 +113,44 @@ export async function markAllPartnerNotificationsRead() {
   writeLocalNotifs(list);
 }
 
+export async function deletePartnerNotification(id) {
+  const user = await getCurrentPartnerUser();
+  if (!user) return;
+
+  const sb = getSupabase();
+  if (sb && !isPartnerDemoMode()) {
+    const { error } = await mutateWithTimeout({
+      table: 'notifications',
+      mutationName: `deletePartnerNotif_${id}`,
+      mutateFn: (client) => client.from('notifications').delete().eq('id', id).eq('user_id', user.id)
+    });
+    if (error) throw new Error(error.message || 'Could not delete the notification.');
+    clearMemoryCache('partner:notifs');
+    return;
+  }
+
+  writeLocalNotifs(readLocalNotifs().filter((n) => !(n.id === id && n.user_id === user.id)));
+}
+
+export async function deleteAllPartnerNotifications() {
+  const user = await getCurrentPartnerUser();
+  if (!user) return;
+
+  const sb = getSupabase();
+  if (sb && !isPartnerDemoMode()) {
+    const { error } = await mutateWithTimeout({
+      table: 'notifications',
+      mutationName: 'deleteAllPartnerNotifs',
+      mutateFn: (client) => client.from('notifications').delete().eq('user_id', user.id)
+    });
+    if (error) throw new Error(error.message || 'Could not clear notifications.');
+    clearMemoryCache('partner:notifs');
+    return;
+  }
+
+  writeLocalNotifs(readLocalNotifs().filter((n) => n.user_id !== user.id));
+}
+
 export function resolvePartnerNotifHash(n) {
   if (!n) return '#/today';
   if (n.type === 'booking_confirmed' || n.type === 'booking_cancelled' || n.type === 'booking_noshow') {

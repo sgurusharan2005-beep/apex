@@ -102,6 +102,7 @@ async function renderDetail(el, ctx, id, tab) {
     if (p.account_status !== 'banned') actions.push(`<button class="btn btn-sm btn-danger" data-act="ban">Ban</button>`);
     else actions.push(`<button class="btn btn-sm" data-act="unban">Lift ban</button>`);
   }
+  if (can('ratings.adjust')) actions.push(`<button class="btn btn-sm btn-primary" data-act="adjust">Add / subtract Elo</button>`);
   if (can('ratings.request')) actions.push(`<button class="btn btn-sm" data-act="rating">Request rating correction</button>`);
 
   el.innerHTML = `
@@ -330,6 +331,28 @@ async function runAction(act, p, ctx) {
       location.hash = `#/players/${encodeURIComponent(p.id)}/notes`;
     }
   }
+  if (act === 'adjust') {
+    const ok = await modal({
+      title: 'Add or subtract Elo',
+      submitLabel: 'Apply now',
+      body: `${notice('Applies immediately, without a second approval. The player is notified and the change is recorded in the audit log.', 'warn')}
+        <label class="field"><span>Sport</span><select name="sport">${sportOptions().map((o) => `<option value="${esc(o.value)}">${esc(o.label)} (now ${esc(p.sports_ratings?.[o.value] ?? 1000)})</option>`).join('')}</select></label>
+        <label class="field"><span>Change <small class="muted">(use a minus sign to subtract, e.g. -16)</small></span><input name="delta" type="number" step="1" min="-1000" max="1000" required></label>
+        <label class="field"><span>Reason (stored in the audit log)</span><textarea name="reason" rows="3" required></textarea></label>`,
+      onSubmit: (f) => {
+        const delta = Number(f.delta.value);
+        if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > 1000) throw new Error('Enter a whole number between -1000 and 1000, not 0.');
+        if (f.reason.value.trim().length < 5) throw new Error('Please give a reason of at least 5 characters.');
+        return mutate((a) => a.adjustRating(p.id, f.sport.value, delta, f.reason.value.trim()));
+      }
+    });
+    if (ok) {
+      toast('Rating updated');
+      ctx.rerender();
+    }
+    return;
+  }
+
   if (act === 'rating') {
     const sports = playerSports(p).length ? playerSports(p) : SPORTS.map((s) => s.id);
     const ok = await modal({

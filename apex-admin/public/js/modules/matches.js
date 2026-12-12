@@ -40,7 +40,7 @@ export async function render(el, ctx) {
       ${kpi({ label: 'Needs review', value: fmtNum(by.review.length), hint: `Disputed or pending > ${STALE_CONFIRMATION_HOURS}h`, tone: by.review.length ? 'warn' : '' })}
       ${kpi({ label: 'Completed', value: fmtNum(by.completed.length) })}
     </section>
-    ${tab === 'review' ? notice('In the current player app a disputed result is cleared so players can agree and report again. This queue therefore shows results stuck in <b>pending confirmation</b> for more than 48 hours, plus any match marked <b>disputed</b>.', 'info') : ''}
+    ${tab === 'review' ? notice('Shows <b>disputed</b> results and results stuck in <b>pending confirmation</b> for more than 48 hours. Awarding a disputed match moves at most <b>16</b> Elo points; voiding it changes nothing.', 'info') : ''}
     ${tabs('matches', TABS.map((t) => ({ ...t, count: by[t.id].length })), tab)}
     <section class="card" id="m-body"></section>`;
 
@@ -154,8 +154,8 @@ async function renderDetail(el, ctx, snap, tab, matchId) {
       submitLabel: 'Apply decision',
       body: `${notice(`Currently: <b>${esc((m.result_status || 'none').replace('_', ' '))}</b>${m.reported_winner_id ? `, ${esc(playerName(snap, m.reported_by_id))} reported <b>${esc(playerName(snap, m.reported_winner_id))}</b> as winner` : ''}. The original report is preserved.`, 'info')}
         <fieldset class="radio-list"><legend>Decision</legend>
-          <label><input type="radio" name="decision" value="${esc(m.player1_id)}" ${m.reported_winner_id === m.player1_id ? 'checked' : ''}> Award win to <b>${esc(n1)}</b> (Elo applied, K=32)</label>
-          <label><input type="radio" name="decision" value="${esc(m.player2_id)}" ${m.reported_winner_id === m.player2_id ? 'checked' : ''}> Award win to <b>${esc(n2)}</b> (Elo applied, K=32)</label>
+          <label><input type="radio" name="decision" value="${esc(m.player1_id)}" ${m.reported_winner_id === m.player1_id ? 'checked' : ''}> Award win to <b>${esc(n1)}</b> (Elo applied, ${m.result_status === 'disputed' ? 'max ±16' : 'K=32'})</label>
+          <label><input type="radio" name="decision" value="${esc(m.player2_id)}" ${m.reported_winner_id === m.player2_id ? 'checked' : ''}> Award win to <b>${esc(n2)}</b> (Elo applied, ${m.result_status === 'disputed' ? 'max ±16' : 'K=32'})</label>
           <label><input type="radio" name="decision" value="void"> Void the match (no rating change)</label>
         </fieldset>
         <label class="field"><span>Reason (stored in the audit log)</span><textarea name="reason" rows="3" required></textarea></label>`,

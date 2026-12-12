@@ -10,7 +10,7 @@
 
 import { checkConfigStatus } from './config.js';
 import { ensureSessionReady, getSupabase, clearMemoryCache } from './db.js';
-import { getCurrentUser } from './auth.js';
+import { getCurrentUser, isDemoMode } from './auth.js';
 import { showLoginSheet } from './auth/login-sheet.js';
 import { renderHomeView } from './views/home.js';
 import { renderMatchesView } from './views/matches.js';
@@ -20,11 +20,12 @@ import { renderProfileView } from './views/profile.js';
 import { renderSportDiscoveryView } from './views/sport-discovery.js';
 import { showPostGameModal } from './views/post-game.js';
 import { renderTurfsPage, renderTurfDetailPage } from './views/turf-booking.js';
-import { subscribeToUserNotifications, getUserNotifications, showNotificationToast, notificationTarget } from './services/notifications.js';
+import { subscribeToUserNotifications, getUserNotifications, showNotificationToast, notificationTarget, showToast } from './services/notifications.js';
 import { renderAccountBanner } from './views/account-banner.js';
 import { showNotificationsPanel, refreshBadges } from './views/notifications-panel.js';
-import { checkAndShowMatchCelebration } from './views/match-celebration.js';
+import { checkAndShowMatchCelebration, celebrateMatch } from './views/match-celebration.js';
 import { onAuthStateChange } from './auth.js';
+import { maybeAskForResult } from './views/result-prompt.js';
 
 // DOM Elements
 const $appContent = document.getElementById('app-content');
@@ -154,6 +155,11 @@ function initCrossTabSync() {
 
   window.addEventListener('storage', (e) => {
     if (!e.key || !e.key.startsWith('apex_')) return;
+    // Live (Supabase) mode: the server is the source of truth and Realtime
+    // keeps each tab current. The apex_* keys are only local caches here, and
+    // re-rendering whenever another tab rewrites them made two open tabs
+    // re-render each other several times a second (pages "blinking").
+    if (getSupabase() && !isDemoMode()) return;
     changedKeys.add(e.key);
     clearTimeout(timer);
     timer = setTimeout(async () => {
@@ -164,7 +170,7 @@ function initCrossTabSync() {
       if (user && keys.includes('apex_local_notifications')) {
         try {
           const list = JSON.parse(localStorage.getItem('apex_local_notifications') || '[]');
-          const fresh = list.filter((n) => n.user_id === user.id && lastNotifIds && !lastNotifIds.has(n.id));
+          const fresh = list.filter((n) => n.user_id === user.id && lastNotifIds && !lastNotifIds.has(n.id) && n.type !== 'request_accepted');
           fresh.slice(0, 2).forEach((n) =>
             showNotificationToast({
               title: n.title,
@@ -182,8 +188,8 @@ function initCrossTabSync() {
 
       const route = window.location.hash.replace('#/', '').split('?')[0];
 
-      // If user is on the Home screen and a match occurred or was accepted, show celebration
-      if (user && (route === '' || route === 'home') && (keys.includes('apex_local_matches') || keys.includes('apex_local_notifications'))) {
+      // A match was made: show the match screen on whatever page this is
+      if (user && (keys.includes('apex_local_matches') || keys.includes('apex_local_notifications'))) {
         checkAndShowMatchCelebration();
       }
 
@@ -407,10 +413,11 @@ async function initApp() {
           seenLiveNotifIds.add(notif.id);
         }
         refreshBadges();
-        const route = window.location.hash.replace('#/', '').split('?')[0];
-        if (route === 'matches' && !document.querySelector('.modal-dialog.visible, .bottom-sheet.visible')) {
-          handleRoute();
-        }
+        // Your request was accepted: the match screen is the announcement
+        if (notif?.type === 'request_accepted' && notif?.data?.match_id) celebrateMatch(notif.data.match_id);
+        // The Matches page refreshes its own lists in place (no full re-render,
+        // so nothing flashes and buttons mid-action are left alone)
+        window.dispatchEvent(new CustomEvent('apex:live-refresh', { detail: { notification: notif || null } }));
       });
     }
 
@@ -426,7 +433,9 @@ async function initApp() {
         if (toastNew && fresh.length > 0) {
           clearMemoryCache('requests:');
           clearMemoryCache('matches:');
-          fresh.slice(0, 2).forEach((n) => {
+          fresh.filter((n) => n.type === 'request_accepted' && n.data?.match_id)
+            .forEach((n) => celebrateMatch(n.data.match_id));
+          fresh.filter((n) => n.type !== 'request_accepted').slice(0, 2).forEach((n) => {
             showNotificationToast({
               title: n.title,
               body: n.body,
@@ -450,12 +459,19 @@ async function initApp() {
   // Admin decisions reach an open app: realtime account notices (live mode),
   // and a re-check whenever the player comes back to the tab.
   window.addEventListener('apex:account-changed', () => renderAccountBanner({ force: true }));
+  // Another tab signed in as a different player (one login per browser): say so before reloading
+  window.addEventListener('apex:identity-changed', (e) => showToast(e.detail?.message || 'Your account changed in another tab. Reloading…'));
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       renderAccountBanner({ force: true });
       syncLiveNotifications({ toastNew: true });
+      checkAndShowMatchCelebration();
+      maybeAskForResult();
     }
   });
+  // Give the first screen (and any match screen) time to appear first
+  setTimeout(maybeAskForResult, 2500);
+  onAuthStateChange(() => setTimeout(maybeAskForResult, 2500));
   setInterval(() => {
     if (document.visibilityState === 'visible' && getSupabase()) {
       syncLiveNotifications({ toastNew: true });
@@ -489,6 +505,7 @@ async function initApp() {
         else if (r?.error) showNotificationToast({ title: 'Could not confirm payment', body: r.error, type: 'error' });
         refreshBadges();
       }
+      checkAndShowMatchCelebration();
     } catch (e) {
       console.warn('[APEX] Session check non-blocking error:', e);
     }

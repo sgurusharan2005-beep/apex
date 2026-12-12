@@ -25,6 +25,7 @@ import { getAllSports, getSportById } from '../sports.js';
 import { getCurrentUser } from '../auth.js';
 import { showLoginSheet } from '../auth/login-sheet.js';
 import { showToast, showNotificationToast } from '../services/notifications.js';
+import { handleMissingSport } from './add-sport-prompt.js';
 import { requestMatch, getRequestsInbox } from '../services/matches.js';
 import {
   getTurfs,
@@ -772,7 +773,7 @@ export async function renderTurfDetailPage(container, turfId) {
                   await requestMatch(postId, sport);
                   showNotificationToast({ title: 'Match request sent!', body: 'Track it in Matches → Requests.', actionHash: '#/matches?tab=requests' });
                 } catch (err) {
-                  showToast(err.message || 'Could not send request.', 'error');
+                  if (!handleMissingSport(err)) showToast(err.message || 'Could not send request.', 'error');
                 }
                 renderTurfDetailPage(container, turf.id);
               }
@@ -786,7 +787,7 @@ export async function renderTurfDetailPage(container, turfId) {
             renderTurfDetailPage(container, turf.id);
           } catch (err) {
             btn.disabled = false;
-            showToast(err.message || 'Could not send request.', 'error');
+            if (!handleMissingSport(err)) showToast(err.message || 'Could not send request.', 'error');
           }
         });
       });

@@ -112,6 +112,10 @@ async function main() {
       const c = await browser.newContext();
       await c.addInitScript((apiUrl) => {
         window.APEX_CONFIG = { apiUrl };
+        // The "you're matched" screen stays until closed (it's covered by test-chat-reliability.js);
+        // close it whenever it pops up so it doesn't block the flows tested here
+        new MutationObserver(() => document.getElementById('btn-close-celebration')?.click())
+          .observe(document, { childList: true, subtree: true });
       }, API);
       return c;
     };

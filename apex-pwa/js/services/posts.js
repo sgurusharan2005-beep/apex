@@ -157,7 +157,10 @@ export async function getRecentPosts(limit = 10) {
       }
     });
 
-    if (Array.isArray(data) && data.length > 0) {
+    // An empty list from the server is a real answer ("no open games"); only
+    // fall back to this phone's cache when the server could not be reached,
+    // otherwise matched/cancelled posts would linger here.
+    if (Array.isArray(data)) {
       const sanitized = data.map((p) => formatPostData(p));
       cacheRemotePosts(sanitized);
       return { posts: sanitized, fromCache, cachedAt };
@@ -531,6 +534,13 @@ export async function cancelPost(postId) {
       }
     }
   } catch (e) {}
+}
+
+/**
+ * Subscribe to realtime changes on all posts (Home: counts + recent row)
+ */
+export function subscribeToAllPosts(onEvent) {
+  return subscribeToTable({ table: 'posts', onEvent, onReconnect: onEvent });
 }
 
 /**

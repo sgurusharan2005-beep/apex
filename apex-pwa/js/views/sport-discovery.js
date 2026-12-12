@@ -17,6 +17,7 @@ import { esc, renderAvatar, renderSkeletonList, renderEmptyState, renderErrorSta
 import { getCurrentUser } from '../auth.js';
 import { showLoginSheet } from '../auth/login-sheet.js';
 import { getPostsBySport, cancelPost, subscribeToSportPosts, getPostById } from '../services/posts.js';
+import { handleMissingSport } from './add-sport-prompt.js';
 import { requestMatch } from '../services/matches.js';
 import { showNotificationToast, showToast } from '../services/notifications.js';
 import { getRequestsInbox } from '../services/matches.js';
@@ -118,9 +119,15 @@ export async function renderSportDiscoveryView(container, sportId) {
   let currentRequestId = 0;
 
   // Load and render posts
-  async function loadPosts() {
+  // silent: live updates keep the current cards on screen while new data loads
+  // (no skeleton flash), and wait if the player is mid-tap on a card button
+  async function loadPosts({ silent = false } = {}) {
+    if (silent && feedEl.querySelector('button:disabled')) {
+      setTimeout(() => loadPosts({ silent: true }), 600);
+      return;
+    }
     const thisRequestId = ++currentRequestId;
-    feedEl.innerHTML = renderSkeletonList(3, 'card');
+    if (!silent || !feedEl.querySelector('.card')) feedEl.innerHTML = renderSkeletonList(3, 'card');
 
     try {
       await refreshMyRequests();
@@ -272,7 +279,7 @@ export async function renderSportDiscoveryView(container, sportId) {
                   await send();
                   showNotificationToast({ title: 'Match request sent! 🏸', body: 'The poster has been notified.', actionHash: '#/matches?tab=requests' });
                 } catch (err) {
-                  showToast(err.message || 'Could not send request.', 'error');
+                  if (!handleMissingSport(err)) showToast(err.message || 'Could not send request.', 'error');
                 }
               }
               loadPosts();
@@ -297,7 +304,7 @@ export async function renderSportDiscoveryView(container, sportId) {
         } catch (err) {
           btn.disabled = false;
           btn.innerHTML = `<span>Request to play</span> ${icons.chevronRight}`;
-          showToast(err.message || 'Error sending request.', 'error');
+          if (!handleMissingSport(err)) showToast(err.message || 'Error sending request.', 'error');
         }
       });
     });
@@ -337,10 +344,28 @@ export async function renderSportDiscoveryView(container, sportId) {
     showPostGameModal({ initialSport: sport.id, onComplete: loadPosts });
   });
 
-  // Realtime subscription: new posts appear live
-  activeRealtimeCleanup = subscribeToSportPosts(sport.id, () => {
-    loadPosts();
-  });
+  // Live updates: new posts arrive via realtime; posts that become matched or
+  // cancelled send no event to other players (they can no longer read them),
+  // so also refresh every 30 s and when the tab becomes visible again.
+  let liveTimer = null;
+  const stillHere = () => document.body.contains(feedEl);
+  const liveRefresh = () => {
+    if (!stillHere()) return stopLive();
+    clearTimeout(liveTimer);
+    liveTimer = setTimeout(() => { if (stillHere()) loadPosts({ silent: true }); }, 300);
+  };
+  const unsubscribeLive = subscribeToSportPosts(sport.id, liveRefresh);
+  const livePoll = setInterval(() => { if (document.visibilityState === 'visible') liveRefresh(); }, 30000);
+  const onVisible = () => { if (document.visibilityState === 'visible') liveRefresh(); };
+  document.addEventListener('visibilitychange', onVisible);
+  function stopLive() {
+    clearTimeout(liveTimer);
+    clearInterval(livePoll);
+    document.removeEventListener('visibilitychange', onVisible);
+    try { unsubscribeLive(); } catch (e) {}
+    if (activeRealtimeCleanup === stopLive) activeRealtimeCleanup = null;
+  }
+  activeRealtimeCleanup = stopLive;
 
   // Initial load
   loadPosts();

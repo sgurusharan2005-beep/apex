@@ -241,6 +241,50 @@ export async function markAllNotificationsAsRead() {
 export const markAllRead = markAllNotificationsAsRead;
 
 /**
+ * Delete one notification (own only; RLS enforces it too)
+ */
+export async function deleteNotification(id) {
+  const user = await getCurrentUser();
+  if (!user) return;
+
+  const sb = getSupabase();
+  if (sb && !isDemoMode()) {
+    const { error } = await mutateWithTimeout({
+      table: 'notifications',
+      mutationName: `deleteNotification_${id}`,
+      cacheKeyToInvalidate: `notifs:${user.id}`,
+      mutateFn: (client) => client.from('notifications').delete().eq('id', id).eq('user_id', user.id)
+    });
+    if (error) throw new Error(error.message || 'Could not delete the notification.');
+  }
+
+  saveLocalNotifications(getLocalNotifications().filter((n) => n.id !== id));
+  clearMemoryCache('notifs:');
+}
+
+/**
+ * Delete all of the current user's notifications
+ */
+export async function deleteAllNotifications() {
+  const user = await getCurrentUser();
+  if (!user) return;
+
+  const sb = getSupabase();
+  if (sb && !isDemoMode()) {
+    const { error } = await mutateWithTimeout({
+      table: 'notifications',
+      mutationName: 'deleteAllNotifications',
+      cacheKeyToInvalidate: `notifs:${user.id}`,
+      mutateFn: (client) => client.from('notifications').delete().eq('user_id', user.id)
+    });
+    if (error) throw new Error(error.message || 'Could not clear notifications.');
+  }
+
+  saveLocalNotifications(getLocalNotifications().filter((n) => n.user_id !== user.id));
+  clearMemoryCache('notifs:');
+}
+
+/**
  * Get count of unread notifications for current user
  */
 export async function getUnreadNotificationCount() {
@@ -263,11 +307,15 @@ export function subscribeToUserNotifications(userId, onNotification) {
         clearMemoryCache('notifs:');
         clearMemoryCache('requests:');
         clearMemoryCache('matches:');
-        showNotificationToast({
-          title: notif.title,
-          body: notif.body,
-          actionHash: notificationTarget(notif)
-        });
+        // "Request accepted" is announced by the full match screen instead;
+        // the notification itself stays in the bell list
+        if (notif.type !== 'request_accepted') {
+          showNotificationToast({
+            title: notif.title,
+            body: notif.body,
+            actionHash: notificationTarget(notif)
+          });
+        }
         // An admin changed this player's account: let the app re-read standing
         if (notif.type === 'account_notice') window.dispatchEvent(new CustomEvent('apex:account-changed'));
         if (typeof onNotification === 'function') {

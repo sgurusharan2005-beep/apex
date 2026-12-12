@@ -16,7 +16,8 @@ import { icons } from '../icons.js';
 import { esc, partnerPortalUrl, renderAvatar, renderEmptyState, renderErrorState, formatDateLabel, formatSlotLabel } from '../components.js';
 import { getCurrentUser, isDemoMode } from '../auth.js';
 import { showLoginSheet } from '../auth/login-sheet.js';
-import { getOpenPostsCountBySport, getRecentPosts } from '../services/posts.js';
+import { getOpenPostsCountBySport, getRecentPosts, subscribeToAllPosts } from '../services/posts.js';
+import { handleMissingSport } from './add-sport-prompt.js';
 import { requestMatch, getRequestsInbox } from '../services/matches.js';
 import { showToast, showNotificationToast } from '../services/notifications.js';
 import { showPostGameModal } from './post-game.js';
@@ -197,6 +198,10 @@ export async function renderHomeView(container) {
   // Load recent posts into horizontal snap row
   loadRecentPostsRow(container);
 
+  // Live: a game posted (or matched / cancelled) on any phone updates this
+  // screen without a reload
+  startHomeLiveUpdates(container);
+
   // Turf & court booking section
   renderTurfSection(container.querySelector('#turf-booking-section'));
 
@@ -269,6 +274,47 @@ window.addEventListener('resize', () => {
 /**
  * Fetch and populate counts for the 3x2 sport grid
  */
+let homeLiveCleanup = null;
+
+/**
+ * Keep the sport counts and "Recent Open Posts" row live while Home is shown.
+ * - Realtime: new open posts arrive instantly from Supabase.
+ * - A post that becomes matched/cancelled is no longer readable by other
+ *   players, so the database sends them no event for it; a light refresh
+ *   every 30 s (and when the tab becomes visible again) covers that.
+ */
+function startHomeLiveUpdates(container) {
+  if (typeof homeLiveCleanup === 'function') homeLiveCleanup();
+
+  const marker = container.querySelector('#recent-posts-row');
+  let timer = null;
+  const stillOnHome = () => !!marker && document.body.contains(marker);
+
+  const refresh = () => {
+    if (!stillOnHome()) return stop();
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (!stillOnHome()) return stop();
+      loadSportCounts(container);
+      loadRecentPostsRow(container);
+    }, 300);
+  };
+
+  const unsubscribe = subscribeToAllPosts(refresh);
+  const poll = setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 30000);
+  const onVisible = () => { if (document.visibilityState === 'visible') refresh(); };
+  document.addEventListener('visibilitychange', onVisible);
+
+  function stop() {
+    clearTimeout(timer);
+    clearInterval(poll);
+    document.removeEventListener('visibilitychange', onVisible);
+    try { unsubscribe(); } catch (e) {}
+    if (homeLiveCleanup === stop) homeLiveCleanup = null;
+  }
+  homeLiveCleanup = stop;
+}
+
 async function loadSportCounts(container) {
   try {
     const counts = await getOpenPostsCountBySport();
@@ -428,7 +474,7 @@ async function loadRecentPostsRow(container) {
                 await requestMatch(postId, sport);
                 showToast('Match request sent!');
               } catch (err) {
-                showToast(err.message || 'Request failed', 'error');
+                if (!handleMissingSport(err)) showToast(err.message || 'Request failed', 'error');
               }
               loadRecentPostsRow(container);
             }
@@ -444,7 +490,7 @@ async function loadRecentPostsRow(container) {
           btn.innerHTML = `<span>Requested</span> ${icons.check}`;
         } catch (err) {
           btn.disabled = false;
-          showToast(err.message || 'Request failed', 'error');
+          if (!handleMissingSport(err)) showToast(err.message || 'Request failed', 'error');
         }
       });
     });

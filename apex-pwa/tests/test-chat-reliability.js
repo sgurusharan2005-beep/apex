@@ -165,6 +165,16 @@ async function player(name) {
     await page.goto(`${WEB}/#/chat/${M}`);
     await page.waitForSelector('.message-bubble.theirs', { timeout: 15000 });
 
+    console.log('\n▶ Match screen first (once per match, per device)');
+    await page.waitForSelector('.match-celebration-dialog.visible', { timeout: 6000 }).catch(() => {});
+    check(await page.isVisible('.match-celebration-dialog.visible'), 'A new match shows the match screen on opening the app');
+    await page.click('#btn-close-celebration');
+    await page.waitForTimeout(400);
+    await page.reload();
+    await page.waitForSelector('.message-bubble.theirs', { timeout: 15000 });
+    await page.waitForTimeout(2000);
+    check(!(await page.isVisible('.match-celebration-dialog.visible')), 'Shown only once per match');
+
     const mine = (text) => page.$$eval('.message-row.mine', (rows, t) => rows.filter((r) => r.querySelector('.message-text')?.textContent === t).map((r) => ({ id: r.dataset.msgId, meta: r.querySelector('.message-time')?.textContent || r.querySelector('.msg-retry')?.textContent || '' })), text);
     const dbCount = async (text) => Number((await pg.query('SELECT count(*) FROM public.messages WHERE match_id = $1 AND content = $2', [M, text])).rows[0].count);
     const dbHasId = async (id) => (await pg.query('SELECT 1 FROM public.messages WHERE id = $1', [id])).rowCount === 1;
