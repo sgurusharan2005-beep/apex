@@ -13,6 +13,7 @@
 import express from 'express';
 import { requireUser, wrap, limiter } from '../../middleware/index.js';
 import { badRequest } from '../../lib/errors.js';
+import { allowStorageDelete } from '../storage/routes.js';
 
 export function accountRoutes({ db, storage, logger }) {
   const r = express.Router();
@@ -24,6 +25,7 @@ export function accountRoutes({ db, storage, logger }) {
     wrap(async (req, res) => {
       if (req.body?.confirm !== 'DELETE') throw badRequest('Send { "confirm": "DELETE" } to delete the account', 'CONFIRM_REQUIRED');
       const result = await db.asUser(req.claims, async (client) => {
+        await allowStorageDelete(client); // the account's files are removed below
         const { rows } = await client.query('SELECT public.apex_delete_my_account($1) AS r', ['DELETE']);
         return rows[0].r;
       });

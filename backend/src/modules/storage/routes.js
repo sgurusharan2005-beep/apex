@@ -30,6 +30,14 @@ function objectPath(req) {
   return { bucket, name, key: `${bucket}/${name}` };
 }
 
+/**
+ * Supabase blocks DELETE on storage.objects unless storage.allow_delete_query is 'true'
+ * (so clients can't orphan files). This API is the storage service: it removes the bytes
+ * itself, in the same transaction. Set only for the current transaction; the storage.objects
+ * row rules still decide which rows the caller may delete.
+ */
+export const allowStorageDelete = (client) => client.query("SELECT set_config('storage.allow_delete_query', 'true', true)");
+
 export function storageRoutes({ db, storage, config, tokens }) {
   const r = express.Router();
   // Bucket settings (public flag, size limit, allowed types) are configuration, not user data, so
@@ -82,6 +90,7 @@ export function storageRoutes({ db, storage, config, tokens }) {
   r.delete('/object/:bucket/*', requireUser, wrap(async (req, res) => {
     const { bucket, name, key } = objectPath(req);
     const deleted = await db.asUser(req.claims, async (client) => {
+      await allowStorageDelete(client);
       const { rowCount } = await client.query('DELETE FROM storage.objects WHERE bucket_id = $1 AND name = $2', [bucket, name]);
       if (rowCount) await storage.remove(key);
       return rowCount;

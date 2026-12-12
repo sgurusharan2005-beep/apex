@@ -442,6 +442,11 @@ test('avatar storage obeys the storage.objects RLS policies', { skip }, async ()
   assert.equal(pub.headers.get('content-type'), 'image/jpeg');
   assert.deepEqual(Buffer.from(await pub.arrayBuffer()), img);
   assert.equal((await api(`/v1/storage/public/avatars/${A.user.id}/missing.jpg`)).status, 404);
+
+  const remove = (token) => api(`/v1/storage/object/avatars/${A.user.id}/avatar.jpg`, { method: 'DELETE', token });
+  assert.equal((await remove(B.access_token)).status, 404, "can't remove someone else's file");
+  assert.equal((await remove(A.access_token)).status, 204);
+  assert.equal((await fetch(`${base}/v1/storage/public/avatars/${A.user.id}/avatar.jpg`)).status, 404, 'gone after removal');
 });
 
 test('refresh tokens rotate; replaying an old one ends the session', { skip }, async () => {
