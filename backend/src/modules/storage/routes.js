@@ -32,6 +32,12 @@ function objectPath(req) {
 
 export function storageRoutes({ db, storage, config, tokens }) {
   const r = express.Router();
+  // Bucket settings (public flag, size limit, allowed types) are configuration, not user data, so
+  // they are read with server privileges. On Supabase, storage.buckets has row security with no
+  // rule for players, so reading it as the caller saw no buckets at all ("Bucket not found").
+  // Who may write or read a FILE is still decided by the storage.objects rules, as the caller.
+  const getBucket = async (bucket) =>
+    (await db.query('SELECT public, file_size_limit, allowed_mime_types FROM storage.buckets WHERE id = $1', [bucket])).rows[0] || null;
   const publicUrl = (bucket, name) => `${config.publicApiUrl}/v1/storage/public/${bucket}/${name.split('/').map(encodeURIComponent).join('/')}`;
 
   r.put(
@@ -46,11 +52,12 @@ export function storageRoutes({ db, storage, config, tokens }) {
       if (!SAFE_TYPES.test(contentType)) throw new ApiError(415, `Unsupported file type "${contentType}"`, 'UNSUPPORTED_TYPE');
       const upsert = /^true$/i.test(req.get('x-upsert') || '');
 
+      const b = await getBucket(bucket);
+      if (!b) throw notFound('Bucket not found', 'BUCKET_NOT_FOUND');
+      if (b.file_size_limit && body.length > Number(b.file_size_limit)) throw new ApiError(413, 'File too large', 'PAYLOAD_TOO_LARGE');
+      if (b.allowed_mime_types?.length && !b.allowed_mime_types.includes(contentType)) throw new ApiError(415, 'File type not allowed in this bucket', 'UNSUPPORTED_TYPE');
+
       await db.asUser(req.claims, async (client) => {
-        const b = (await client.query('SELECT public, file_size_limit, allowed_mime_types FROM storage.buckets WHERE id = $1', [bucket])).rows[0];
-        if (!b) throw notFound('Bucket not found', 'BUCKET_NOT_FOUND');
-        if (b.file_size_limit && body.length > Number(b.file_size_limit)) throw new ApiError(413, 'File too large', 'PAYLOAD_TOO_LARGE');
-        if (b.allowed_mime_types?.length && !b.allowed_mime_types.includes(contentType)) throw new ApiError(415, 'File type not allowed in this bucket', 'UNSUPPORTED_TYPE');
 
         const metadata = JSON.stringify({ mimetype: contentType, size: body.length });
         const sql = upsert
@@ -122,12 +129,9 @@ export function storageRoutes({ db, storage, config, tokens }) {
   r.get('/public/:bucket/*', wrap(async (req, res) => {
     const { bucket, name, key } = objectPath(req);
     // Visible to anonymous callers? (bucket public + storage.objects SELECT policy)
-    const visible = await db.asUser({ role: 'anon' }, async (client) => {
-      const { rows } = await client.query(
-        `SELECT 1 FROM storage.objects o JOIN storage.buckets b ON b.id = o.bucket_id
-         WHERE o.bucket_id = $1 AND o.name = $2 AND b.public`,
-        [bucket, name]
-      );
+    const b = await getBucket(bucket);
+    const visible = Boolean(b?.public) && await db.asUser({ role: 'anon' }, async (client) => {
+      const { rows } = await client.query('SELECT 1 FROM storage.objects o WHERE o.bucket_id = $1 AND o.name = $2', [bucket, name]);
       return rows.length > 0;
     }, { readOnly: true });
     if (!visible) throw notFound('File not found', 'OBJECT_NOT_FOUND');
