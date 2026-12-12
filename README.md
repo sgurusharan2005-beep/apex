@@ -103,7 +103,7 @@ Everything server-side lives in [`backend/`](backend/README.md): a Node.js API i
 
 1. Start the backend: `cd backend && npm install && cp .env.example .env`, point `DATABASE_URL` at any Postgres 14+ (Supabase, RDS, Cloud SQL or local), then `npm run migrate` and `npm run dev`.
 2. Pick an SMS provider (`SMS_PROVIDER=twilio | msg91 | sns`) and a storage driver (`STORAGE_DRIVER=s3` works for AWS S3, GCS, R2 and Supabase Storage).
-3. Set `window.APEX_CONFIG = { apiUrl: 'https://api.yourdomain.com' }` in `apex-pwa/js/env.js` (and in the admin console's). No keys or secrets ever go in the frontend.
+3. Keep the committed `apex-pwa/js/env.js` and `apex-admin/public/js/env.js` at `apiUrl: ''`. The production build writes the live API URL in (`APEX_API_URL`, default the Render backend). No keys or secrets ever go in the frontend.
 4. `npm run build` → deploy `apex-pwa/dist/` (demo login and test numbers are stripped and verified).
 
 ```bash
@@ -112,3 +112,16 @@ npm run backend:migrate    # apply backend/db/migrations
 npm run test:backend       # API tests against a real Postgres (TEST_DATABASE_URL)
 npm run test:live          # real player app ↔ API ↔ Postgres in Chromium (TEST_DATABASE_URL)
 ```
+
+## How changes reach live
+
+| Part | Hosted on | Deploys from |
+|---|---|---|
+| Backend API (`backend/`) | Render (`https://apex-vmqc.onrender.com`) | `main` |
+| Player app + partner portal | GitHub Pages (`.github/workflows/deploy-pages.yml`) | `main` |
+| Database schema | Supabase Postgres | `backend/db/migrations` via `npm run migrate` |
+
+1. **Branch from `main`, open a pull request.** The `CI` workflow runs the backend tests and the admin, player, chat and partner browser tests against a real Postgres. Merge only when it is green. Keep feature branches short-lived.
+2. **Merging to `main` deploys both** the backend (Render) and the apps (Pages), so they never drift apart.
+3. **Database changes:** add the next numbered file in `backend/db/migrations/`, then after merging run `cd backend && npm run migrate` against the live database. Never change the live schema any other way (no Supabase SQL editor, no `supabase db push`); the old Supabase migrations are retired in `backend/db/legacy-supabase/`.
+4. **`Keep backend awake`** pings the backend every 10 minutes so Render's free plan does not sleep it. Delete that workflow once the backend is on a paid plan.

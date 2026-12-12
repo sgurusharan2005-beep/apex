@@ -1,0 +1,131 @@
+name: CI
+
+# Runs the real-stack tests (backend + Postgres + browser) on every pull request
+# and on every push to main or a feature branch, so a broken merge is caught
+# before Render or GitHub Pages deploys it.
+on:
+  pull_request:
+  push:
+    branches: [main, 'feature/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rules:
+    name: Repo rules
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Database changes only through backend/db/migrations
+        run: |
+          if [ -d supabase ]; then
+            echo "::error::A top-level supabase/ folder is back. Database changes go in backend/db/migrations (see backend/db/legacy-supabase/README.md)."
+            exit 1
+          fi
+          n=$(ls backend/db/legacy-supabase/migrations | wc -l)
+          if [ "$n" -ne 18 ]; then
+            echo "::error::backend/db/legacy-supabase/migrations is retired (expected 18 files, found $n). Add a numbered file in backend/db/migrations instead."
+            exit 1
+          fi
+      - name: Migration files are numbered and unique
+        run: |
+          dupes=$(ls backend/db/migrations | grep -oE '^[0-9]{3}' | sort | uniq -d)
+          if [ -n "$dupes" ]; then echo "::error::Duplicate migration numbers: $dupes"; exit 1; fi
+          bad=$(ls backend/db/migrations | grep -vE '^[0-9]{3}_[a-z0-9_]+\.sql$' || true)
+          if [ -n "$bad" ]; then echo "::error::Badly named migrations: $bad"; exit 1; fi
+      - name: Committed env.js files carry no API URL or keys
+        run: |
+          for f in apex-pwa/js/env.js apex-admin/public/js/env.js; do
+            grep -q "apiUrl: ''" "$f" || { echo "::error::$f must keep apiUrl: '' (build-production.js injects the live URL)"; exit 1; }
+          done
+
+  backend:
+    name: Backend API (43 tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: apex_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/apex_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+        working-directory: backend
+      - run: npm test
+        working-directory: backend
+      - name: Migrations apply cleanly twice (second run is a no-op)
+        working-directory: backend
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/apex_fresh
+          DATABASE_SSL: disable
+        run: |
+          PGPASSWORD=postgres psql -h localhost -U postgres -c 'CREATE DATABASE apex_fresh'
+          npm run migrate
+          npm run migrate | tee second.txt
+          grep -q 'up to date' second.txt
+
+  apps:
+    name: Admin, player and partner apps (browser)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: apex_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/apex_test
+      TEST_PG_ADMIN_URL: postgres://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            backend/package-lock.json
+      - run: npm ci
+      - run: npm ci
+        working-directory: backend
+      - run: npx playwright install --with-deps chromium
+      - name: Migrate the test database
+        working-directory: backend
+        env:
+          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
+          DATABASE_SSL: disable
+        run: npm run migrate
+      - name: Admin console (real API + Postgres)
+        run: node apex-admin/test-admin-console.js
+      - name: Admin matchmaking insights
+        run: node --test apex-admin/test-matchmaking-insights.mjs
+      - name: Player app ↔ backend ↔ Postgres
+        run: node apex-pwa/test-live-backend.js
+      - name: Chat reliability
+        run: node apex-pwa/tests/test-chat-reliability.js
+      - name: Partner portal
+        run: npm run test:partner
+      - name: Production build
+        run: node apex-pwa/build-production.js
