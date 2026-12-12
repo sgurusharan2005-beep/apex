@@ -26,18 +26,6 @@ Then set `window.APEX_CONFIG = { apiUrl: 'http://localhost:4000' }` in `apex-pwa
 
 For local OTP testing set `OTP_FIXED_CODE=123456`, or read the code from the console log. It is refused when `NODE_ENV=production`.
 
-### Admin two-step verification
-
-Every admin signs in with password **and** a 6-digit code from an authenticator app (Google Authenticator, Microsoft Authenticator, Authy). The first sign-in shows a QR code to set it up, then 10 one-time backup codes. The database enforces it: `is_admin()` and `has_admin_permission()` only grant anything to a session that passed the code step (`aal2` in the token, migration 021), so a stolen password alone can't do anything.
-
-| Situation | What to do |
-|---|---|
-| Lost phone, has a backup code | "Lost your phone? Use a backup code" on the code screen. Each code works once. |
-| Lost phone and backup codes | `npm run admin:create -- --email them@example.com --reset-two-step` (ends their sessions; they set it up again at the next sign-in) |
-| Five wrong codes in a row | Sign-in pauses for 15 minutes |
-
-API: `GET /v1/auth/mfa`, `POST /v1/auth/mfa/enroll`, `POST /v1/auth/mfa/verify { code }` (Bearer; see `src/modules/auth/routes.js`).
-
 ## How it works
 
 | Concern | Implementation | Portable because |

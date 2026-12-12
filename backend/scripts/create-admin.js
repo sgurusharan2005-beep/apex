@@ -5,8 +5,6 @@
  *   npm run admin:create -- --email founder@apex.app --name "Founder" --role super_admin
  *   npm run admin:create -- --email ops@apex.app --role operations_admin --password '<12+ chars>'
  *
- *   npm run admin:create -- --email ops@apex.app --reset-two-step   (lost phone: set it up again at next sign-in)
- *
  * Without --password a strong random one is generated and printed ONCE.
  * Roles are the ids in public.admin_roles (super_admin, operations_admin,
  * moderator, turf_manager, finance_admin, marketing_admin, support_admin).
@@ -28,9 +26,7 @@ async function main() {
   const role = opt('--role') || 'super_admin';
   const name = opt('--name') || null;
   let password = opt('--password');
-  const resetTwoStep = args.includes('--reset-two-step');
   if (!email) throw new Error('Usage: npm run admin:create -- --email <email> [--name "<name>"] [--role <role_id>] [--password <pw>]');
-  if (resetTwoStep) return resetTwoStepOnly(email);
   const generated = !password;
   if (generated) password = crypto.randomBytes(18).toString('base64url');
 
@@ -52,19 +48,6 @@ async function main() {
     );
     console.log(`${user.created ? 'Created' : 'Updated'} admin ${email} (${role}).`);
     if (generated) console.log(`Temporary password (shown once): ${password}`);
-  } finally {
-    await db.end();
-  }
-}
-
-/** Remove two-step verification only; the password and role stay as they are */
-async function resetTwoStepOnly(email) {
-  const config = loadConfig();
-  const db = createDb(config.db, createLogger('warn'));
-  try {
-    const auth = createAuthService({ db, sms: null, tokens: createTokenService(config.jwt), config, logger: createLogger('warn') });
-    await auth.resetMfa(email);
-    console.log(`Two-step verification removed for ${email}; its sessions were ended. It is set up again at the next sign-in.`);
   } finally {
     await db.end();
   }

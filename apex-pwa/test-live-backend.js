@@ -297,31 +297,7 @@ async function main() {
     await ADM.fill('#login-form input[name=email]', adminEmail);
     await ADM.fill('#login-form input[name=password]', adminPassword);
     await ADM.click('#login-form button[type=submit]');
-    // Admins set up two-step verification on their first sign-in: read the key, answer with the app's code
-    await ADM.waitForSelector('#twostep-key', { state: 'attached', timeout: 10000 });
-    const key = (await ADM.textContent('#twostep-key')).replace(/\s/g, '');
-    const totp = (secret, step) => {
-      const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-      let bits = 0, value = 0;
-      const bytes = [];
-      for (const ch of secret) {
-        value = (value << 5) | A.indexOf(ch);
-        bits += 5;
-        if (bits >= 8) { bytes.push((value >>> (bits - 8)) & 255); bits -= 8; }
-      }
-      const counter = Buffer.alloc(8);
-      counter.writeBigUInt64BE(BigInt(step));
-      const h = require('crypto').createHmac('sha1', Buffer.from(bytes)).update(counter).digest();
-      const o = h[h.length - 1] & 15;
-      return String((((h[o] & 127) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3]) % 1e6).padStart(6, '0');
-    };
-    await ADM.fill('#twostep-form input[name=code]', totp(key, Math.floor(Date.now() / 30000)));
-    await ADM.click('#twostep-form button[type=submit]');
-    await ADM.waitForSelector('#twostep-codes', { timeout: 10000 });
-    await ADM.check('#twostep-saved');
-    await ADM.click('#twostep-continue');
     await ADM.waitForSelector('.sidebar', { timeout: 10000 });
-    check(true, 'Admin signed in with password + two-step code (set up on first sign-in)');
     // Navigate and wait until the NEW page has rendered (not the previous one, not the spinner)
     const adminText = async (hash) => {
       const prev = await ADM.evaluate(() => document.querySelector('#main')?.innerHTML || '');

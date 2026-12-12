@@ -2,10 +2,7 @@
  * Admin authentication + session lifecycle, through the APEX API.
  *
  * Email + password → POST /v1/auth/token (via the APEX client SDK), then
- * admin_whoami() must succeed (an active row in admin_users), then two-step
- * verification: a 6-digit code from an authenticator app (set up on the first
- * sign-in) or a one-time backup code. Only then does the database grant admin
- * powers (migration 021 requires an aal2 session). The access token
+ * admin_whoami() must succeed (an active row in admin_users). The access token
  * is short-lived and refreshed by the SDK; refresh tokens rotate on every use.
  * The admin session uses its own storage key, so it never mixes with a player
  * session in the same browser.
@@ -71,10 +68,7 @@ export async function restoreSession() {
   const { data } = await sb.auth.getSession();
   if (!data?.session) return null;
   try {
-    const admin = await whoami(sb);
-    // A reload in the middle of the code step: start again from the password
-    if (!admin.two_step_verified) throw new Error('two-step not finished');
-    return admin;
+    return await whoami(sb);
   } catch (e) {
     await quietSignOut(sb);
     return null;
@@ -111,36 +105,12 @@ export async function signInWithPassword(email, password) {
   }
   try {
     const admin = await whoami(sb);
-    const { data: mfa, error: mfaError } = await sb.auth.mfa.status();
-    if (mfaError) throw new Error(mfaError.message || 'Could not check two-step verification.');
-    return { admin, enrolled: Boolean(mfa?.enrolled) };
+    await sb.rpc('admin_record_login');
+    return admin;
   } catch (e) {
     await quietSignOut(sb);
     throw e;
   }
-}
-
-/** First sign-in: a new authenticator secret + QR code ({ secret, otpauth_url, qr_code }) */
-export async function startTwoStepSetup() {
-  const { data, error } = await client.auth.mfa.enroll();
-  if (error) throw new Error(error.message || 'Could not start two-step setup.');
-  return data;
-}
-
-/**
- * Check the app code (or a backup code). Returns { admin, recoveryCodes, usedRecoveryCode, recoveryCodesLeft };
- * recoveryCodes is set only right after first setup, to show once.
- */
-export async function verifyTwoStep(code) {
-  const { data, error } = await client.auth.mfa.verify({ code: String(code || '').trim() });
-  if (error) {
-    if (error.code === 'MFA_LOCKED' || error.code === 'MFA_CODE_INVALID' || error.code === 'MFA_CODE_REQUIRED') throw new Error(error.message);
-    if (error.status === 401) throw new Error('Your sign-in expired. Start again.');
-    throw new Error(error.message || 'Could not check the code.');
-  }
-  const admin = await whoami(client);
-  await client.rpc('admin_record_login');
-  return { admin, recoveryCodes: data.recovery_codes, usedRecoveryCode: data.used_recovery_code, recoveryCodesLeft: data.recovery_codes_left };
 }
 
 export async function signOut() {
