@@ -144,13 +144,60 @@ async function seed(db) {
   await q('UPDATE public.turf_bookings SET payment_id = $1 WHERE id = $2', [ID.payment, ID.paidBooking]);
 }
 
+// ---------------------------------------------------------------- two-step codes (what an authenticator app computes)
+const totpSecrets = new Map(); // email -> secret read from the setup screen
+const totpLastStep = new Map(); // a code works once, so never reuse a step
+function totpCode(secret, step) {
+  const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = 0, value = 0;
+  const bytes = [];
+  for (const ch of secret.replace(/\s/g, '').toUpperCase()) {
+    value = (value << 5) | A.indexOf(ch);
+    bits += 5;
+    if (bits >= 8) { bytes.push((value >>> (bits - 8)) & 255); bits -= 8; }
+  }
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(step));
+  const h = crypto.createHmac('sha1', Buffer.from(bytes)).update(counter).digest();
+  const o = h[h.length - 1] & 15;
+  return String((((h[o] & 127) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3]) % 1e6).padStart(6, '0');
+}
+const nowStep = () => Math.floor(Date.now() / 30000);
+async function nextTotp(email) {
+  let step = nowStep();
+  if (totpLastStep.has(email) && step <= totpLastStep.get(email)) step = totpLastStep.get(email) + 1;
+  while (step > nowStep() + 1) await new Promise((r) => setTimeout(r, 1000));
+  totpLastStep.set(email, step);
+  return totpCode(totpSecrets.get(email), step);
+}
+const backupCodes = new Map(); // email -> backup codes shown at setup
+
 // ---------------------------------------------------------------- UI helpers
-async function signIn(page, email, password = PASSWORD) {
+/**
+ * Password, then (for admins) the two-step screen: set up on first sign-in (reads the key,
+ * saves the backup codes), otherwise enter the current code. Stops at a password error.
+ */
+async function signIn(page, email, password = PASSWORD, { twoStep = true } = {}) {
   if (await page.$('[data-signout]')) await page.click('[data-signout]');
   await page.waitForSelector('#login-form');
   await page.fill('#login-form input[name=email]', email);
   await page.fill('#login-form input[name=password]', password);
   await page.click('#login-form button[type=submit]');
+  await page.waitForSelector('#login-form .form-error:not([hidden]), #twostep-form, .sidebar');
+  if (!twoStep || !(await page.$('#twostep-form'))) return;
+  if (await page.$('#twostep-key')) {
+    totpSecrets.set(email, (await page.textContent('#twostep-key')).replace(/\s/g, ''));
+    await page.fill('#twostep-form input[name=code]', await nextTotp(email));
+    await page.click('#twostep-form button[type=submit]');
+    await page.waitForSelector('#twostep-codes');
+    backupCodes.set(email, await page.$$eval('#twostep-codes code', (els) => els.map((e) => e.textContent.trim())));
+    await page.check('#twostep-saved');
+    await page.click('#twostep-continue');
+  } else {
+    await page.fill('#twostep-form input[name=code]', await nextTotp(email));
+    await page.click('#twostep-form button[type=submit]');
+  }
+  await page.waitForSelector('.sidebar', { state: 'attached' });
 }
 
 async function go(page, hash) {
@@ -267,9 +314,29 @@ async function confirmWithReason(page, reason = 'Automated admin test action', t
     check((await page.textContent('#login-form .form-error')).includes('not an active APEX admin'), 'a valid account that is not an admin is refused');
     // The signup trigger gives every account a player profile; drop this throwaway one so player counts stay exact
     await db.query("DELETE FROM auth.users WHERE email = 'notadmin@apex.test'");
-    await signIn(page, 'super@apex.test');
+    // Correct password: not in yet. First sign-in shows two-step setup with a QR code
+    await signIn(page, 'super@apex.test', PASSWORD, { twoStep: false });
+    check(await page.isVisible('img.twostep-qr') && Boolean(await page.$('#twostep-key')), 'first admin sign-in asks to set up two-step verification (QR code + key)');
+    const pwOnlyToken = await page.evaluate(() => JSON.parse(localStorage.getItem('apex-admin-auth')).access_token);
+    const early = await fetch(`${API}/v1/rpc/admin_list_profiles`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${pwOnlyToken}` }, body: '{"p_limit":5}' });
+    check(early.status === 403, `the database refuses admin actions after the password alone (HTTP ${early.status})`);
+    await page.fill('#twostep-form input[name=code]', '000000');
+    await page.click('#twostep-form button[type=submit]');
+    await page.waitForSelector('#twostep-form .form-error:not([hidden])');
+    check((await page.textContent('#twostep-form .form-error')).includes('not right'), 'a wrong code is refused');
+    totpSecrets.set('super@apex.test', (await page.textContent('#twostep-key')).replace(/\s/g, ''));
+    await page.fill('#twostep-form input[name=code]', await nextTotp('super@apex.test'));
+    await page.click('#twostep-form button[type=submit]');
+    await page.waitForSelector('#twostep-codes');
+    backupCodes.set('super@apex.test', await page.$$eval('#twostep-codes code', (els) => els.map((e) => e.textContent.trim())));
+    check(backupCodes.get('super@apex.test').length === 10, '10 backup codes are shown once after setup');
+    check(await page.isDisabled('#twostep-continue'), 'cannot continue until the admin confirms the backup codes are saved');
+    await page.check('#twostep-saved');
+    await page.click('#twostep-continue');
     await page.waitForSelector('.sidebar');
-    check(await page.isVisible('text=Live · APEX API'), 'signed in; console labelled as live via the APEX API');
+    check(await page.isVisible('text=Live · APEX API'), 'signed in after the code; console labelled as live via the APEX API');
+    const factor = (await db.query(`SELECT f.status FROM apex_auth.mfa_factors f JOIN auth.users u ON u.id = f.user_id WHERE u.email = 'super@apex.test'`)).rows[0];
+    check(factor?.status === 'active', 'two-step verification is stored as active in Postgres');
     const lastLogin = await db.query(`SELECT last_login_at FROM public.admin_users WHERE email = 'super@apex.test'`);
     check(Boolean(lastLogin.rows[0]?.last_login_at), 'admin_record_login stored the login in Postgres');
     check(apiCalls.every((u) => u.startsWith(API)) && !apiCalls.some((u) => /supabase/.test(u)), 'every data call went to the APEX API');
@@ -457,6 +524,24 @@ async function confirmWithReason(page, reason = 'Automated admin test action', t
 
     console.log('\n[8] Mobile layout');
     await page.setViewportSize({ width: 390, height: 844 });
+    // Lost phone: a backup code works once (and on a phone-sized screen)
+    await signIn(page, 'super@apex.test', PASSWORD, { twoStep: false });
+    check(!(await page.$('#twostep-key')), 'a second sign-in asks for the code, not setup again');
+    await page.click('[data-switch]');
+    await page.fill('#twostep-form input[name=code]', backupCodes.get('super@apex.test')[0]);
+    await page.click('#twostep-form button[type=submit]');
+    await page.waitForSelector('.sidebar', { state: 'attached' });
+    check(await page.isVisible('text=9 left'), 'signed in with a backup code; the console says how many are left');
+    await page.waitForSelector('.toast', { state: 'detached', timeout: 15000 });
+    await page.click('[data-signout]');
+    await page.waitForSelector('#login-form');
+    await signIn(page, 'super@apex.test', PASSWORD, { twoStep: false });
+    await page.click('[data-switch]');
+    await page.fill('#twostep-form input[name=code]', backupCodes.get('super@apex.test')[0]);
+    await page.click('#twostep-form button[type=submit]');
+    await page.waitForSelector('#twostep-form .form-error:not([hidden])');
+    check((await page.textContent('#twostep-form .form-error')).includes('not right'), 'a used backup code is refused');
+    await page.click('[data-cancel]');
     await signIn(page, 'super@apex.test');
     await page.waitForSelector('.sidebar', { state: 'attached' });
     await go(page, '#/players');

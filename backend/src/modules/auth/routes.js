@@ -7,6 +7,11 @@
  *   GET  /user                                           → user            (Bearer)
  *   POST /logout         { refresh_token? }              → 204             (revokes the session)
  *
+ * Two-step verification (required for admins, see migration 021), all Bearer:
+ *   GET  /mfa                                            → { enrolled, aal, required, recovery_codes_left }
+ *   POST /mfa/enroll                                     → { secret, otpauth_url, qr_code }   (setup; refused once active)
+ *   POST /mfa/verify     { code }                        → session at aal2 (+ recovery_codes on first setup)
+ *
  * session = { access_token, token_type, expires_in, expires_at, refresh_token, user }
  */
 import express from 'express';
@@ -33,6 +38,18 @@ export function authRoutes({ auth, db, config }) {
     if (grant === 'password') return res.json(await auth.passwordLogin(req.body?.email, req.body?.password, meta(req)));
     if (grant === 'refresh_token') return res.json(await auth.refresh(req.body?.refresh_token, meta(req)));
     throw badRequest('grant_type must be password or refresh_token', 'UNSUPPORTED_GRANT');
+  }));
+
+  r.get('/mfa', requireUser, wrap(async (req, res) => {
+    res.json(await auth.mfaStatus(req.claims));
+  }));
+
+  r.post('/mfa/enroll', requireUser, wrap(async (req, res) => {
+    res.json(await auth.mfaEnroll(req.claims));
+  }));
+
+  r.post('/mfa/verify', requireUser, wrap(async (req, res) => {
+    res.json(await auth.mfaVerify(req.claims, req.body?.code, meta(req)));
   }));
 
   r.get('/user', requireUser, wrap(async (req, res) => {

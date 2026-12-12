@@ -11,9 +11,18 @@
  * creates the profile row, exactly as Supabase sign-up did.
  */
 import bcrypt from 'bcryptjs';
+import crypto from 'node:crypto';
+import QRCode from 'qrcode';
 import { ApiError, badRequest, unauthorized, tooMany } from '../../lib/errors.js';
 import { hmac, numericCode, randomToken, safeEqual, sha256, normalizePhone } from '../../lib/security.js';
 import { maskPhone } from '../../lib/logger.js';
+import { newSecret, matchStep, otpauthUrl, base32Encode } from '../../lib/totp.js';
+
+const MFA_MAX_FAILS = 5;            // wrong codes in a row before a pause
+const MFA_LOCK_MINUTES = 15;
+const RECOVERY_CODE_COUNT = 10;
+const normRecovery = (c) => String(c || '').toUpperCase().replace(/[\s-]/g, '');
+const newRecoveryCode = () => base32Encode(crypto.randomBytes(7)).slice(0, 10).replace(/^(.{5})/, '$1-');
 
 // Compared against when the email doesn't exist, so timing doesn't reveal accounts
 const DUMMY_HASH = bcrypt.hashSync('apex-timing-equaliser', 10);
@@ -51,8 +60,8 @@ export function createAuthService({ db, sms, tokens, config, logger }) {
     return buildResponse(user, rows[0].id, method, refreshToken);
   }
 
-  async function buildResponse(user, sessionId, method, refreshToken) {
-    const access = await tokens.sign({ user, sessionId, method });
+  async function buildResponse(user, sessionId, method, refreshToken, aal = 'aal1') {
+    const access = await tokens.sign({ user, sessionId, method, aal });
     return {
       access_token: access.token,
       token_type: 'bearer',
@@ -211,7 +220,7 @@ export function createAuthService({ db, sms, tokens, config, logger }) {
                 rotated_at = NOW(), last_used_at = NOW(), ip = coalesce($3, ip) WHERE id = $1`,
         [s.id, sha256(next), meta.ip || null]
       );
-      return { session: await buildResponse(user, s.id, s.auth_method, next) };
+      return { session: await buildResponse(user, s.id, s.auth_method, next, s.aal) };
     });
     if (outcome.error) throw outcome.error;
     return outcome.session;
@@ -287,5 +296,138 @@ export function createAuthService({ db, sms, tokens, config, logger }) {
     }
   }
 
-  return { requestOtp, verifyOtp, passwordLogin, refresh, logout, getUser, upsertPasswordUser };
+  // ---------------------------------------------------------------- two-step verification (admins)
+  //
+  // Password → session at aal1. A code from an authenticator app (or a one-time
+  // backup code) upgrades that same session to aal2. The database grants admin
+  // powers only to aal2 sessions (migration 021), so this is enforced server-side.
+
+  async function isAdminUser(client, userId) {
+    const { rows } = await client.query('SELECT 1 FROM public.admin_users WHERE user_id = $1 AND is_active', [userId]);
+    return rows.length > 0;
+  }
+
+  async function mfaStatus(claims) {
+    return db.asService(async (client) => {
+      const f = (await client.query('SELECT status FROM apex_auth.mfa_factors WHERE user_id = $1', [claims.sub])).rows[0];
+      const unused = (await client.query('SELECT count(*)::int AS n FROM apex_auth.mfa_recovery_codes WHERE user_id = $1 AND used_at IS NULL', [claims.sub])).rows[0].n;
+      return {
+        enrolled: f?.status === 'active',
+        aal: claims.aal === 'aal2' ? 'aal2' : 'aal1',
+        required: await isAdminUser(client, claims.sub),
+        recovery_codes_left: f?.status === 'active' ? unused : 0
+      };
+    });
+  }
+
+  /** Start setup: a new secret + QR code. Refused once set up (reset with the admin CLI). */
+  async function mfaEnroll(claims) {
+    return db.asService(async (client) => {
+      const user = (await client.query(`SELECT ${USER_COLUMNS} FROM auth.users WHERE id = $1`, [claims.sub])).rows[0];
+      if (!user) throw unauthorized('User not found', 'USER_NOT_FOUND');
+      assertActive(user);
+      const f = (await client.query('SELECT status FROM apex_auth.mfa_factors WHERE user_id = $1 FOR UPDATE', [claims.sub])).rows[0];
+      if (f?.status === 'active') throw new ApiError(409, 'Two-step verification is already set up for this account.', 'MFA_ALREADY_ENROLLED');
+      const secret = newSecret();
+      await client.query(
+        `INSERT INTO apex_auth.mfa_factors (user_id, secret, status) VALUES ($1, $2, 'pending')
+         ON CONFLICT (user_id) DO UPDATE SET secret = EXCLUDED.secret, status = 'pending', last_used_step = NULL,
+           failed_attempts = 0, locked_until = NULL, created_at = NOW(), verified_at = NULL`,
+        [claims.sub, secret]
+      );
+      const url = otpauthUrl({ secret, account: user.email || user.phone || user.id, issuer: 'APEX Admin' });
+      const qr = await QRCode.toDataURL(url, { margin: 1, width: 240, errorCorrectionLevel: 'M' });
+      return { secret, otpauth_url: url, qr_code: qr };
+    });
+  }
+
+  /**
+   * Check a 6-digit app code or a backup code. On success the current session becomes
+   * aal2 and a new session (tokens) is returned; the first success also activates
+   * the factor and returns the backup codes, shown once.
+   */
+  async function mfaVerify(claims, rawCode, meta = {}) {
+    const code = String(rawCode || '').trim();
+    if (!code) throw badRequest('Enter the 6-digit code from your authenticator app', 'MFA_CODE_REQUIRED');
+    const outcome = await db.asService(async (client) => {
+      const f = (await client.query('SELECT * FROM apex_auth.mfa_factors WHERE user_id = $1 FOR UPDATE', [claims.sub])).rows[0];
+      if (!f) return { error: badRequest('Set up two-step verification first', 'MFA_NOT_ENROLLED') };
+      if (f.locked_until && new Date(f.locked_until) > new Date()) {
+        const mins = Math.ceil((new Date(f.locked_until) - Date.now()) / 60000);
+        return { error: tooMany(`Too many wrong codes. Try again in ${mins} minute${mins === 1 ? '' : 's'}.`, 'MFA_LOCKED') };
+      }
+      const s = (await client.query(
+        'SELECT id, auth_method FROM apex_auth.sessions WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL AND expires_at > NOW() FOR UPDATE',
+        [claims.session_id, claims.sub]
+      )).rows[0];
+      if (!s) return { error: unauthorized('Session ended. Please sign in again.', 'SESSION_INVALID') };
+
+      let step = null;
+      let usedRecovery = false;
+      if (/^\d{6}$/.test(code.replace(/\s/g, ''))) {
+        step = matchStep(f.secret, code, { lastUsedStep: f.last_used_step });
+      } else if (f.status === 'active' && normRecovery(code).length === 10) {
+        const hit = (await client.query(
+          'UPDATE apex_auth.mfa_recovery_codes SET used_at = NOW() WHERE user_id = $1 AND code_hash = $2 AND used_at IS NULL RETURNING id',
+          [claims.sub, sha256(normRecovery(code))]
+        )).rows[0];
+        usedRecovery = Boolean(hit);
+      }
+      if (step == null && !usedRecovery) {
+        const fails = f.failed_attempts + 1;
+        if (fails >= MFA_MAX_FAILS) {
+          await client.query(`UPDATE apex_auth.mfa_factors SET failed_attempts = 0, locked_until = NOW() + make_interval(mins => $2) WHERE user_id = $1`, [claims.sub, MFA_LOCK_MINUTES]);
+          logger.warn('mfa locked after wrong codes', { userId: claims.sub });
+          return { error: tooMany(`Too many wrong codes. Try again in ${MFA_LOCK_MINUTES} minutes.`, 'MFA_LOCKED') };
+        }
+        await client.query('UPDATE apex_auth.mfa_factors SET failed_attempts = $2 WHERE user_id = $1', [claims.sub, fails]);
+        return { error: badRequest('That code is not right. Check the app and try again.', 'MFA_CODE_INVALID') };
+      }
+
+      let recoveryCodes = null;
+      await client.query(
+        `UPDATE apex_auth.mfa_factors SET failed_attempts = 0, locked_until = NULL,
+           last_used_step = coalesce($2, last_used_step) WHERE user_id = $1`,
+        [claims.sub, step]
+      );
+      if (f.status === 'pending') {
+        await client.query(`UPDATE apex_auth.mfa_factors SET status = 'active', verified_at = NOW() WHERE user_id = $1`, [claims.sub]);
+        await client.query('DELETE FROM apex_auth.mfa_recovery_codes WHERE user_id = $1', [claims.sub]);
+        recoveryCodes = Array.from({ length: RECOVERY_CODE_COUNT }, newRecoveryCode);
+        for (const rc of recoveryCodes) {
+          await client.query('INSERT INTO apex_auth.mfa_recovery_codes (user_id, code_hash) VALUES ($1, $2)', [claims.sub, sha256(normRecovery(rc))]);
+        }
+        logger.info('mfa enabled', { userId: claims.sub });
+      }
+
+      const user = (await client.query(`SELECT ${USER_COLUMNS} FROM auth.users WHERE id = $1`, [claims.sub])).rows[0];
+      assertActive(user);
+      const next = randomToken(32);
+      await client.query(
+        `UPDATE apex_auth.sessions SET aal = 'aal2', refresh_token_hash = $2, previous_token_hash = NULL,
+                rotated_at = NOW(), last_used_at = NOW(), ip = coalesce($3, ip) WHERE id = $1`,
+        [s.id, sha256(next), meta.ip || null]
+      );
+      const session = await buildResponse(user, s.id, s.auth_method, next, 'aal2');
+      const left = (await client.query('SELECT count(*)::int AS n FROM apex_auth.mfa_recovery_codes WHERE user_id = $1 AND used_at IS NULL', [claims.sub])).rows[0].n;
+      return { session: { ...session, recovery_codes: recoveryCodes, used_recovery_code: usedRecovery, recovery_codes_left: left } };
+    });
+    if (outcome.error) throw outcome.error;
+    return outcome.session;
+  }
+
+  /** Admin CLI: remove two-step verification (lost phone) and end the account's sessions */
+  async function resetMfa(email) {
+    const normalized = String(email).trim().toLowerCase();
+    return db.asService(async (client) => {
+      const u = (await client.query('SELECT id FROM auth.users WHERE lower(email) = $1', [normalized])).rows[0];
+      if (!u) throw badRequest(`No account with email ${normalized}`);
+      await client.query('DELETE FROM apex_auth.mfa_factors WHERE user_id = $1', [u.id]);
+      await client.query('DELETE FROM apex_auth.mfa_recovery_codes WHERE user_id = $1', [u.id]);
+      await client.query(`UPDATE apex_auth.sessions SET revoked_at = NOW(), revoked_reason = 'mfa_reset' WHERE user_id = $1 AND revoked_at IS NULL`, [u.id]);
+      return { id: u.id };
+    });
+  }
+
+  return { requestOtp, verifyOtp, passwordLogin, refresh, logout, getUser, upsertPasswordUser, mfaStatus, mfaEnroll, mfaVerify, resetMfa };
 }

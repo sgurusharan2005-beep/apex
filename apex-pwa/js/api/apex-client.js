@@ -233,9 +233,10 @@ function createAuth(baseUrl, { storageKey = 'apex-auth', persistSession = true, 
     timer = setTimeout(() => refreshNow().catch(() => {}), Math.min(ms, 2 ** 31 - 1));
   }
 
-  async function post(path, body) {
+  async function post(path, body, accessToken) {
     try {
-      const res = await fetch(baseUrl + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const headers = { 'Content-Type': 'application/json', ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) };
+      const res = await fetch(baseUrl + path, { method: body === undefined ? 'GET' : 'POST', headers, body: body === undefined ? undefined : JSON.stringify(body) });
       const json = res.status === 204 ? null : await res.json().catch(() => null);
       if (!res.ok) return { data: null, error: makeError(json?.error?.message || `HTTP ${res.status}`, json?.error?.code || `HTTP_${res.status}`, res.status) };
       return { data: json, error: null };
@@ -348,6 +349,34 @@ function createAuth(baseUrl, { storageKey = 'apex-auth', persistSession = true, 
         }
       }
       return { error: null };
+    },
+    /**
+     * Two-step verification (required for admin accounts). Like supabase-js auth.mfa,
+     * but one authenticator app per account:
+     *   status() → { enrolled, aal, required, recovery_codes_left }
+     *   enroll() → { secret, otpauth_url, qr_code }      (first-time setup)
+     *   verify({ code }) → upgrades this session to aal2; { recovery_codes } on first setup
+     */
+    mfa: {
+      async status() {
+        const s = await currentSession();
+        if (!s) return { data: null, error: makeError('Not signed in', 'UNAUTHORIZED', 401) };
+        return post('/v1/auth/mfa', undefined, s.access_token);
+      },
+      async enroll() {
+        const s = await currentSession();
+        if (!s) return { data: null, error: makeError('Not signed in', 'UNAUTHORIZED', 401) };
+        return post('/v1/auth/mfa/enroll', {}, s.access_token);
+      },
+      async verify({ code }) {
+        const s = await currentSession();
+        if (!s) return { data: null, error: makeError('Not signed in', 'UNAUTHORIZED', 401) };
+        const { data, error } = await post('/v1/auth/mfa/verify', { code }, s.access_token);
+        if (error) return { data: null, error };
+        const { recovery_codes, used_recovery_code, recovery_codes_left, ...next } = data;
+        setSession(next, 'MFA_CHALLENGE_VERIFIED');
+        return { data: { session: next, recovery_codes: recovery_codes || null, used_recovery_code, recovery_codes_left }, error: null };
+      }
     },
     onAuthStateChange(cb) {
       listeners.add(cb);

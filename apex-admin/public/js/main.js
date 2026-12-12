@@ -5,7 +5,7 @@
  */
 
 import { NAV, visibleNav, hasPermission } from './core/rbac.js';
-import { getMode, restoreSession, signInWithPassword, signOut, startIdleWatch, onSessionEnded } from './core/session.js';
+import { getMode, restoreSession, signInWithPassword, signOut, startIdleWatch, onSessionEnded, startTwoStepSetup, verifyTwoStep } from './core/session.js';
 import { setAdmin, getAdmin, invalidate } from './core/store.js';
 import { esc } from './core/format.js';
 import { icon } from './ui/icons.js';
@@ -79,7 +79,7 @@ function renderLogin(message = '') {
     btn.disabled = true;
     btn.textContent = 'Signing in…';
     try {
-      onSignedIn(await signInWithPassword(form.email.value, form.password.value));
+      renderTwoStep(await signInWithPassword(form.email.value, form.password.value));
     } catch (ex) {
       err.textContent = ex.message;
       err.hidden = false;
@@ -87,6 +87,150 @@ function renderLogin(message = '') {
       btn.textContent = 'Sign in';
     }
   });
+}
+
+// ------------------------------------------------------------------ two-step verification
+const card = (title, body) => `
+  <main class="login">
+    <section class="login-card" aria-labelledby="login-title">
+      <div class="brand brand-lg"><span class="brand-mark">A</span><span>APEX <em>Admin</em></span></div>
+      <h1 id="login-title">${title}</h1>
+      ${body}
+    </section>
+  </main>`;
+
+function renderTwoStep({ enrolled }) {
+  if (enrolled) renderTwoStepCode();
+  else renderTwoStepSetup();
+}
+
+async function cancelTwoStep() {
+  await doSignOut();
+  renderLogin();
+}
+
+// Shared submit handling for the code forms
+function bindCodeForm(form, onDone) {
+  const err = form.querySelector('.form-error');
+  const btn = form.querySelector('button[type=submit]');
+  const label = btn.textContent;
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    err.hidden = true;
+    const code = form.code.value.trim();
+    if (!code) {
+      err.textContent = 'Enter the code.';
+      err.hidden = false;
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = 'Checking…';
+    try {
+      onDone(await verifyTwoStep(code));
+    } catch (ex) {
+      err.textContent = ex.message;
+      err.hidden = false;
+      btn.disabled = false;
+      btn.textContent = label;
+      form.code.select();
+      if (/expired/i.test(ex.message)) setTimeout(() => cancelTwoStep(), 1500);
+    }
+  });
+  form.querySelector('[data-cancel]')?.addEventListener('click', cancelTwoStep);
+}
+
+const codeInput = `<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="6" required autofocus>`;
+
+async function renderTwoStepSetup() {
+  document.title = 'Set up two-step verification · APEX Admin';
+  app.innerHTML = card('Set up two-step verification', `<div class="stack">${loading()}</div>`);
+  let setup;
+  try {
+    setup = await startTwoStepSetup();
+  } catch (ex) {
+    app.innerHTML = card('Set up two-step verification', `<p class="notice notice-warn">${esc(ex.message)}</p>
+      <button class="btn btn-block" data-cancel>Back to sign in</button>`);
+    app.querySelector('[data-cancel]').addEventListener('click', cancelTwoStep);
+    return;
+  }
+  const key = setup.secret.match(/.{1,4}/g).join(' ');
+  app.innerHTML = card('Set up two-step verification', `
+    <p class="muted">Admin accounts need a code from your phone as well as the password. This takes a minute, once.</p>
+    <ol class="steps twostep-steps">
+      <li>Install an authenticator app on your phone: Google Authenticator, Microsoft Authenticator or Authy.</li>
+      <li>In the app, add an account and scan this code.
+        <img class="twostep-qr" src="${esc(setup.qr_code)}" alt="QR code for your authenticator app" width="200" height="200">
+        <details class="small"><summary>Can't scan? Type this key instead</summary><code class="twostep-key" id="twostep-key">${esc(key)}</code></details>
+      </li>
+      <li>Enter the 6-digit code the app shows.</li>
+    </ol>
+    <form id="twostep-form" class="stack" novalidate>
+      <label class="field"><span>6-digit code</span>${codeInput}</label>
+      <p class="form-error" role="alert" hidden></p>
+      <button class="btn btn-primary btn-block" type="submit">Turn on and continue</button>
+      <button class="btn btn-block" type="button" data-cancel>Cancel</button>
+    </form>`);
+  bindCodeForm(document.getElementById('twostep-form'), ({ admin, recoveryCodes }) => renderRecoveryCodes(admin, recoveryCodes || []));
+}
+
+function renderTwoStepCode(useBackup = false) {
+  document.title = 'Two-step verification · APEX Admin';
+  app.innerHTML = card('Enter your verification code', `
+    <form id="twostep-form" class="stack" novalidate>
+      <p class="muted">${useBackup ? 'Enter one of the backup codes you saved when you set up two-step verification. Each works once.' : 'Open your authenticator app and enter the 6-digit code for APEX Admin.'}</p>
+      <label class="field"><span>${useBackup ? 'Backup code' : '6-digit code'}</span>${useBackup
+        ? '<input name="code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="11" required autofocus placeholder="XXXXX-XXXXX">'
+        : codeInput}</label>
+      <p class="form-error" role="alert" hidden></p>
+      <button class="btn btn-primary btn-block" type="submit">Verify</button>
+      <button class="btn btn-ghost btn-block" type="button" data-switch>${useBackup ? 'Use the authenticator app instead' : 'Lost your phone? Use a backup code'}</button>
+      <button class="btn btn-block" type="button" data-cancel>Cancel</button>
+      <p class="muted small">No phone and no backup codes? A Super Admin can reset two-step verification for you.</p>
+    </form>`);
+  document.querySelector('[data-switch]').addEventListener('click', () => renderTwoStepCode(!useBackup));
+  bindCodeForm(document.getElementById('twostep-form'), ({ admin, usedRecoveryCode, recoveryCodesLeft }) => {
+    onSignedIn(admin);
+    if (usedRecoveryCode) {
+      toast(recoveryCodesLeft > 0
+        ? `Backup code used. ${recoveryCodesLeft} left.`
+        : 'That was your last backup code. Ask a Super Admin to reset two-step verification so you get new ones.', recoveryCodesLeft > 2 ? 'ok' : 'bad');
+    }
+  });
+}
+
+function renderRecoveryCodes(admin, codes) {
+  document.title = 'Save your backup codes · APEX Admin';
+  const text = `APEX Admin backup codes for ${admin.email}\nEach code works once. Keep them somewhere safe.\n\n${codes.join('\n')}\n`;
+  app.innerHTML = card('Save your backup codes', `
+    <div class="stack">
+      <p class="notice notice-ok">Two-step verification is on.</p>
+      <p class="muted">If you lose your phone, each of these codes lets you sign in once. They are shown <strong>only now</strong>.</p>
+      <ul class="twostep-codes" id="twostep-codes">${codes.map((c) => `<li><code>${esc(c)}</code></li>`).join('')}</ul>
+      <div class="twostep-actions">
+        <button class="btn" type="button" data-copy>Copy</button>
+        <button class="btn" type="button" data-download>Download</button>
+      </div>
+      <label class="check"><input type="checkbox" id="twostep-saved"> I saved these codes</label>
+      <button class="btn btn-primary btn-block" type="button" id="twostep-continue" disabled>Continue to the console</button>
+    </div>`);
+  const cont = document.getElementById('twostep-continue');
+  document.getElementById('twostep-saved').addEventListener('change', (e) => (cont.disabled = !e.target.checked));
+  app.querySelector('[data-copy]').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast('Backup codes copied', 'ok');
+    } catch (e) {
+      toast('Copy failed: select the codes and copy them', 'bad');
+    }
+  });
+  app.querySelector('[data-download]').addEventListener('click', () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+    a.download = 'apex-admin-backup-codes.txt';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+  cont.addEventListener('click', () => onSignedIn(admin));
 }
 
 // The API ended the session (refresh token revoked/reused, account removed)

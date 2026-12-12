@@ -17,6 +17,7 @@ import * as webPush from 'web-push';
 import { loadConfig } from '../src/config/index.js';
 import { createContainer } from '../src/app.js';
 import { createLogger } from '../src/lib/logger.js';
+import { codeAt, currentStep } from '../src/lib/totp.js';
 
 const DB = process.env.TEST_DATABASE_URL;
 const skip = !DB && 'TEST_DATABASE_URL not set';
@@ -47,6 +48,34 @@ async function api(p, { method = 'GET', token, body, headers = {}, raw } = {}) {
 
 const q = (token, query) => api('/v1/db/query', { method: 'POST', token, body: query });
 const rpc = (token, fn, args) => api(`/v1/rpc/${fn}`, { method: 'POST', token, body: args });
+
+// Authenticator-app secrets of the test admins, and the last step each used (a code works once)
+const totpSecrets = new Map();
+const lastStep = new Map();
+async function nextCode(userId) {
+  let step = currentStep();
+  if (lastStep.has(userId) && step <= lastStep.get(userId)) step = lastStep.get(userId) + 1;
+  while (step > currentStep() + 1) await new Promise((r) => setTimeout(r, 1000));
+  lastStep.set(userId, step);
+  return codeAt(totpSecrets.get(userId), step);
+}
+
+/** Password, then two-step verification (setting it up the first time): an admin session at aal2 */
+async function adminSignIn(email, password = 'correct horse battery', call = api) {
+  const pw = await call('/v1/auth/token', { method: 'POST', body: { grant_type: 'password', email, password } });
+  assert.equal(pw.status, 200, pw.text);
+  const userId = pw.json.user.id;
+  const st = await call('/v1/auth/mfa', { token: pw.json.access_token });
+  assert.equal(st.status, 200, st.text);
+  if (!st.json.enrolled) {
+    const en = await call('/v1/auth/mfa/enroll', { method: 'POST', token: pw.json.access_token, body: {} });
+    assert.equal(en.status, 200, en.text);
+    totpSecrets.set(userId, en.json.secret);
+  }
+  const v = await call('/v1/auth/mfa/verify', { method: 'POST', token: pw.json.access_token, body: { code: await nextCode(userId) } });
+  assert.equal(v.status, 200, v.text);
+  return v.json;
+}
 
 async function signIn(num = phone()) {
   assert.equal((await api('/v1/auth/otp', { method: 'POST', body: { phone: num } })).status, 200);
@@ -471,8 +500,7 @@ test('admin password login + admin RPCs + admin RLS reads', { skip }, async () =
   const ghost = await api('/v1/auth/token', { method: 'POST', body: { grant_type: 'password', email: 'nobody@x.io', password: 'whatever123456' } });
   assert.equal(ghost.json.error.message, 'Invalid login credentials', 'same answer for unknown emails');
 
-  const s = await api('/v1/auth/token', { method: 'POST', body: { grant_type: 'password', email: email.toUpperCase(), password: 'correct horse battery' } });
-  assert.equal(s.status, 200, s.text);
+  const s = { json: await adminSignIn(email.toUpperCase()) };
   const who = await rpc(s.json.access_token, 'admin_whoami', {});
   assert.equal(who.status, 200, who.text);
   assert.equal(who.json.data.role_id, 'super_admin');
@@ -482,6 +510,81 @@ test('admin password login + admin RPCs + admin RLS reads', { skip }, async () =
   const players = await rpc(s.json.access_token, 'admin_list_profiles', { p_limit: 10 });
   assert.equal(players.status, 200, players.text);
   assert.ok(Array.isArray(players.json.data));
+});
+
+test('admin two-step verification: enforced by the database, codes work once, backup codes, lockout, reset', { skip }, async () => {
+  const email = `mfa-${rnd()}@test.apex`;
+  const { id } = await c.auth.upsertPasswordUser(email, 'correct horse battery');
+  await c.db.query(`INSERT INTO public.admin_users (user_id, email, full_name, role_id) VALUES ($1, $2, 'MFA Admin', 'super_admin')`, [id, email]);
+  const password = async () => {
+    const r = await api('/v1/auth/token', { method: 'POST', body: { grant_type: 'password', email, password: 'correct horse battery' } });
+    assert.equal(r.status, 200, r.text);
+    return r.json;
+  };
+  const verify = (token, code) => api('/v1/auth/mfa/verify', { method: 'POST', token, body: { code } });
+
+  // Password alone: "who am I" answers (so the console can ask for the code), admin powers don't
+  const t1 = (await password()).access_token;
+  const who = await rpc(t1, 'admin_whoami', {});
+  assert.equal(who.status, 200, who.text);
+  assert.equal(who.json.data.two_step_verified, false);
+  assert.equal((await rpc(t1, 'admin_list_profiles', { p_limit: 5 })).status, 403, 'no admin RPCs before the second step');
+  assert.ok((await rpc(t1, 'admin_record_login', {})).status >= 400);
+  const auditEarly = await q(t1, { table: 'admin_audit_logs', select: 'id', limit: 1 });
+  assert.equal(auditEarly.json?.data?.length ?? 0, 0, 'admin-only rows stay hidden before the second step');
+
+  const st = await api('/v1/auth/mfa', { token: t1 });
+  assert.deepEqual([st.json.enrolled, st.json.aal, st.json.required], [false, 'aal1', true]);
+  assert.equal((await verify(t1, '123456')).json.error.code, 'MFA_NOT_ENROLLED');
+
+  // Setup: secret + QR code; the secret is not readable through the data API
+  const en = await api('/v1/auth/mfa/enroll', { method: 'POST', token: t1, body: {} });
+  assert.equal(en.status, 200, en.text);
+  assert.match(en.json.otpauth_url, /^otpauth:\/\/totp\/APEX%20Admin%3A/);
+  assert.match(en.json.qr_code, /^data:image\/png;base64,/);
+  const secret = en.json.secret;
+  assert.ok((await q(t1, { table: 'mfa_factors', select: '*' })).status >= 400);
+
+  assert.equal((await verify(t1, codeAt(secret, currentStep() - 10))).json.error.code, 'MFA_CODE_INVALID', 'an old code is refused');
+  const step = currentStep();
+  const ok = await verify(t1, codeAt(secret, step));
+  assert.equal(ok.status, 200, ok.text);
+  assert.equal(ok.json.recovery_codes.length, 10, 'backup codes shown once at setup');
+  const t2 = ok.json.access_token;
+  assert.equal((await rpc(t2, 'admin_list_profiles', { p_limit: 5 })).status, 200, 'after the code: admin powers');
+  assert.equal((await rpc(t2, 'admin_whoami', {})).json.data.two_step_verified, true);
+  assert.equal((await rpc(t1, 'admin_list_profiles', { p_limit: 5 })).status, 403, 'the old password-only token stays powerless');
+  const refreshed = await api('/v1/auth/token', { method: 'POST', body: { grant_type: 'refresh_token', refresh_token: ok.json.refresh_token } });
+  assert.equal(refreshed.status, 200, refreshed.text);
+  assert.equal((await rpc(refreshed.json.access_token, 'admin_list_profiles', { p_limit: 5 })).status, 200, 'refreshing keeps the second step');
+  assert.equal((await api('/v1/auth/mfa/enroll', { method: 'POST', token: t2, body: {} })).status, 409, 'cannot replace the app once set up');
+  const st2 = await api('/v1/auth/mfa', { token: t2 });
+  assert.deepEqual([st2.json.enrolled, st2.json.aal, st2.json.recovery_codes_left], [true, 'aal2', 10]);
+
+  // Next sign-in: a code works only once; a backup code works once, any case, with or without the dash
+  const t3 = (await password()).access_token;
+  assert.equal((await verify(t3, codeAt(secret, step))).json.error.code, 'MFA_CODE_INVALID', 'the same code cannot be replayed');
+  const backup = await verify(t3, ok.json.recovery_codes[0].toLowerCase().replace('-', ''));
+  assert.equal(backup.status, 200, backup.text);
+  assert.deepEqual([backup.json.used_recovery_code, backup.json.recovery_codes_left, backup.json.recovery_codes], [true, 9, null]);
+  const t4 = (await password()).access_token;
+  assert.equal((await verify(t4, ok.json.recovery_codes[0])).json.error.code, 'MFA_CODE_INVALID', 'a backup code works once');
+
+  // Five wrong codes in a row pause it; then even the right code is refused
+  for (let i = 0; i < 4; i++) assert.equal((await verify(t4, '000000')).status, i < 3 ? 400 : 429);
+  const locked = await verify(t4, codeAt(secret, currentStep() + 1));
+  assert.equal(locked.status, 429);
+  assert.equal(locked.json.error.code, 'MFA_LOCKED');
+
+  // Lost phone: the admin CLI removes it and ends every session; set up again at the next sign-in
+  await c.auth.resetMfa(email);
+  assert.equal((await api('/v1/auth/token', { method: 'POST', body: { grant_type: 'refresh_token', refresh_token: refreshed.json.refresh_token } })).status, 401);
+  const t5 = (await password()).access_token;
+  assert.equal((await api('/v1/auth/mfa', { token: t5 })).json.enrolled, false);
+
+  // Players are not asked for it
+  const player = await signIn();
+  assert.equal((await api('/v1/auth/mfa', { token: player.access_token })).json.required, false);
 });
 
 test('registered player can be verified by an admin and sees the decision', { skip }, async () => {
@@ -501,11 +604,7 @@ test('registered player can be verified by an admin and sees the decision', { sk
      VALUES ($1, $2, 'Verification Admin', 'super_admin')`,
     [id, email]
   );
-  const admin = await api('/v1/auth/token', {
-    method: 'POST',
-    body: { grant_type: 'password', email, password: 'correct horse battery' }
-  });
-  assert.equal(admin.status, 200, admin.text);
+  const admin = { json: await adminSignIn(email) };
 
   const playerDenied = await rpc(player.access_token, 'admin_set_player_verified', {
     p_user_id: player.user.id,
@@ -914,7 +1013,7 @@ test('payments: hold → checkout → signed webhook → confirmed; refunds; hol
     const email = `finance-${rnd()}@test.apex`;
     const { id: finId } = await c.auth.upsertPasswordUser(email, 'correct horse battery');
     await c.db.query(`INSERT INTO public.admin_users (user_id, email, full_name, role_id) VALUES ($1, $2, 'Fin', 'finance_admin')`, [finId, email]);
-    const fin = (await call('/v1/auth/token', { method: 'POST', body: { grant_type: 'password', email, password: 'correct horse battery' } })).json.access_token;
+    const fin = (await adminSignIn(email, 'correct horse battery', call)).access_token;
     assert.equal((await call(`/v1/payments/${pay.id}/refund`, { method: 'POST', token: fin, body: { reason: 'x' } })).status, 400, 'reason required');
     assert.equal((await call(`/v1/payments/${pay.id}/refund`, { method: 'POST', token: fin, body: { amount_minor: 999999, reason: 'Too much money' } })).status, 400, "can't refund more than was paid");
     const part = await call(`/v1/payments/${pay.id}/refund`, { method: 'POST', token: fin, body: { amount_minor: 20000, reason: 'Court lights failed for 20 minutes' } });
@@ -1015,7 +1114,7 @@ test('partner portal: register → upload → submit → admin review → bookab
     // 5. Admin review (turf_manager has partners.read + partners.review)
     const { id: adminId } = await c.auth.upsertPasswordUser(email, 'correct horse battery');
     await c.db.query(`INSERT INTO public.admin_users (user_id, email, full_name, role_id) VALUES ($1, $2, 'Turf Manager', 'turf_manager')`, [adminId, email]);
-    const at = (await api('/v1/auth/token', { method: 'POST', body: { grant_type: 'password', email, password: 'correct horse battery' } })).json.access_token;
+    const at = (await adminSignIn(email)).access_token;
     assert.equal((await rpc(player.access_token, 'admin_list_partners', {})).status >= 400, true, 'players cannot list partners');
     const list = await rpc(at, 'admin_list_partners', { p_status: 'pending_review', p_search: 'Test Arena' });
     assert.equal(list.status, 200, list.text);
@@ -1107,7 +1206,7 @@ test('disputes go to admin review (max 16 Elo), Super Admin Elo adjust, players 
   const email = `sa-${rnd()}@test.apex`;
   const { id: adminId } = await c.auth.upsertPasswordUser(email, 'correct horse battery');
   await c.db.query(`INSERT INTO public.admin_users (user_id, email, full_name, role_id) VALUES ($1, $2, 'Super', 'super_admin')`, [adminId, email]);
-  const sa = (await api('/v1/auth/token', { method: 'POST', body: { grant_type: 'password', email, password: 'correct horse battery' } })).json.access_token;
+  const sa = (await adminSignIn(email)).access_token;
   const award = await rpc(sa, 'admin_resolve_match', { p_match_id: matchId, p_action: 'award', p_winner_id: A.user.id, p_reason: 'Opponent admitted the loss on call' });
   assert.equal(award.status, 200, award.text);
   assert.equal(award.json.data.delta, 16);

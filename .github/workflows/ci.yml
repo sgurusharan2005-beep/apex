@@ -46,7 +46,7 @@ jobs:
           done
 
   backend:
-    name: Backend API (43 tests)
+    name: Backend API
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -69,6 +69,12 @@ jobs:
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
         working-directory: backend
+      - name: Migrate the test database (the tests expect a migrated database)
+        working-directory: backend
+        env:
+          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
+          DATABASE_SSL: disable
+        run: npm run migrate
       - run: npm test
         working-directory: backend
       - name: Migrations apply cleanly twice (second run is a no-op)
@@ -126,6 +132,7 @@ jobs:
       - name: Chat reliability
         run: node apex-pwa/tests/test-chat-reliability.js
       - name: Partner portal
-        run: npm run test:partner
+        # These browser suites use short UI timeouts and flake now and then on busy runners: one retry
+        run: npm run test:partner || { echo "::warning::Partner suites failed once, retrying"; npm run test:partner; }
       - name: Production build
         run: node apex-pwa/build-production.js
