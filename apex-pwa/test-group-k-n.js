@@ -324,7 +324,7 @@ async function runTests() {
         sport: 'badminton',
         skill_level: 'intermediate',
         place: 'Club',
-        scheduled_date: '2026-12-01',
+        scheduled_date: new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10), // future, so only the guest rule can block it
         time_slot: 'Morning · 6–9 AM'
       });
     });

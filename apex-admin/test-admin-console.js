@@ -418,10 +418,17 @@ async function confirmWithReason(page, reason = 'Automated admin test action', t
     await page.waitForSelector('.modal', { state: 'detached' });
     await page.click(`[data-refund="${ID.payment}"]`);
     await page.waitForSelector('.modal input[name=amount]');
-    await page.fill('.modal input[name=amount]', '100');
-    await page.fill('.modal textarea[name=reason]', 'Court lights failed for twenty minutes');
-    await page.click('.modal button[type=submit]');
-    await page.waitForSelector('.modal', { state: 'detached' });
+    await page.waitForFunction(() => document.querySelectorAll('.modal').length === 1);
+    const refundModal = page.locator('.modal').filter({ has: page.locator('input[name=amount]') });
+    await refundModal.locator('input[name=amount]').fill('100');
+    await refundModal.locator('textarea[name=reason]').fill('Court lights failed for twenty minutes');
+    // Submit and wait for the API's answer, not just for the dialog to go away
+    const [refundRes] = await Promise.all([
+      page.waitForResponse((r) => r.url().includes(`/v1/payments/${ID.payment}/refund`) && r.request().method() === 'POST', { timeout: 15000 }).catch(() => null),
+      refundModal.locator('button[type=submit]').click()
+    ]);
+    if (!refundRes) console.log('  refund form error:', (await refundModal.locator('.form-error').textContent().catch(() => '')) || '(none, no request sent)');
+    await page.waitForSelector('.modal', { state: 'detached', timeout: 10000 });
     const pay = (await db.query('SELECT status, refunded_minor FROM public.payments WHERE id = $1', [ID.payment])).rows[0];
     check(pay.status === 'partially_refunded' && pay.refunded_minor === 10000, `partial refund recorded in Postgres (${pay.status}, ${pay.refunded_minor})`);
     check((await db.query('SELECT count(*)::int AS n FROM public.payment_refunds WHERE payment_id = $1', [ID.payment])).rows[0].n === 1, 'refund ledger row written');

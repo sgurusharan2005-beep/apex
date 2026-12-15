@@ -118,8 +118,9 @@ export async function fetchPartnerBookings({
   if (sb && !isPartnerDemoMode()) {
     const res = await queryWithRetry({
       table: 'turf_bookings',
-      queryName: `partnerBookings_${tab}_${sport}_${date}_${offset}`,
-      cacheKey: `partner:bookings:${user.id}:${tab}:${sport}:${date}:${search}:${offset}`,
+      queryName: `partnerBookings_${tab}_${sport}_${date}_${offset}_${limit}`,
+      // limit is part of the key: "Load more" asks for more rows and must not get the cached first page back
+      cacheKey: `partner:bookings:${user.id}:${tab}:${sport}:${date}:${search}:${offset}:${limit}`,
       ttlMs: 8000,
       queryFn: (client) =>
         client.rpc('rpc_partner_bookings', {

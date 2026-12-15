@@ -61,9 +61,9 @@ export function createApiAdapter(client, can) {
 
     async snapshot() {
       const w = [];
-      const [profiles, posts, requests, matches, reports, blocks, bookings, turfs, ratingHistory, corrections, resolutions, settingsRows, payments] =
+      const [allProfiles, posts, requests, matches, reports, blocks, bookings, turfs, ratingHistory, corrections, resolutions, settingsRows, payments] =
         await Promise.all([
-          can('players.read') ? softList(client.rpc('admin_list_profiles', { p_limit: ROW_CAP }), 'players', w) : [],
+          can('players.read') ? softList(client.rpc('admin_list_profiles', { p_limit: ROW_CAP, p_include_deleted: true }), 'players', w) : [],
           can('matchmaking.read') ? softList(client.from('posts').select('*').order('created_at', { ascending: false }).limit(ROW_CAP), 'posts', w) : [],
           can('matchmaking.read') ? softList(client.from('requests').select('*').order('created_at', { ascending: false }).limit(ROW_CAP), 'requests', w) : [],
           can('matches.read') ? softList(client.from('matches').select('*').order('created_at', { ascending: false }).limit(ROW_CAP), 'matches', w) : [],
@@ -79,8 +79,11 @@ export function createApiAdapter(client, can) {
         ]);
 
       const turfNames = Object.fromEntries(turfs.map((t) => [t.id, t.name]));
+      // Deleted accounts only name people in history (matches, requests, ratings); they are not players
+      const profiles = allProfiles.filter((p) => !p.deleted_at);
       return {
         profiles,
+        allProfiles,
         posts,
         requests,
         matches,
@@ -128,8 +131,6 @@ export function createApiAdapter(client, can) {
     cancelMatch: (id, reason) => rpc('admin_cancel_match', { p_match_id: id, p_reason: reason }),
     resolveMatch: (id, action, winnerId, reason) =>
       rpc('admin_resolve_match', { p_match_id: id, p_action: action, p_winner_id: winnerId || null, p_reason: reason }),
-
-    adjustRating: (userId, sport, delta, reason) => rpc('admin_adjust_rating', { p_user_id: userId, p_sport: sport, p_delta: delta, p_reason: reason }),
 
     adjustRating: (userId, sport, delta, reason) => rpc('admin_adjust_rating', { p_user_id: userId, p_sport: sport, p_delta: delta, p_reason: reason }),
 

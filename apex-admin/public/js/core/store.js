@@ -34,7 +34,7 @@ export async function snapshot({ force = false } = {}) {
   state.inflight = state.api
     .snapshot()
     .then((snap) => {
-      snap.profileById = Object.fromEntries(snap.profiles.map((p) => [p.id, p]));
+      snap.profileById = Object.fromEntries((snap.allProfiles || snap.profiles).map((p) => [p.id, p]));
       state.snapshot = snap;
       state.snapshotAt = Date.now();
       return snap;

@@ -312,7 +312,8 @@ async function main() {
     check((await adminText('#/players')).includes('Live Arjun'), 'Admin → Players lists the player who signed up in the app');
     const adminPlayerPage = await adminText(`#/players/${post.user_id}`);
     check(adminPlayerPage.includes('Live Arjun') && /Posted Badminton/.test(adminPlayerPage), 'Admin → player page shows their activity (the game they posted)');
-    check((await adminText('#/players')).includes('Deleted player'), 'Admin sees the deleted account as "Deleted player" (history kept, data erased)');
+    check(!(await adminText('#/players')).includes('Deleted player'), 'Admin → Players leaves out the deleted account (it is not a player any more)');
+    check((await adminText('#/matches/all')).includes('Deleted player'), 'Admin → Matches still names the deleted player as "Deleted player" (history kept, data erased)');
     check((await adminText('#/matchmaking/posts')).includes('Live Arena'), 'Admin → Matchmaking shows the posted game');
     check((await adminText('#/matchmaking/requests')).includes('Live Arjun'), 'Admin → Requests shows the request between the players');
     check((await adminText('#/matches/all')).includes('Completed') || (await adminText('#/matches/all')).toLowerCase().includes('completed'), 'Admin → Matches shows the completed match');

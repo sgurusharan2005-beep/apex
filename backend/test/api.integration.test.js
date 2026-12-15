@@ -493,6 +493,10 @@ test('admin password login + admin RPCs + admin RLS reads', { skip }, async () =
   await c.db.query('UPDATE public.profiles SET deleted_at = now() WHERE id = $1', [gone.user.id]);
   const all = await rpc(s.json.access_token, 'admin_list_profiles', { p_limit: 20000 });
   assert.equal(all.json.data.some((p) => p.id === gone.user.id), false, 'deleted account hidden from admin list');
+  // ...but the console can still ask for it, to name the player in match history
+  const withDeleted = await rpc(s.json.access_token, 'admin_list_profiles', { p_limit: 20000, p_include_deleted: true });
+  assert.equal(withDeleted.status, 200, withDeleted.text);
+  assert.ok(withDeleted.json.data.find((p) => p.id === gone.user.id)?.deleted_at, 'deleted account returned with deleted_at when asked');
 });
 
 test('registered player can be verified by an admin and sees the decision', { skip }, async () => {

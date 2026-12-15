@@ -121,7 +121,7 @@ async function runTests() {
           sport: 'snooker',
           skill_level: 'beginner',
           place: 'Cue Club',
-          scheduled_date: '2027-01-01',
+          scheduled_date: new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10), // future, so only the sport rule can block it
           time_slot: '08:00 PM'
         });
       });

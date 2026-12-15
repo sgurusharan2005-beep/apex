@@ -109,7 +109,7 @@ async function runPhase2Tests() {
       sport: 'badminton',
       skill_level: 'intermediate',
       place: 'Arena 1',
-      scheduled_date: '2026-12-10',
+      scheduled_date: new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10), // always a future day
       time_slot: '18:00',
       status: 'open'
     };
@@ -237,7 +237,7 @@ async function runPhase2Tests() {
       id: 'race-post-1',
       user_id: 'race-host',
       sport: 'badminton',
-      scheduled_date: '2026-12-15',
+      scheduled_date: new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10), // always a future day
       time_slot: '19:00',
       status: 'open'
     };
