@@ -487,6 +487,12 @@ test('admin password login + admin RPCs + admin RLS reads', { skip }, async () =
   const players = await rpc(s.json.access_token, 'admin_list_profiles', { p_limit: 10 });
   assert.equal(players.status, 200, players.text);
   assert.ok(Array.isArray(players.json.data));
+
+  // Deleted accounts are not listed as players
+  const gone = await signIn();
+  await c.db.query('UPDATE public.profiles SET deleted_at = now() WHERE id = $1', [gone.user.id]);
+  const all = await rpc(s.json.access_token, 'admin_list_profiles', { p_limit: 20000 });
+  assert.equal(all.json.data.some((p) => p.id === gone.user.id), false, 'deleted account hidden from admin list');
 });
 
 test('registered player can be verified by an admin and sees the decision', { skip }, async () => {
