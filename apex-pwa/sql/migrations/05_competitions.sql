@@ -13,7 +13,7 @@ CREATE POLICY "Read tournament entries" ON public.tournament_entries FOR SELECT 
 -- Writes go through rpc_set_tournament_entry only.
 
 CREATE OR REPLACE FUNCTION public.apex_week_start() RETURNS DATE
-LANGUAGE sql STABLE AS $$ SELECT date_trunc('week', NOW() AT TIME ZONE 'Asia/Kolkata')::date $$;
+LANGUAGE sql STABLE SET search_path = pg_catalog, public AS $$ SELECT date_trunc('week', NOW() AT TIME ZONE 'Asia/Kolkata')::date $$;
 
 CREATE OR REPLACE FUNCTION public.apex_standings(p_sport TEXT, p_from DATE, p_to DATE, p_entrants UUID[])
 RETURNS TABLE (user_id UUID, full_name TEXT, points INT, wins INT, played INT)
