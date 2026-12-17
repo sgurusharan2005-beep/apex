@@ -22,6 +22,12 @@ process.on('SIGTERM', () => { restoreEnv(); process.exit(143); });
 process.on('exit', restoreEnv);
 
 const suites = [
+  { name: 'Leaderboard and tournament rules', file: 'test-competition.mjs' },
+  { name: 'Chat grouping', file: 'test-chat-grouping.mjs' },
+  { name: 'Venue areas and artwork', file: 'test-turfs-extras.mjs' },
+  { name: 'Locked preferences', file: 'test-profile-locks.mjs' },
+  { name: 'Active-now presence', file: 'test-presence.mjs' },
+  { name: 'Venue price filter', file: 'test-price-filter.mjs' },
   { name: 'Groups A & B (Setup, Guest & Sheet)', file: 'test-group-a-b.js' },
   { name: 'Groups C & D (OTP Auth & Edge Cases)', file: 'test-group-c-d.js' },
   { name: 'Groups E & F (Returning Users & Profile 100%)', file: 'test-group-e-f.js' },

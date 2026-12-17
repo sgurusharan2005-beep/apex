@@ -299,8 +299,10 @@ async function runTests() {
   // E3: Returning user with INCOMPLETE profile resumes setup at step they left
   const e3Step = await pageE.evaluate(async () => {
     const auth = await import('./js/auth.js');
-    // Set incomplete profile (no age, no photo)
-    await auth.saveProfileStep({ age: null, photo_url: '' });
+    // Set incomplete profile (no age, no photo). Age is locked after setup, so the
+    // app can't clear it any more: write the half-finished profile directly.
+    const stored = `apex_profile_${(await auth.getCurrentUser()).id}`;
+    localStorage.setItem(stored, JSON.stringify({ ...JSON.parse(localStorage.getItem(stored)), age: null, photo_url: '' }));
     const p = await auth.getCurrentProfile(true);
     return {
       step: auth.getNextIncompleteStep(p),

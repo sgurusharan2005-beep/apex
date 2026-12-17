@@ -11,6 +11,7 @@ import { esc, renderAvatar, renderEmptyState, renderErrorState, renderSkeletonLi
 import { getCurrentUser } from '../auth.js';
 import { showLoginSheet } from '../auth/login-sheet.js';
 import { getConversations } from '../services/chat.js';
+import { withPresenceDot, paintPresence } from '../services/presence.js';
 
 export async function renderChatView(container) {
   const user = await getCurrentUser();
@@ -95,7 +96,9 @@ export async function renderChatView(container) {
 
           return `
             <a href="#/chat/${esc(m.id)}" class="card convo-item" style="display: flex; align-items: center; gap: 12px; text-decoration: none; color: var(--text); padding: 14px;">
-              ${renderAvatar({ name: m.opponent_name, photoUrl: m.opponent_photo, size: 48 })}
+              ${m.status === 'active'
+                ? withPresenceDot(renderAvatar({ name: m.opponent_name, photoUrl: m.opponent_photo, size: 48 }), m.opponent_id)
+                : renderAvatar({ name: m.opponent_name, photoUrl: m.opponent_photo, size: 48 })}
               <div style="flex: 1; overflow: hidden;">
                 <div style="display: flex; align-items: baseline; justify-content: space-between;">
                   <strong style="font-size: 0.95rem;">${esc(m.opponent_name)}</strong>
@@ -114,6 +117,7 @@ export async function renderChatView(container) {
         }).join('')}
       </div>
     `;
+    paintPresence();
   } catch (err) {
     listEl.innerHTML = renderErrorState({
       message: 'Unable to load chats. Please check your connection and try again.',

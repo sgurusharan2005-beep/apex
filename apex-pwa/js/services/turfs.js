@@ -16,6 +16,8 @@ import { getCurrentUser } from '../auth.js';
 import { assertCanPlay } from './account.js';
 import { localDateStr } from '../components.js';
 import { createNotification } from './notifications.js';
+import { MORE_TURFS } from '../turf-catalog.js';
+import { matchesPriceBand, priceFor } from '../price-bands.js';
 
 const LOCAL_TURFS_KEY = 'apex_local_turfs';
 const LOCAL_BOOKINGS_KEY = 'apex_local_turf_bookings';
@@ -256,7 +258,19 @@ function readJsonList(key) {
   }
 }
 
+/** Demo mode: add sample venues that an already-saved catalogue doesn't have. */
+function withMoreVenues(list) {
+  const have = new Set(list.map((t) => t.id));
+  const missing = MORE_TURFS.filter((t) => !have.has(t.id))
+    .map((t) => normalizeTurfRecord({ ...t, isActive: true, _partnerStatus: 'approved' }));
+  return [...list, ...missing];
+}
+
 function readDemoTurfsCatalog() {
+  return isSupabaseConfigured() ? readSavedTurfsCatalog() : withMoreVenues(readSavedTurfsCatalog());
+}
+
+function readSavedTurfsCatalog() {
   try {
     const raw = localStorage.getItem(LOCAL_TURFS_KEY);
     if (!raw) {
@@ -364,12 +378,12 @@ function getAllActiveTurfs() {
   return list.filter((t) => t && t.isActive !== false && (!t._partnerStatus || t._partnerStatus === 'approved'));
 }
 
-export function getTurfs({ sport = 'all', area = 'all', includeInactive = false } = {}) {
+export function getTurfs({ sport = 'all', area = 'all', price = 'all', includeInactive = false } = {}) {
   const source = includeInactive
     ? (isSupabaseConfigured() ? catalogCache : readDemoTurfsCatalog())
     : getAllActiveTurfs();
   return source.filter(
-    (t) => (sport === 'all' || t.sports.includes(sport)) && (area === 'all' || t.area === area)
+    (t) => (sport === 'all' || t.sports.includes(sport)) && (area === 'all' || t.area === area) && matchesPriceBand(priceFor(t, sport), price)
   );
 }
 
