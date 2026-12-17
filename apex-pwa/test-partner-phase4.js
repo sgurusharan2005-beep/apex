@@ -317,7 +317,9 @@ async function run() {
     await playerPage.goto(`${BASE_PLAYER}/#/turfs`, { waitUntil: 'networkidle' });
     await playerPage.waitForSelector('#turfs-page .turf-card', { timeout: 6000 });
     const countPending = await playerPage.$$eval('#turfs-page .turf-card', (els) => els.length);
-    check(countPending === 8, `Re-review move hides venue from Customer App (${countPending} venues) until re-approved`);
+    // Every catalogue venue (built-in and sample) stays; only the partner's own venue is hidden
+    const catalogueVenues = (fs.readFileSync(path.join(__dirname, 'js', 'turf-catalog.js'), 'utf8').match(/id: 'turf-/g) || []).length;
+    check(countPending === catalogueVenues, `Re-review move hides venue from Customer App (${countPending} venues) until re-approved`);
 
     // Re-approve cleanly
     await partnerPage.click('#btn-demo-approve-me');
