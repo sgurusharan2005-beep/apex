@@ -177,7 +177,7 @@ async function run() {
       manifest.name === 'APEX Partner' &&
       manifest.scope === './' &&
       offlineHtml.includes("You're Offline") &&
-      swText.includes("CACHE_NAME = 'apex-partner-shell-v1'") &&
+      /CACHE_NAME = 'apex-partner-shell-v\d+'/.test(swText) &&
       !swText.includes('partner-demo-seed') &&
       !swText.includes('demo-adapter'),
       'Partner PWA manifest.json, offline.html & scoped sw.js verified cleanly'
