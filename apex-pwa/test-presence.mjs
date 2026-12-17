@@ -83,3 +83,9 @@ test('cloud: a match that is no longer active stops sharing presence', () => {
   b.stop();
   assert.equal(sb.open.size, 0);
 });
+
+test('the demo heartbeat key is ignored by cross-tab sync, so it never redraws other tabs', async () => {
+  const { readFileSync } = await import('node:fs');
+  const app = readFileSync(new URL('./js/app.js', import.meta.url), 'utf8');
+  assert.match(app, /e\.key === LOCAL_PRESENCE_KEY\) return;/);
+});

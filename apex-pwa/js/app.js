@@ -27,6 +27,7 @@ import { checkAndShowMatchCelebration, celebrateMatch } from './views/match-cele
 import { onAuthStateChange } from './auth.js';
 import { maybeAskForResult } from './views/result-prompt.js';
 import { initPresence } from './services/presence.js';
+import { LOCAL_PRESENCE_KEY } from './presence-core.js';
 import { renderCompeteView } from './views/compete.js';
 
 // DOM Elements
@@ -159,6 +160,8 @@ function initCrossTabSync() {
 
   window.addEventListener('storage', (e) => {
     if (!e.key || !e.key.startsWith('apex_')) return;
+    // The "Active now" heartbeat changes every 10s; it repaints its own dots and must not redraw the page
+    if (e.key === LOCAL_PRESENCE_KEY) return;
     // Live (Supabase) mode: the server is the source of truth and Realtime
     // keeps each tab current. The apex_* keys are only local caches here, and
     // re-rendering whenever another tab rewrites them made two open tabs
