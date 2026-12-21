@@ -93,9 +93,10 @@ Edit that single cron expression (converting IST time minus 5 hours 30 minutes t
 
 Any static host works. Configs included:
 
+The live site is GitHub Pages (see [How changes reach live](#how-changes-reach-live)). The old Vercel sites are retired and are not in the backend's `CORS_ORIGINS`.
+
 - **Netlify**: connect the repo; `netlify.toml` publishes `apex-pwa/`.
-- **Vercel**: import the repo; `vercel.json` serves `apex-pwa/`.
-- **Anywhere else**: upload the contents of `apex-pwa/` (HTTPS required for the service worker / install).
+- **Anywhere else**: run `npm run build` and upload `dist/` (player at `/`, partner portal at `/apex-partner/`, admin console at `/admin/`). HTTPS is required for the service worker and install.
 
 ## Going live (real OTP + cloud data)
 
@@ -118,10 +119,12 @@ npm run test:live          # real player app ↔ API ↔ Postgres in Chromium (T
 | Part | Hosted on | Deploys from |
 |---|---|---|
 | Backend API (`backend/`) | Render (`https://apex-vmqc.onrender.com`) | `main` |
-| Player app + partner portal | GitHub Pages (`.github/workflows/deploy-pages.yml`) | `main` |
+| Player app (`/apex/`), partner portal (`/apex/apex-partner/`), admin console (`/apex/admin/`) | GitHub Pages (`.github/workflows/deploy-pages.yml`) | `main` |
 | Database schema | Supabase Postgres | `backend/db/migrations` via `npm run migrate` |
 
 1. **Branch from `main`, open a pull request.** The `CI` workflow runs the backend tests and the admin, player, chat and partner browser tests against a real Postgres. Merge only when it is green. Keep feature branches short-lived.
 2. **Merging to `main` deploys both** the backend (Render) and the apps (Pages), so they never drift apart.
 3. **Database changes:** add the next numbered file in `backend/db/migrations/`, then after merging run `cd backend && npm run migrate` against the live database. Never change the live schema any other way (no Supabase SQL editor, no `supabase db push`); the old Supabase migrations are retired in `backend/db/legacy-supabase/`.
+Every built page carries a Content-Security-Policy `<meta>` tag, written by `apex-pwa/build-production.js`: scripts only from the site itself (inline scripts only by the hash of their exact text), network calls only to the site and the API, no plugins. The build fails if an HTML file has an inline `onclick=`-style handler, so use `addEventListener` instead. The admin console shares the GitHub Pages origin with the player app; give it its own domain when one is available.
+
 4. **`Keep backend awake`** pings the backend every 10 minutes so Render's free plan does not sleep it. Delete that workflow once the backend is on a paid plan.

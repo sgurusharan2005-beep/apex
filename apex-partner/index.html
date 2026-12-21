@@ -72,6 +72,15 @@
       if (btn) btn.setAttribute('aria-expanded', 'false');
     };
 
+    // Menu buttons say what they do in data-dd (no inline onclick, so a strict
+    // Content-Security-Policy can block injected handlers)
+    document.addEventListener('click', function(e) {
+      var t = e.target && e.target.closest ? e.target.closest('[data-dd]') : null;
+      if (!t) return;
+      if (t.getAttribute('data-dd') === 'toggle') window.toggleDesktopDropdown(e);
+      else window.closeDesktopDropdown();
+    });
+
     document.addEventListener('click', function(e) {
       var wrap = document.getElementById('desktop-menu-wrap');
       if (wrap && !wrap.contains(e.target)) window.closeDesktopDropdown();
@@ -89,7 +98,7 @@
     <div class="topbar-content">
       <div class="topbar-left">
         <div class="desktop-menu-wrap" id="desktop-menu-wrap">
-          <button id="desktop-hamburger" class="desktop-hamburger-btn" type="button" aria-label="Toggle navigation menu" aria-haspopup="true" aria-expanded="false" onclick="window.toggleDesktopDropdown(event)">
+          <button id="desktop-hamburger" class="desktop-hamburger-btn" type="button" aria-label="Toggle navigation menu" aria-haspopup="true" aria-expanded="false" data-dd="toggle">
             <svg class="hamburger-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
               <line x1="4" y1="7" x2="20" y2="7"/>
               <line x1="4" y1="12" x2="20" y2="12"/>
@@ -100,7 +109,7 @@
             <header class="dropdown-header">
               <span class="dropdown-section-title">Partner Portal</span>
             </header>
-            <a href="#/today" class="dropdown-item" role="menuitem" data-route="today" onclick="window.closeDesktopDropdown()">
+            <a href="#/today" class="dropdown-item" role="menuitem" data-route="today" data-dd="close">
               <span class="dropdown-icon-box">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                   <rect x="3" y="4" width="18" height="17" rx="2"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
@@ -108,7 +117,7 @@
               </span>
               <span class="dropdown-text">Today</span>
             </a>
-            <a href="#/bookings" class="dropdown-item" role="menuitem" data-route="bookings" onclick="window.closeDesktopDropdown()">
+            <a href="#/bookings" class="dropdown-item" role="menuitem" data-route="bookings" data-dd="close">
               <span class="dropdown-icon-box">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
@@ -117,7 +126,7 @@
               <span class="dropdown-text">Bookings</span>
               <span class="count-badge" data-badge="bookings" hidden>0</span>
             </a>
-            <a href="#/schedule" class="dropdown-item" role="menuitem" data-route="schedule" onclick="window.closeDesktopDropdown()">
+            <a href="#/schedule" class="dropdown-item" role="menuitem" data-route="schedule" data-dd="close">
               <span class="dropdown-icon-box">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                   <circle cx="12" cy="12" r="9"/><polyline points="12 6 12 12 15 15"/>
@@ -125,7 +134,7 @@
               </span>
               <span class="dropdown-text">Schedule &amp; Blocks</span>
             </a>
-            <a href="#/venue" class="dropdown-item" role="menuitem" data-route="venue" onclick="window.closeDesktopDropdown()">
+            <a href="#/venue" class="dropdown-item" role="menuitem" data-route="venue" data-dd="close">
               <span class="dropdown-icon-box">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                   <rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14M3 12h18"/><circle cx="12" cy="12" r="2.5"/>
@@ -133,7 +142,7 @@
               </span>
               <span class="dropdown-text">Venue</span>
             </a>
-            <a href="#/account" class="dropdown-item" role="menuitem" data-route="account" onclick="window.closeDesktopDropdown()">
+            <a href="#/account" class="dropdown-item" role="menuitem" data-route="account" data-dd="close">
               <span class="dropdown-icon-box">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                   <circle cx="12" cy="7" r="4"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6"/>

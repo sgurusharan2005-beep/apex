@@ -14,6 +14,7 @@
  *    - No service_role / sbp_ keys
  */
 
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
@@ -238,6 +239,52 @@ window.APEX_CONFIG = window.APEX_CONFIG || {
   console.log(`✓ Copied Admin Console -> dist/admin/ (API: ${apiUrl})`);
 }
 
+// ---------------------------------------------------------------- Content-Security-Policy
+// GitHub Pages can't send headers, so each built page gets a <meta> CSP. Inline scripts are
+// allowed only by the hash of their exact text (computed here), never 'unsafe-inline'. Inline
+// styles stay allowed: the views set style="" attributes. Payment gateways are listed so a
+// gateway can be switched on with env settings alone. frame-ancestors needs a real header
+// and is not possible from a <meta> tag.
+const API_ORIGIN = () => new URL(String(process.env.APEX_API_URL || process.env.VITE_API_URL || DEFAULT_API_URL)).origin;
+const PAYMENT_HOSTS = ['https://checkout.razorpay.com', 'https://*.razorpay.com', 'https://sdk.cashfree.com', 'https://*.cashfree.com'];
+
+function cspFor(app, inlineHashes) {
+  const api = API_ORIGIN();
+  const pay = app === 'player' ? PAYMENT_HOSTS : [];
+  const d = {
+    'default-src': ["'self'"],
+    'script-src': ["'self'", ...inlineHashes.map((h) => `'${h}'`), ...(app === 'player' ? ['https://checkout.razorpay.com', 'https://sdk.cashfree.com'] : [])],
+    'style-src': ["'self'", "'unsafe-inline'"],
+    'img-src': ["'self'", 'data:', 'blob:', 'https:'],
+    'font-src': ["'self'"],
+    'connect-src': ["'self'", api, ...pay],
+    'frame-src': pay.length ? pay : ["'none'"],
+    'worker-src': ["'self'"],
+    'manifest-src': ["'self'"],
+    'media-src': ["'self'", 'data:', 'blob:'],
+    'object-src': ["'none'"],
+    'base-uri': ["'self'"],
+    'form-action': ["'self'", ...pay]
+  };
+  return Object.entries(d).map(([k, v]) => `${k} ${[...new Set(v)].join(' ')}`).join('; ');
+}
+
+function applyCsp(htmlFile, app) {
+  if (!fs.existsSync(htmlFile)) return;
+  let html = fs.readFileSync(htmlFile, 'utf8');
+  if (html.includes('http-equiv="Content-Security-Policy"')) return;
+  if (/\son[a-z]+\s*=\s*["']/i.test(html)) throw new Error(`${htmlFile}: inline on*= handler would be blocked by the CSP; use addEventListener`);
+  const hashes = [];
+  html.replace(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi, (m, body) => {
+    hashes.push('sha256-' + crypto.createHash('sha256').update(body, 'utf8').digest('base64'));
+    return m;
+  });
+  const meta = `<meta http-equiv="Content-Security-Policy" content="${cspFor(app, hashes)}">`;
+  if (!/<meta charset[^>]*>/i.test(html)) throw new Error(`${htmlFile}: no <meta charset> to place the CSP after`);
+  html = html.replace(/(<meta charset[^>]*>)/i, `$1\n  ${meta}`);
+  fs.writeFileSync(htmlFile, html, 'utf8');
+}
+
 function scanBundlesForLeaks(roots) {
   const testPhoneNumbers = [
     '9000000001', '9000000002', '9000000003', '9000000004', '9000000005',
@@ -308,6 +355,16 @@ function buildProduction() {
   copyDirRecursive(PWA_DIST, UNIFIED_DIST);
   copyDirRecursive(PARTNER_DIST, path.join(UNIFIED_DIST, 'apex-partner'));
   buildAdminBundle(path.join(UNIFIED_DIST, 'admin'));
+
+  // Security policy on every page of the unified site (and the standalone bundles)
+  for (const [file, app] of [
+    [path.join(PWA_DIST, 'index.html'), 'player'], [path.join(PWA_DIST, 'offline.html'), 'player'],
+    [path.join(PARTNER_DIST, 'index.html'), 'partner'], [path.join(PARTNER_DIST, 'offline.html'), 'partner'],
+    [path.join(UNIFIED_DIST, 'index.html'), 'player'], [path.join(UNIFIED_DIST, 'offline.html'), 'player'],
+    [path.join(UNIFIED_DIST, 'apex-partner', 'index.html'), 'partner'], [path.join(UNIFIED_DIST, 'apex-partner', 'offline.html'), 'partner'],
+    [path.join(UNIFIED_DIST, 'admin', 'index.html'), 'admin']
+  ]) applyCsp(file, app);
+  console.log('✓ Content-Security-Policy added to every page (inline scripts allowed by hash only)');
   console.log('✓ Assembled unified cloud bundle -> dist/ (Customer App at /, Partner Portal at /apex-partner/, Admin Console at /admin/)');
 
   console.log('\n--- SCANNING BOTH PRODUCTION BUNDLES FOR DEMO LEAKS & KEYS ---');

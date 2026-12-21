@@ -220,7 +220,7 @@ For development, `PAYMENT_PROVIDER=mock` behaves like a gateway (orders, signed 
 ## Tests
 
 ```bash
-TEST_DATABASE_URL=postgres://...  npm test          # API: auth, RLS, RPCs, storage, realtime, payments, deletion, jobs, S3 driver (24 tests)
+TEST_DATABASE_URL=postgres://...  npm test          # API: auth, RLS, RPCs, storage, realtime, payments, deletion, jobs, S3 driver, bans, posting rules, India-time dates (49 tests)
 # repo root:
 TEST_DATABASE_URL=postgres://...  npm run test:live              # real player app in Chromium ↔ API ↔ Postgres, then the admin console sees it all
 TEST_PG_ADMIN_URL=postgres://.../postgres  npm run test:admin    # admin console on a throwaway database it creates and drops
@@ -229,7 +229,6 @@ npm test                                                         # player app de
 The S3 driver is tested through the real AWS SDK against an in-process S3-compatible server, so the AWS / GCS / Supabase Storage code path is covered without cloud credentials.
 
 ## Not yet built
-- TOTP MFA for admins (Supabase offered it; `auth.mfa` is absent in the SDK).
-- Push notifications.
+- Two-factor sign-in for admins. It was built (migration 021) and removed (022); bring it back before adding more admins.
 - Gateway-side reconciliation report (compare `payments` with the gateway's settlement export).
 - Dashboards still aggregate in the browser (up to 5,000 rows); move to aggregate RPCs as data grows.

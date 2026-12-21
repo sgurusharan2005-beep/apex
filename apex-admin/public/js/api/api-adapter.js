@@ -120,6 +120,9 @@ export function createApiAdapter(client, can) {
     setPlayerVerified: (id, v, reason) => rpc('admin_set_player_verified', { p_user_id: id, p_verified: v, p_reason: reason }),
     addPlayerNote: (id, note) => rpc('admin_add_player_note', { p_user_id: id, p_note: note }),
     warnPlayer: (id, message) => rpc('admin_warn_player', { p_user_id: id, p_message: message }),
+    // Name and age are locked for players after setup (028); support fixes them here (030, audited)
+    correctPlayerProfile: (id, fullName, age, reason) =>
+      rpc('admin_correct_player_profile', { p_user_id: id, p_full_name: fullName, p_age: age, p_reason: reason }),
 
     cancelPost: (id, reason) => rpc('admin_cancel_post', { p_post_id: id, p_reason: reason }),
     async expirePosts() {

@@ -1,5 +1,8 @@
 # APEX — Supabase Database Audit & Analysis (`DB_ANALYSIS.md`)
 
+> **Historical document (1 December 2026).** It describes the original Supabase-direct setup, before the `backend/` API existed. The schema now lives in `backend/db/migrations/` and is changed only with `npm run migrate`; see [README.md](README.md) and [backend/README.md](backend/README.md) for the current design. Kept for the requirements and the reasoning, not as a description of the running system.
+
+
 **Date:** 2026-12-01  
 **Scope:** Full static audit of all SQL schema and migration files in [`apex-pwa/sql/`](file:///c:/Users/Hariram/Downloads/apex-main/apex-main/apex-pwa/sql/) cross-referenced against all Supabase client queries, RPC calls, and data models in [`apex-pwa/js/`](file:///c:/Users/Hariram/Downloads/apex-main/apex-main/apex-pwa/js/).  
 **Note on Environment:** [`apex-pwa/js/env.js`](file:///c:/Users/Hariram/Downloads/apex-main/apex-main/apex-pwa/js/env.js) currently has empty `supabaseUrl` and `supabaseAnonKey` (demo mode), and no live Supabase CLI/DB credentials are present in the repository. Findings below reflect the exact SQL definitions in the repository and how the frontend interacts with them when connected to Supabase.

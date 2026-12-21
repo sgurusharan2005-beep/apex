@@ -39,7 +39,7 @@
         Check your internet connection. Previously loaded bookings, court schedules and venue details remain saved on this device.
       </p>
 
-      <button onclick="window.location.reload()" class="btn-pill btn-block">
+      <button data-reload class="btn-pill btn-block">
         <svg class="icon-2px" viewBox="0 0 24 24" style="width: 18px; height: 18px;">
           <path d="M23 4v6h-6"/>
           <path d="M1 20v-6h6"/>
@@ -49,5 +49,10 @@
       </button>
     </div>
   </main>
+  <script>
+    document.addEventListener('click', function (e) {
+      if (e.target && e.target.closest && e.target.closest('[data-reload]')) window.location.reload();
+    });
+  </script>
 </body>
 </html>
