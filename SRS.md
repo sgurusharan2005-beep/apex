@@ -1,4 +1,7 @@
 # Software Requirements Specification (SRS)
+
+> **Historical document (1 December 2026).** It describes the original Supabase-direct setup, before the `backend/` API existed. The schema now lives in `backend/db/migrations/` and is changed only with `npm run migrate`; see [README.md](README.md) and [backend/README.md](backend/README.md) for the current design. Kept for the requirements and the reasoning, not as a description of the running system.
+
 ## APEX — 1v1 Sports Partner-Matching Progressive Web App
 
 **Standard:** IEEE Std 830-1998  

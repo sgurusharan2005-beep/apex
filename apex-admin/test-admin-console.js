@@ -305,6 +305,23 @@ async function confirmWithReason(page, reason = 'Automated admin test action', t
     await page.waitForSelector('.profile-id h1 .badge-ok');
     check(await page.isVisible('.profile-id h1 .badge-ok'), 'Admin profile shows the verified badge after the action');
 
+    // Name and age are locked for players (028); support corrects them, with a reason (030)
+    const ashaBefore = (await db.query('SELECT full_name, age FROM public.profiles WHERE id = $1', [ID.asha])).rows[0];
+    await page.click('[data-act=correct]');
+    await page.waitForSelector('.modal input[name=full_name]');
+    await page.click('.modal button[type=submit]');
+    check((await page.textContent('.modal .form-error')).includes('Change the name'), 'saving with nothing changed is refused in the UI');
+    await page.fill('.modal input[name=full_name]', 'Asha Raman K');
+    await page.fill('.modal textarea[name=reason]', 'Player sent ID proof, surname initial missing');
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/v1/rpc/admin_correct_player_profile'), { timeout: 15000 }),
+      page.click('.modal button[type=submit]')
+    ]);
+    await page.waitForSelector('.modal', { state: 'detached', timeout: 10000 });
+    const ashaAfter = (await db.query('SELECT full_name, age FROM public.profiles WHERE id = $1', [ID.asha])).rows[0];
+    check(ashaAfter.full_name === 'Asha Raman K' && ashaAfter.age === ashaBefore.age, `admin corrected the locked name in Postgres, age untouched (${ashaAfter.full_name}, ${ashaAfter.age})`);
+    check((await audit('player.correct_profile')) === 1, 'profile correction audited with old and new values');
+
     await go(page, `#/players/${ID.zoya}`);
     await page.click('[data-act=suspend]');
     await page.click('.modal button[type=submit]');

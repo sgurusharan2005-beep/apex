@@ -94,6 +94,7 @@ async function renderDetail(el, ctx, id, tab) {
   if (can('players.write')) {
     actions.push(`<button class="btn btn-sm" data-act="verify">${icon('check', 15)} ${p.is_verified ? 'Remove verification' : 'Verify'}</button>`);
     actions.push(`<button class="btn btn-sm" data-act="note">Add note</button>`);
+    if (!p.deleted_at) actions.push(`<button class="btn btn-sm" data-act="correct">Correct name / age</button>`);
     if (p.account_status === 'active') actions.push(`<button class="btn btn-sm btn-warn" data-act="suspend">Suspend</button>`);
     if (p.account_status === 'suspended') actions.push(`<button class="btn btn-sm" data-act="reactivate">Reactivate</button>`);
   }
@@ -331,6 +332,34 @@ async function runAction(act, p, ctx) {
       location.hash = `#/players/${encodeURIComponent(p.id)}/notes`;
     }
   }
+  if (act === 'correct') {
+    const ok = await modal({
+      title: 'Correct name or age',
+      submitLabel: 'Save correction',
+      body: `${notice('Players cannot change their name or age after setup. Change only what the player asked to fix; the old and new values are kept in the audit log.', 'info')}
+        <label class="field"><span>Full name</span><input name="full_name" type="text" minlength="2" maxlength="60" value="${esc(p.full_name || '')}"></label>
+        <label class="field"><span>Age <small class="muted">(18 to 120)</small></span><input name="age" type="number" min="18" max="120" step="1" value="${esc(p.age ?? '')}"></label>
+        <label class="field"><span>Reason (stored in the audit log)</span><textarea name="reason" rows="3" required></textarea></label>`,
+      onSubmit: (f) => {
+        const name = f.full_name.value.trim();
+        const ageText = f.age.value.trim();
+        const age = ageText === '' ? null : Number(ageText);
+        const newName = name && name !== (p.full_name || '') ? name : null;
+        const newAge = age !== null && age !== p.age ? age : null;
+        if (newName === null && newAge === null) throw new Error('Change the name, the age, or both.');
+        if (newName !== null && (newName.length < 2 || newName.length > 60)) throw new Error('The name must be 2 to 60 characters.');
+        if (newAge !== null && (!Number.isInteger(newAge) || newAge < 18 || newAge > 120)) throw new Error('The age must be a whole number from 18 to 120.');
+        if (f.reason.value.trim().length < 5) throw new Error('Please give a reason of at least 5 characters.');
+        return mutate((a) => a.correctPlayerProfile(p.id, newName, newAge, f.reason.value.trim()));
+      }
+    });
+    if (ok) {
+      toast('Profile corrected');
+      ctx.rerender();
+    }
+    return;
+  }
+
   if (act === 'adjust') {
     const ok = await modal({
       title: 'Add or subtract Elo',

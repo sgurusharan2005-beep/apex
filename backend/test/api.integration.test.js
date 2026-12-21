@@ -1316,3 +1316,15 @@ test('leaderboard leaves out deleted and restricted players; tournaments need a 
   assert.equal((await rpc(A.access_token, 'rpc_set_tournament_entry', { p_sport: sport, p_joining: true })).status, 200);
   assert.equal((await rpc(C.access_token, 'rpc_set_tournament_entry', { p_sport: sport, p_joining: true })).status, 400, 'restricted players cannot enter');
 });
+
+test('dates are India time: no function or view uses the server date (CURRENT_DATE)', { skip }, async () => {
+  // The server runs in UTC; between 00:00 and 05:30 IST CURRENT_DATE is still yesterday.
+  // Everything uses apex_today() (Asia/Kolkata) instead. Migration 031 fixed the last one.
+  const { rows } = await c.db.query(
+    `SELECT p.oid::regprocedure::text AS name FROM pg_proc p
+      WHERE p.pronamespace = 'public'::regnamespace AND p.prosrc ~* 'current_date'
+     UNION ALL
+     SELECT 'view ' || viewname FROM pg_views WHERE schemaname = 'public' AND definition ~* 'current_date'`
+  );
+  assert.deepEqual(rows.map((r) => r.name), [], 'use public.apex_today() instead of CURRENT_DATE');
+});
