@@ -298,7 +298,8 @@ test('full player flow under RLS, with the authorization fixes', { skip }, async
   assert.match(sneaky.json.error.message, /only be changed by an admin/);
   assert.equal(sneaky.json.error.code, 'P0001');
 
-  // A posts a game
+  // A posts a game (migration 030: only a 100% profile can post)
+  await completeProfile(A, 'Arjun');
   const today = istDate();
   const post = await q(ta, { table: 'posts', action: 'insert', select: '*', values: { user_id: A.user.id, sport: 'badminton', skill_level: 'intermediate', place: 'Adyar', scheduled_date: today, time_slot: 'evening' } });
   assert.equal(post.status, 200, post.text);
@@ -567,7 +568,7 @@ test('registered player can be verified by an admin and sees the decision', { sk
 test('PostgREST-style aliased + hinted embeds used by the app', { skip }, async () => {
   const A = await signIn();
   const B = await signIn();
-  await q(A.access_token, { table: 'profiles', action: 'update', values: { full_name: 'Poster A' }, filters: [{ column: 'id', op: 'eq', value: A.user.id }] });
+  await completeProfile(A, 'Poster A');
   await completeProfile(B, 'Requester B');
   const date = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
   const post = await q(A.access_token, { table: 'posts', action: 'insert', select: 'id', values: { user_id: A.user.id, sport: 'tennis', skill_level: 'beginner', place: 'Embed Ct', scheduled_date: date, time_slot: 'morning' } });
@@ -594,33 +595,22 @@ test('PostgREST-style aliased + hinted embeds used by the app', { skip }, async 
   assert.ok(aliasedCol.json.data[0].venue, 'aliased plain column');
 });
 
-test('rpc_notify: only counterparts, only player event types; rating seeds bounded', { skip }, async () => {
+test('rpc_notify is closed to players (migration 030); rating seeds bounded', { skip }, async () => {
   const A = await signIn();
   const B = await signIn();
   const S = await signIn(); // stranger
-  await completeProfile(B);
-  const date = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
-  const post = await q(A.access_token, { table: 'posts', action: 'insert', select: 'id', values: { user_id: A.user.id, sport: 'tennis', skill_level: 'beginner', place: 'Notify Ct', scheduled_date: date, time_slot: 'morning' } });
-  await q(B.access_token, { table: 'requests', action: 'insert', values: { post_id: post.json.data[0].id, requester_id: B.user.id, poster_id: A.user.id, sport: 'tennis' } });
 
-  // Direct inserts are still refused (no INSERT policy)
+  // Direct inserts are refused (no INSERT policy)
   const direct = await q(B.access_token, { table: 'notifications', action: 'insert', values: { user_id: A.user.id, type: 'new_request', title: 'x', body: 'y' } });
   assert.equal(direct.status, 403);
 
-  const ok = await rpc(B.access_token, 'rpc_notify', { p_user_id: A.user.id, p_type: 'new_request', p_title: 'New Match Request!', p_body: 'B wants to play', p_data: { post_id: 'p1' } });
-  assert.equal(ok.status, 200, ok.text);
-  // (the database already sent its own new_request when B's request was inserted, migration 016)
-  const inbox = await q(A.access_token, { table: 'notifications', select: 'type, data', filters: [{ column: 'user_id', op: 'eq', value: A.user.id }], order: [{ column: 'created_at', ascending: false }] });
-  assert.equal(inbox.json.data[0].type, 'new_request');
-  assert.equal(inbox.json.data[0].data.sender_id, B.user.id, 'sender is stamped server-side');
-
-  const spam = await rpc(S.access_token, 'rpc_notify', { p_user_id: A.user.id, p_type: 'new_request', p_title: 'Win a prize', p_body: 'click' });
-  assert.equal(spam.status, 403, 'strangers cannot notify');
-  const fake = await rpc(B.access_token, 'rpc_notify', { p_user_id: A.user.id, p_type: 'account_notice', p_title: 'Your account is suspended', p_body: 'x' });
-  assert.equal(fake.status, 400, 'admin-only types are refused');
-  const booking = await rpc(B.access_token, 'rpc_notify', { p_user_id: A.user.id, p_type: 'booking_confirmed', p_title: 'Turf booked', p_body: 'x' });
-  assert.equal(booking.status, 403);
-  assert.equal((await rpc(B.access_token, 'rpc_notify', { p_user_id: B.user.id, p_type: 'booking_confirmed', p_title: 'Turf booked ✅', p_body: 'ok' })).status, 200);
+  // Every player notification is written by the database itself, so no player can call rpc_notify
+  for (const [who, to, type] of [[B, A, 'new_request'], [S, A, 'account_notice'], [B, B, 'booking_confirmed']]) {
+    const r = await rpc(who.access_token, 'rpc_notify', { p_user_id: to.user.id, p_type: type, p_title: 'Win a prize', p_body: 'click' });
+    assert.ok(r.status >= 400 && r.status < 500, `rpc_notify must be refused, got ${r.status} ${r.text}`);
+  }
+  const inbox = await q(A.access_token, { table: 'notifications', select: 'id', filters: [{ column: 'user_id', op: 'eq', value: A.user.id }] });
+  assert.equal(inbox.json.data.length, 0, 'nothing reached A');
 
   // Onboarding seeds only
   const seedOk = await q(S.access_token, { table: 'profiles', action: 'update', values: { sports_ratings: { tennis: 1225, badminton: 1000 } }, filters: [{ column: 'id', op: 'eq', value: S.user.id }] });
@@ -638,6 +628,7 @@ test('cross-device notifications come from the database, once each; public views
   const inbox = async (who) =>
     (await q(who.access_token, { table: 'notifications', select: 'type, data', filters: [{ column: 'user_id', op: 'eq', value: who.user.id }] })).json.data;
   const count = (list, type) => list.filter((n) => n.type === type).length;
+  await completeProfile(A, 'Arun');
   await completeProfile(B, 'Bala');
   await completeProfile(C, 'Chitra');
   await completeProfile(D, 'Deepa');
@@ -710,7 +701,7 @@ test('account deletion: activity cancelled, data erased, sessions and files gone
   const A = await signIn(num);
   const B = await signIn();
   const ta = A.access_token;
-  const prof = { full_name: 'Delete Me', age: 30, sports_experience: [{ sport: 'badminton', level: 'intermediate', years: '1-3' }] };
+  const prof = { full_name: 'Delete Me', age: 30, sports_experience: [{ sport: 'badminton', level: 'intermediate', years: '1-3' }], photo_url: `https://cdn.example.test/avatars/${A.user.id}/p.jpg` };
   assert.equal((await q(ta, { table: 'profiles', action: 'update', values: prof, filters: [{ column: 'id', op: 'eq', value: A.user.id }] })).status, 200);
   await completeProfile(B, 'Opponent');
 
@@ -1152,4 +1143,176 @@ test('disputes go to admin review (max 16 Elo), Super Admin Elo adjust, players 
   assert.equal(all.status, 200, all.text);
   assert.equal((await c.db.query('SELECT count(*)::int AS n FROM public.notifications WHERE user_id = $1', [A.user.id])).rows[0].n, 0);
   await c.db.query('DELETE FROM public.admin_users WHERE email = $1', [email]);
+});
+
+// ---- Migration 030: rules the database enforces itself ----
+
+/** An admin of the given role, signed in with a password; returns the access token */
+async function adminToken(role) {
+  const email = `admin-${rnd()}@test.apex`;
+  const { id } = await c.auth.upsertPasswordUser(email, 'correct horse battery');
+  await c.db.query(`INSERT INTO public.admin_users (user_id, email, full_name, role_id) VALUES ($1, $2, 'Test Admin', $3)`, [id, email, role]);
+  const s = await api('/v1/auth/token', { method: 'POST', body: { grant_type: 'password', email, password: 'correct horse battery' } });
+  assert.equal(s.status, 200, s.text);
+  return s.json.access_token;
+}
+
+test('posting rules live in the database: complete profile, real sport, no past date, 5 open per sport', { skip }, async () => {
+  const P = await signIn();
+  const t = P.access_token;
+  const post = (values) => q(t, { table: 'posts', action: 'insert', select: 'id', values: { user_id: P.user.id, sport: 'tennis', skill_level: 'beginner', place: 'Rule Ct', scheduled_date: istDate(1), time_slot: 'morning', ...values } });
+
+  const early = await post({});
+  assert.equal(early.status, 400);
+  assert.match(early.json.error.message, /Complete your profile/);
+
+  await completeProfile(P, 'Rule Keeper');
+  const fake = await post({ sport: 'cricket' });
+  assert.equal(fake.status, 400);
+  assert.match(fake.json.error.message, /APEX sports/);
+  const past = await post({ scheduled_date: istDate(-1) });
+  assert.equal(past.status, 400);
+  assert.match(past.json.error.message, /today or a later date/);
+
+  const ids = [];
+  for (let i = 0; i < 5; i++) {
+    const r = await post({});
+    assert.equal(r.status, 200, r.text);
+    ids.push(r.json.data[0].id);
+  }
+  const sixth = await post({});
+  assert.equal(sixth.status, 400);
+  assert.match(sixth.json.error.message, /at most 5 open games/);
+  assert.equal((await post({ sport: 'badminton' })).status, 200, 'the limit is per sport');
+
+  // Cancelling one frees a slot; reopening it while 5 are open again is refused
+  assert.equal((await q(t, { table: 'posts', action: 'update', values: { status: 'cancelled' }, filters: [{ column: 'id', op: 'eq', value: ids[0] }] })).status, 200);
+  assert.equal((await post({})).status, 200);
+  const reopen = await q(t, { table: 'posts', action: 'update', values: { status: 'open' }, filters: [{ column: 'id', op: 'eq', value: ids[0] }] });
+  assert.equal(reopen.status, 400);
+
+  // Moving a game into the past is refused too
+  const back = await q(t, { table: 'posts', action: 'update', values: { scheduled_date: istDate(-2) }, filters: [{ column: 'id', op: 'eq', value: ids[1] }] });
+  assert.equal(back.status, 400);
+});
+
+test('bans are complete: sessions revoked, sign-in, chat and results blocked; reactivation lifts it', { skip }, async () => {
+  const num = phone();
+  const A = await signIn(num);
+  const B = await signIn();
+  await completeProfile(A, 'Banned Soon');
+  await completeProfile(B, 'Opponent');
+  const admin = await adminToken('super_admin');
+
+  const openPost = (await q(A.access_token, { table: 'posts', action: 'insert', select: 'id', values: { user_id: A.user.id, sport: 'badminton', skill_level: 'intermediate', place: 'Ban Ct', scheduled_date: istDate(1), time_slot: 'evening' } })).json.data[0].id;
+  const match = (await c.db.query(`INSERT INTO public.matches (player1_id, player2_id, sport, scheduled_date, time_slot) VALUES ($1, $2, 'badminton', $3, 'evening') RETURNING id`, [A.user.id, B.user.id, istDate()])).rows[0].id;
+  const say = (who, text) => q(who.access_token, { table: 'messages', action: 'insert', values: { match_id: match, sender_id: who.user.id, content: text } });
+  assert.equal((await say(A, 'see you there')).status, 200);
+
+  const ban = await rpc(admin, 'admin_set_player_status', { p_user_id: A.user.id, p_status: 'banned', p_reason: 'Repeated abuse in chat' });
+  assert.equal(ban.status, 200, ban.text);
+
+  const u = (await c.db.query('SELECT banned_until FROM auth.users WHERE id = $1', [A.user.id])).rows[0];
+  assert.ok(u.banned_until && new Date(u.banned_until).getUTCFullYear() >= 2999, 'auth user banned');
+  assert.equal((await c.db.query('SELECT count(*)::int AS n FROM apex_auth.sessions WHERE user_id = $1 AND revoked_at IS NULL', [A.user.id])).rows[0].n, 0, 'sessions revoked');
+  assert.equal((await api('/v1/auth/token', { method: 'POST', body: { grant_type: 'refresh_token', refresh_token: A.refresh_token } })).status >= 400, true, 'refresh refused');
+  assert.equal((await c.db.query('SELECT status FROM public.posts WHERE id = $1', [openPost])).rows[0].status, 'cancelled', 'open games cancelled');
+
+  // Until the short-lived access token expires, the database itself refuses chat and results
+  const chat = await say(A, 'still here');
+  assert.ok(chat.status >= 400, `${chat.status} ${chat.text}`);
+  const report = await rpc(A.access_token, 'rpc_report_match_result', { p_match_id: match, p_winner_id: A.user.id });
+  assert.ok(report.status >= 400, report.text);
+  assert.equal((await say(B, 'hello?')).status, 200, 'the other player is unaffected');
+
+  // Sign-in with the same number is refused
+  assert.equal((await api('/v1/auth/otp', { method: 'POST', body: { phone: num } })).status < 500, true);
+  const code = c.sms.outbox.at(-1)?.code;
+  const again = await api('/v1/auth/verify', { method: 'POST', body: { phone: num, token: code } });
+  assert.notEqual(again.status, 200, 'banned number cannot sign in');
+
+  // Reactivation lifts the ban
+  assert.equal((await rpc(admin, 'admin_set_player_status', { p_user_id: A.user.id, p_status: 'active', p_reason: 'Appeal accepted' })).status, 200);
+  assert.equal((await c.db.query('SELECT banned_until FROM auth.users WHERE id = $1', [A.user.id])).rows[0].banned_until, null);
+  const back = await signIn(num);
+  assert.equal(back.user.id, A.user.id);
+  assert.equal((await say(back, 'I am back')).status, 200);
+});
+
+test('public_profiles: guests see only active players with open games; players see everyone', { skip }, async () => {
+  const P = await signIn();
+  const Q = await signIn();
+  await completeProfile(P, 'Visible Poster');
+  await completeProfile(Q, 'Quiet Player');
+  assert.equal((await q(P.access_token, { table: 'posts', action: 'insert', values: { user_id: P.user.id, sport: 'snooker', skill_level: 'beginner', place: 'Cue Hall', scheduled_date: istDate(2), time_slot: 'evening' } })).status, 200);
+
+  const seen = async (token, id) => (await q(token, { table: 'public_profiles', select: 'id', filters: [{ column: 'id', op: 'eq', value: id }] })).json.data.length;
+  assert.equal(await seen(null, P.user.id), 1, 'guest sees a poster with an open game');
+  assert.equal(await seen(null, Q.user.id), 0, 'guest cannot list other players');
+  assert.equal(await seen(P.access_token, Q.user.id), 1, 'signed-in players still see profiles');
+
+  // The guest feed embed keeps working
+  const feed = await q(null, { table: 'posts', select: 'id, poster:public_profiles!posts_user_id_fkey(full_name)', filters: [{ column: 'user_id', op: 'eq', value: P.user.id }] });
+  assert.equal(feed.status, 200, feed.text);
+  assert.equal(feed.json.data[0].poster.full_name, 'Visible Poster');
+
+  // A suspended poster disappears from the guest view (and their game is cancelled)
+  await c.db.query("UPDATE public.profiles SET account_status = 'suspended' WHERE id = $1", [P.user.id]);
+  assert.equal(await seen(null, P.user.id), 0);
+});
+
+test('profile lock (028) holds for players; admin_correct_player_profile is the audited way out', { skip }, async () => {
+  const P = await signIn();
+  await completeProfile(P, 'Mistyped Nmae');
+  const self = await q(P.access_token, { table: 'profiles', action: 'update', values: { full_name: 'Fixed Name' }, filters: [{ column: 'id', op: 'eq', value: P.user.id }] });
+  assert.equal(self.status, 400);
+  assert.match(self.json.error.message, /name is locked/);
+  const dropSport = await q(P.access_token, { table: 'profiles', action: 'update', values: { sports_experience: [] }, filters: [{ column: 'id', op: 'eq', value: P.user.id }] });
+  assert.equal(dropSport.status, 400);
+
+  const args = { p_user_id: P.user.id, p_full_name: 'Mistyped Name', p_age: 26, p_reason: 'Player asked to fix a typo' };
+  assert.equal((await rpc(P.access_token, 'admin_correct_player_profile', args)).status, 403, 'players cannot call it');
+  const admin = await adminToken('moderator');
+  assert.equal((await rpc(admin, 'admin_correct_player_profile', { ...args, p_reason: 'x' })).status, 400, 'reason required');
+  assert.equal((await rpc(admin, 'admin_correct_player_profile', { ...args, p_age: 12 })).status, 400, 'age bounds');
+  const ok = await rpc(admin, 'admin_correct_player_profile', args);
+  assert.equal(ok.status, 200, ok.text);
+
+  const row = (await c.db.query('SELECT full_name, age FROM public.profiles WHERE id = $1', [P.user.id])).rows[0];
+  assert.deepEqual(row, { full_name: 'Mistyped Name', age: 26 });
+  const log = (await c.db.query("SELECT reason, before_data, after_data FROM public.admin_audit_logs WHERE action = 'player.correct_profile' AND entity_id = $1", [P.user.id])).rows;
+  assert.equal(log.length, 1, 'audited');
+  assert.equal(log[0].before_data.full_name, 'Mistyped Nmae');
+  assert.equal(log[0].after_data.full_name, 'Mistyped Name');
+});
+
+test('leaderboard leaves out deleted and restricted players; tournaments need a real sport', { skip }, async () => {
+  const A = await signIn();
+  const B = await signIn();
+  const C = await signIn();
+  await completeProfile(A, 'Board One');
+  await completeProfile(B, 'Board Two');
+  await completeProfile(C, 'Board Three');
+  const sport = 'pickleball';
+  const play = (w, l) => c.db.query(
+    `INSERT INTO public.matches (player1_id, player2_id, sport, status, result_status, reported_winner_id, completed_at)
+     VALUES ($1, $2, $3, 'completed', 'confirmed', $1, NOW())`, [w, l, sport]);
+  await play(A.user.id, B.user.id);
+  await play(C.user.id, A.user.id);
+
+  const board = async () => (await rpc(A.access_token, 'rpc_weekly_leaderboard', { p_sport: sport })).json.data.map((r) => r.user_id);
+  let ids = await board();
+  for (const p of [A, B, C]) assert.ok(ids.includes(p.user.id));
+
+  await c.db.query('UPDATE public.profiles SET deleted_at = NOW() WHERE id = $1', [B.user.id]);
+  await c.db.query("UPDATE public.profiles SET account_status = 'suspended' WHERE id = $1", [C.user.id]);
+  ids = await board();
+  assert.ok(ids.includes(A.user.id));
+  assert.ok(!ids.includes(B.user.id), 'deleted player hidden');
+  assert.ok(!ids.includes(C.user.id), 'restricted player hidden');
+
+  const bad = await rpc(A.access_token, 'rpc_set_tournament_entry', { p_sport: 'cricket', p_joining: true });
+  assert.equal(bad.status, 400);
+  assert.equal((await rpc(A.access_token, 'rpc_set_tournament_entry', { p_sport: sport, p_joining: true })).status, 200);
+  assert.equal((await rpc(C.access_token, 'rpc_set_tournament_entry', { p_sport: sport, p_joining: true })).status, 400, 'restricted players cannot enter');
 });
