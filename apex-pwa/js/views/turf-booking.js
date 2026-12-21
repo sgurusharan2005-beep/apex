@@ -45,6 +45,8 @@ import {
   formatHourPoint,
   matchesVenuePlace
 } from '../services/turfs.js';
+import { turfArt } from '../turf-art.js';
+import { PRICE_BANDS, priceFor } from '../price-bands.js';
 import { refreshBadges } from './notifications-panel.js';
 
 let activeFilter = 'all';
@@ -94,6 +96,7 @@ function renderTurfCard(turf, { openPostCount = 0, myBookingCount = 0 } = {}) {
       <div class="turf-area">${icons.pin}<span>${esc(turf.area)} · ${esc(turf.surface)}</span></div>
       <div class="turf-hours">${icons.clock}<span>${esc(formatHourPoint(openHr))} – ${esc(formatHourPoint(closeHr))} · Pay at venue</span></div>
 
+      ${photos.length ? '' : `<div class="turf-card-art">${turfArt(turf.sports[0])}<span class="turf-art-note">Illustration</span></div>`}
       ${photos.length ? `
         <div class="turf-card-photo-row" aria-label="${esc(turf.name)} photos">
           ${photos.slice(0, 4).map((url, idx) => `<img src="${esc(url)}" alt="${esc(turf.name)} photo ${idx + 1}" class="turf-card-photo-thumb" loading="lazy" />`).join('')}
@@ -134,6 +137,7 @@ export function renderTurfDetailContent(turf, { previewMode = false } = {}) {
   return `
     <!-- Venue Overview Card -->
     <div class="card partner-hero-card">
+      ${photos.length ? '' : `<div class="turf-card-art turf-hero-art">${turfArt(turf.sports[0])}<span class="turf-art-note">Illustration · venue photos not added yet</span></div>`}
       ${photos.length ? `
         <div class="turf-photos-strip" aria-label="${esc(turf.name)} photos">
           ${photos.map((url, idx) => `<div class="turf-photo-card"><img src="${esc(url)}" alt="${esc(turf.name)} photo ${idx + 1}" /></div>`).join('')}
@@ -301,6 +305,19 @@ export async function renderTurfSection(mount) {
 }
 
 let pageArea = 'all';
+let pagePrice = 'all';
+
+// Tap a venue photo to see it full size
+document.addEventListener('click', (e) => {
+  const img = e.target.closest?.('.turf-photo-card img, .turf-card-photo-thumb');
+  if (!img) return;
+  const viewer = document.createElement('dialog');
+  viewer.className = 'photo-viewer';
+  viewer.innerHTML = `<img src="${esc(img.getAttribute('src'))}" alt="${esc(img.alt)}"><form method="dialog"><button class="btn-pill btn-sm">Close</button></form>`;
+  viewer.addEventListener('close', () => viewer.remove());
+  document.body.appendChild(viewer);
+  viewer.showModal();
+});
 
 /**
  * Dedicated page (#/turfs or #/partners): every partner venue with sport + area filters
@@ -324,7 +341,7 @@ export async function renderTurfsPage(container) {
     const meta = getTurfsMeta();
     const sports = getAllSports();
     const areas = getTurfAreas();
-    const turfs = getTurfs({ sport: activeFilter, area: pageArea });
+    const turfs = getTurfs({ sport: activeFilter, area: pageArea, price: pagePrice });
     const { upcoming } = await getMyBookings();
 
     // Count open posts per turf for live activity pills
@@ -363,6 +380,13 @@ export async function renderTurfsPage(container) {
           `).join('')}
         </div>
 
+        <div class="filter-chips-row turf-filters turf-area-filters" role="tablist" aria-label="Filter by price per hour">
+          <button class="filter-chip ${pagePrice === 'all' ? 'active' : ''}" data-price-filter="all" type="button">Any price</button>
+          ${PRICE_BANDS.map((b) => `
+            <button class="filter-chip ${pagePrice === b.id ? 'active' : ''}" data-price-filter="${b.id}" type="button">${b.label}</button>
+          `).join('')}
+        </div>
+
         <div class="turf-results-count text-muted">
           ${turfs.length} ${turfs.length === 1 ? 'venue' : 'venues'} · Tap a venue name or <strong>Details</strong> for slots &amp; live games
           ${meta.stale ? `<span class="stale-notice-pill" style="margin-left: 8px;">Updated earlier</span>` : ''}
@@ -373,12 +397,12 @@ export async function renderTurfsPage(container) {
             ${turfs.map((t) => {
               const postCount = openPosts.filter((p) => t.sports.includes(p.sport) && matchesVenuePlace(p.place, t)).length;
               const bookCount = upcoming.filter((b) => b.turf_id === t.id).length;
-              return renderTurfCard(t, { openPostCount: postCount, myBookingCount: bookCount });
+              return renderTurfCard({ ...t, pricePerHour: priceFor(t, activeFilter) }, { openPostCount: postCount, myBookingCount: bookCount });
             }).join('')}
           </div>
         ` : renderEmptyState({
           title: 'No partner venues match these filters',
-          message: 'Try clearing the sport or area filter to see all available partner courts.',
+          message: 'Try clearing the sport, area or price filter to see all available partner courts.',
           actionLabel: 'Reset filters',
           actionId: 'btn-reset-turf-filters',
           icon: icons.pin
@@ -415,9 +439,16 @@ export async function renderTurfsPage(container) {
         renderTurfsPage(container);
       });
     });
+    container.querySelectorAll('[data-price-filter]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        pagePrice = chip.getAttribute('data-price-filter');
+        renderTurfsPage(container);
+      });
+    });
     container.querySelector('#btn-reset-turf-filters')?.addEventListener('click', () => {
       activeFilter = 'all';
       pageArea = 'all';
+      pagePrice = 'all';
       renderTurfsPage(container);
     });
     container.querySelectorAll('.btn-book-turf').forEach((btn) => {

@@ -7,6 +7,7 @@
  */
 
 import { config, isBackendConfigured } from './config.js';
+import { lockViolation } from './profile-locks.js';
 import { getApiClient, getSupabase, ensureSessionReady, queryWithRetry, mutateWithTimeout, resetSessionReady, clearMemoryCache, setWriteGuard } from './db.js';
 import { getAllSports } from './sports.js';
 import { BackendAuthAdapter } from './auth/backend-adapter.js';
@@ -418,6 +419,8 @@ export async function saveProfileStep(updates) {
   delete updates.matches_played;
 
   const current = (await getCurrentProfile()) || {};
+  const locked = lockViolation(current, updates);
+  if (locked) throw new Error(locked);
   const merged = {
     ...current,
     ...updates,
@@ -430,15 +433,12 @@ export async function saveProfileStep(updates) {
     const seeded = seedRatingsFromExperience(updates.sports_experience);
     const prevExpList = Array.isArray(current.sports_experience) ? current.sports_experience : [];
     const prevRatings = current.sports_ratings || {};
-    const prevSeeded = seedRatingsFromExperience(prevExpList);
     for (const entry of updates.sports_experience) {
       const sp = entry?.sport;
       if (!sp) continue;
       const prevEntry = prevExpList.find((e) => e.sport === sp);
       const existingRating = Number(prevRatings[sp]);
-      const unchanged = prevEntry && prevEntry.level === entry.level && prevEntry.years === entry.years;
-      const hasEarnedDelta = Number.isFinite(existingRating) && existingRating !== Number(prevSeeded[sp]);
-      if (Number.isFinite(existingRating) && (unchanged || hasEarnedDelta)) {
+      if (prevEntry && Number.isFinite(existingRating)) {
         seeded[sp] = existingRating;
       }
     }

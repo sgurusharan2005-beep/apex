@@ -26,6 +26,9 @@ import { showNotificationsPanel, refreshBadges } from './views/notifications-pan
 import { checkAndShowMatchCelebration, celebrateMatch } from './views/match-celebration.js';
 import { onAuthStateChange } from './auth.js';
 import { maybeAskForResult } from './views/result-prompt.js';
+import { initPresence } from './services/presence.js';
+import { LOCAL_PRESENCE_KEY } from './presence-core.js';
+import { renderCompeteView } from './views/compete.js';
 
 // DOM Elements
 const $appContent = document.getElementById('app-content');
@@ -82,6 +85,8 @@ function handleRoute() {
       renderTurfsPage(container);
     } else if ((baseRoute === 'turf' || baseRoute === 'partner') && segments[1]) {
       renderTurfDetailPage(container, segments[1]);
+    } else if (baseRoute === 'compete') {
+      renderCompeteView(container);
     } else if (baseRoute === 'recent-posts') {
       renderHomeView(container).then(() => {
         setTimeout(() => {
@@ -103,7 +108,7 @@ function handleRoute() {
   const navTabs = document.querySelectorAll('.nav-tab');
   navTabs.forEach((tab) => {
     const tabRoute = tab.getAttribute('data-route');
-    const isHomeContext = (tabRoute === '' && (baseRoute === '' || baseRoute === 'sport' || baseRoute === 'post-game' || baseRoute === 'recent-posts' || baseRoute === 'turfs' || baseRoute === 'turf' || baseRoute === 'partner' || baseRoute === 'partners'));
+    const isHomeContext = (tabRoute === '' && (baseRoute === '' || baseRoute === 'sport' || baseRoute === 'post-game' || baseRoute === 'recent-posts' || baseRoute === 'turfs' || baseRoute === 'turf' || baseRoute === 'partner' || baseRoute === 'partners' || baseRoute === 'compete'));
     const isChatContext = ((tabRoute === 'chat' || tabRoute === 'messages') && (baseRoute === 'chat' || baseRoute === 'messages'));
     const isExactMatch = (tabRoute !== '' && tabRoute === baseRoute);
     const isActive = isHomeContext || isChatContext || isExactMatch;
@@ -155,6 +160,8 @@ function initCrossTabSync() {
 
   window.addEventListener('storage', (e) => {
     if (!e.key || !e.key.startsWith('apex_')) return;
+    // The "Active now" heartbeat changes every 10s; it repaints its own dots and must not redraw the page
+    if (e.key === LOCAL_PRESENCE_KEY) return;
     // Live (Supabase) mode: the server is the source of truth and Realtime
     // keeps each tab current. The apex_* keys are only local caches here, and
     // re-rendering whenever another tab rewrites them made two open tabs
@@ -455,6 +462,7 @@ async function initApp() {
   });
 
   initCrossTabSync();
+  initPresence();
 
   // Admin decisions reach an open app: realtime account notices (live mode),
   // and a re-check whenever the player comes back to the tab.

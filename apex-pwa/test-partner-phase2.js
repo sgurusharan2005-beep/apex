@@ -147,6 +147,9 @@ async function run() {
       'Phase 2 venue management & booking RPCs defined with SECURITY DEFINER guards'
     );
 
+    // Demo mode lists every venue in the catalogue (built-in and sample); the tests add or pause one
+    const BASE_VENUES = (fs.readFileSync(path.join(__dirname, 'js', 'turf-catalog.js'), 'utf8').match(/id: 'turf-/g) || []).length;
+
     console.log('\n▶ 2. Partner Approves Venue -> Live in Player App & Player Books Sport-Specific Rate');
     const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, serviceWorkers: 'block' });
     const partnerPage = await ctx.newPage();
@@ -160,7 +163,7 @@ async function run() {
     const turfsText = await playerPage.textContent('#turfs-page');
     const turfCardCount = await playerPage.$$eval('#turfs-page .turf-card', (els) => els.length);
     const hasUploadedThumb = await playerPage.isVisible('.turf-card[data-turf-id^="turf-p-"] .turf-card-photo-thumb');
-    check(turfCardCount === 9 && turfsText.includes('Ace Velocity Club') && hasUploadedThumb, `Approved partner venue appears live in player app (${turfCardCount} venues) with uploaded photo`);
+    check(turfCardCount === BASE_VENUES + 1 && turfsText.includes('Ace Velocity Club') && hasUploadedThumb, `Approved partner venue appears live in player app (${turfCardCount} venues) with uploaded photo`);
 
     // Open partner venue detail page in player app
     const partnerTurfId = await playerPage.getAttribute('.turf-card[data-turf-id^="turf-p-"]', 'data-turf-id');
@@ -260,13 +263,13 @@ async function run() {
     await playerPage.waitForSelector('#turfs-page .turf-card', { timeout: 6000 });
     const pausedCount = await playerPage.$$eval('#turfs-page .turf-card', (els) => els.length);
     const pausedHasArena = (await playerPage.textContent('#turfs-page')).includes('Ace Velocity Arena');
-    check(pausedCount === 8 && !pausedHasArena, `Paused venue is immediately hidden from Player App (${pausedCount} active venues)`);
+    check(pausedCount === BASE_VENUES && !pausedHasArena, `Paused venue is immediately hidden from Player App (${pausedCount} active venues)`);
 
     await partnerPage.click('#btn-toggle-venue-active');
     await partnerPage.waitForFunction(() => !document.querySelector('#partner-visibility-card.paused'), null, { timeout: 6000 });
-    await playerPage.waitForFunction(() => document.querySelectorAll('#turfs-page .turf-card').length === 9, null, { timeout: 6000 });
+    await playerPage.waitForFunction((n) => document.querySelectorAll('#turfs-page .turf-card').length === n, BASE_VENUES + 1, { timeout: 6000 });
     const resumedCount = await playerPage.$$eval('#turfs-page .turf-card', (els) => els.length);
-    check(resumedCount === 9, `Resuming venue restores it live in Player App (${resumedCount} active venues)`);
+    check(resumedCount === BASE_VENUES + 1, `Resuming venue restores it live in Player App (${resumedCount} active venues)`);
 
     console.log('\n▶ 4. Second Partner Isolation & Slow Network Check');
     const ctx2 = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });

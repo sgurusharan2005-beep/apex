@@ -102,9 +102,10 @@ export const icons = {
   // 2px Outline Line-Art Icons for Sports
   badminton: `
     <svg class="icon-2px" viewBox="0 0 24 24">
-      <path d="M12 3a4 4 0 0 0-4 4c0 2 1.5 3.5 3 4l-5 9 1 1 9-5c.5 1.5 2 3 4 3a4 4 0 0 0 4-4c0-2.2-2.5-5.5-7-8"/>
-      <line x1="8" y1="7" x2="16" y2="7"/>
-      <line x1="12" y1="3" x2="12" y2="11"/>
+      <path d="M9 15 4 6c2-2 4 0 4 0s1-3 4-3 4 3 4 3 2-2 4 0l-5 9"/>
+      <path d="m8 6 3 9"/>
+      <path d="m16 6-3 9"/>
+      <path d="M8.5 15h7v2a3.5 3.5 0 0 1-7 0z"/>
     </svg>`,
 
   tennis: `

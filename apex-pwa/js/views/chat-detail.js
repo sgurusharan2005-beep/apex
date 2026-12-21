@@ -17,6 +17,8 @@ import { getCurrentUser } from '../auth.js';
 import { TIME_SLOTS } from '../sports.js';
 import { getMatches, agreeVenueAndTime, reportMatchResult, confirmMatchResult, disputeMatchResult } from '../services/matches.js';
 import { getMatchMessages, sendChatMessage, subscribeToMatchMessages, markMatchMessagesRead, newMessageId } from '../services/chat.js';
+import { groupPosition } from '../chat-grouping.js';
+import { withPresenceDot, paintPresence } from '../services/presence.js';
 import { createMessageStore, MESSAGE_STATUS } from '../services/chat-store.js';
 import { renderSafetyBanner, reportUser, blockUser, unmatch } from '../services/safety.js';
 import { showToast } from '../services/notifications.js';
@@ -74,14 +76,16 @@ export async function renderChatDetailView(container, matchId) {
           <a href="#/chat" class="btn-pill btn-outline btn-sm" style="padding: 6px 10px;" aria-label="Back to chats">
             ${icons.chevronLeft}
           </a>
-          ${renderAvatar({ name: opponentName, photoUrl: match.opponent_photo, size: 40 })}
+          ${match.status === 'active'
+            ? withPresenceDot(renderAvatar({ name: opponentName, photoUrl: match.opponent_photo, size: 40 }), match.opponent_id)
+            : renderAvatar({ name: opponentName, photoUrl: match.opponent_photo, size: 40 })}
           <div style="min-width: 0;">
             <div style="display: flex; align-items: center; gap: 6px;">
               <strong class="truncate" style="font-size: 0.95rem;">${esc(opponentName)}</strong>
               ${match.status === 'completed' ? renderCheckMark(16) : ''}
             </div>
             <div style="font-size: 0.72rem; color: var(--muted); text-transform: uppercase;">
-              ${esc(sportName)} · Rating ${esc(match.opponent_rating)}
+              ${esc(sportName)} · Rating ${esc(match.opponent_rating)}${match.status === 'active' ? `<span class="presence-label" data-presence-user="${esc(match.opponent_id)}"> · Active now</span>` : ''}
             </div>
           </div>
         </div>
@@ -454,6 +458,9 @@ export async function renderChatDetailView(container, matchId) {
     composerMount.innerHTML = readOnly
       ? `<div class="chat-readonly-note">Chat archived · this match is ${esc(match.status)}.</div>`
       : `
+        <div class="chat-quick-replies" aria-label="Quick messages">
+          ${QUICK_REPLIES.map((t) => `<button type="button" class="filter-chip" data-quick="${esc(t)}">${esc(t)}</button>`).join('')}
+        </div>
         <form class="chat-input-bar" id="chat-input-form">
           <textarea id="chat-message-input" class="chat-input-field chat-input-textarea" rows="1" placeholder="Message ${esc(opponentName)}..." maxlength="2000" autocomplete="off" enterkeyhint="send" aria-label="Type a message. Enter sends, Shift+Enter adds a new line"></textarea>
           <button type="submit" class="chat-send-btn" aria-label="Send message">
@@ -470,6 +477,14 @@ export async function renderChatDetailView(container, matchId) {
       input.style.height = `${Math.min(input.scrollHeight, 140)}px`;
     };
     input?.addEventListener('input', autosize);
+    // A quick message fills the box; the player still presses send
+    composerMount.querySelectorAll('[data-quick]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        input.value = chip.getAttribute('data-quick');
+        input.focus();
+        input.dispatchEvent(new Event('input'));
+      });
+    });
     // Enter sends; Shift+Enter is a new line; Enter that only confirms an IME
     // word (Tamil / Hindi keyboards) does nothing
     input?.addEventListener('keydown', (e) => {
@@ -601,23 +616,26 @@ export async function renderChatDetailView(container, matchId) {
   renderPlan();
   renderResult();
   renderComposer();
+  paintPresence();
   loadHistory();
 }
+
+const QUICK_REPLIES = ['What time works?', 'Which court?', 'On my way', 'Running 10 min late'];
 
 function renderMessagesWithDays(msgs, currentUserId) {
   let lastDay = '';
   return msgs
-    .map((m) => {
+    .map((m, i) => {
       const d = new Date(m.created_at);
       const day = localDateStr(d);
       const divider = day !== lastDay ? `<div class="chat-day-divider"><span>${esc(formatDateLabel(day))}</span></div>` : '';
       lastDay = day;
-      return divider + renderMessageBubble(m, currentUserId);
+      return divider + renderMessageBubble(m, currentUserId, groupPosition(msgs, i));
     })
     .join('');
 }
 
-function renderMessageBubble(msg, currentUserId) {
+function renderMessageBubble(msg, currentUserId, { first = true, last = true } = {}) {
   const isMine = msg.sender_id === currentUserId;
   const time = new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const status = msg._status || MESSAGE_STATUS.SENT;
@@ -627,10 +645,10 @@ function renderMessageBubble(msg, currentUserId) {
     meta = `<button type="button" class="msg-retry" data-retry-id="${esc(msg.id)}" title="${esc(msg._error || '')}">Not sent · Tap to retry</button>`;
   }
   return `
-    <div class="message-row ${isMine ? 'mine' : 'theirs'} ${status !== MESSAGE_STATUS.SENT ? `is-${status}` : ''}" data-msg-id="${esc(msg.id || '')}">
+    <div class="message-row ${isMine ? 'mine' : 'theirs'} ${status !== MESSAGE_STATUS.SENT ? `is-${status}` : ''}${first ? '' : ' grouped'}${last ? '' : ' has-next'}" data-msg-id="${esc(msg.id || '')}">
       <div class="message-bubble ${isMine ? 'mine' : 'theirs'}">
         <p class="message-text">${esc(msg.content)}</p>
-        <span class="message-time">${meta}</span>
+        ${last ? `<span class="message-time">${meta}</span>` : ''}
       </div>
     </div>
   `;

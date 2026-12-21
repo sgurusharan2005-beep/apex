@@ -12,6 +12,7 @@
  */
 
 import { getAllSports } from '../sports.js';
+import { competeAvailable } from '../services/compete.js';
 import { icons } from '../icons.js';
 import { esc, partnerPortalUrl, renderAvatar, renderEmptyState, renderErrorState, formatDateLabel, formatSlotLabel } from '../components.js';
 import { getCurrentUser, isDemoMode } from '../auth.js';
@@ -120,6 +121,11 @@ export async function renderHomeView(container) {
       </div>
     </div>
 
+    <!-- Shown only when these features are available -->
+    <nav class="more-play" id="more-play" aria-label="More ways to play">
+      <a class="card" href="#/compete" data-feature="compete" hidden><strong>Compete</strong><span>Weekend tournament and weekly leaderboard</span></a>
+    </nav>
+
     <!-- Recent Posts Section (Horizontal Snap Scrolling) -->
     <section class="recent-posts-section" id="recent-posts-section">
       <div class="section-header" style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px;">
@@ -186,6 +192,12 @@ export async function renderHomeView(container) {
       </div>
     </section>
   `;
+
+  // Reveal the links without holding up the rest of the page
+  competeAvailable().then((ok) => {
+    const link = container.querySelector('[data-feature="compete"]');
+    if (link) link.hidden = !ok;
+  });
 
 
   // Size the 6 sport tiles so they all fit on the first screen

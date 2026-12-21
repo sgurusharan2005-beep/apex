@@ -5072,3 +5072,41 @@ body:has(.modal-dialog.visible) .demo-mode-pill { display: none; }
 .notif-row .notif-item > svg:last-child { margin-right: 2px; }
 
 .link-btn.notif-clear-all { color: var(--error); }
+
+/* "Active now" presence */
+.presence-wrap { position: relative; display: inline-flex; flex-shrink: 0; }
+.presence-dot {
+  display: none; position: absolute; right: 0; bottom: 0;
+  width: 12px; height: 12px; border-radius: 50%;
+  background: #22c55e; border: 2px solid var(--surface, #fff);
+}
+.presence-wrap.is-active .presence-dot { display: block; }
+.presence-label { display: none; }
+.presence-label.is-active { display: inline; }
+
+/* Venue artwork and photo viewer */
+.turf-card-art { position: relative; height: 96px; margin: 8px 0; border-radius: var(--radius-sm, 10px); overflow: hidden; }
+.turf-hero-art { height: 150px; }
+.turf-art { display: block; width: 100%; height: 100%; }
+.turf-art-note { position: absolute; right: 6px; bottom: 6px; font-size: 0.65rem; padding: 2px 6px; border-radius: 99px; background: rgba(0,0,0,0.65); color: #fff; }
+.turf-card-photo-thumb, .turf-photo-card img { cursor: zoom-in; }
+.photo-viewer { border: 0; border-radius: 12px; padding: 10px; max-width: 94vw; text-align: center; }
+.photo-viewer img { display: block; max-width: 100%; max-height: 80vh; margin-bottom: 8px; }
+.photo-viewer::backdrop { background: rgba(0,0,0,0.75); }
+
+/* Chat: grouped bubbles and quick messages */
+.message-row.grouped { margin-top: -7px; }
+.message-row.grouped.theirs .message-bubble { border-top-left-radius: 6px; }
+.message-row.grouped.mine .message-bubble { border-top-right-radius: 6px; }
+.message-row.has-next .message-bubble { border-bottom-left-radius: 6px; border-bottom-right-radius: 6px; }
+.chat-quick-replies { display: flex; gap: 6px; overflow-x: auto; padding: 4px 0 8px; scrollbar-width: none; }
+.chat-quick-replies .filter-chip { flex-shrink: 0; font-size: 0.75rem; }
+
+/* Compete */
+.more-play { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin: 16px 0; }
+.more-play a { display: flex; flex-direction: column; gap: 4px; text-decoration: none; color: var(--text); }
+.more-play a[hidden] { display: none; }
+.more-play span { font-size: 0.8rem; color: var(--muted); }
+.rank-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; margin-top: 8px; }
+.rank-table th, .rank-table td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--outline-subtle); }
+.rank-table tr.me { font-weight: 700; }

@@ -94,3 +94,14 @@ export const TURFS = [
     amenities: ['Parking', 'Shuttle sales']
   }
 ];
+
+/**
+ * Sample venues in more areas. Demo mode only: they are not in the live
+ * database, so the player app never shows them in cloud mode.
+ */
+export const MORE_TURFS = [
+  { id: 'turf-porur-rally', name: 'Rally Yard', area: 'Porur', address: '14 Mount Poonamallee Rd, Porur, Chennai', city: 'Chennai', pinCode: '600116', sports: ['badminton', 'tennis'], pricePerHour: 280, courts: 4, rating: 4.3, surface: 'Synthetic courts', amenities: ['Parking', 'Drinking water'] },
+  { id: 'turf-tambaram-baseline', name: 'Baseline Courts', area: 'Tambaram', address: '5 GST Road, West Tambaram, Chennai', city: 'Chennai', pinCode: '600045', sports: ['tennis', 'pickleball'], pricePerHour: 520, courts: 3, rating: 4.4, surface: 'Acrylic hard court', amenities: ['Floodlights', 'Parking'] },
+  { id: 'turf-mylapore-paddle', name: 'Mylapore Paddle Club', area: 'Mylapore', address: '22 Luz Church Rd, Mylapore, Chennai', city: 'Chennai', pinCode: '600004', sports: ['tabletennis', 'snooker'], pricePerHour: 220, courts: 6, rating: 4.2, surface: 'Indoor tables', amenities: ['AC', 'Cafe'] },
+  { id: 'turf-nungambakkam-lanes', name: 'Nungambakkam Lanes', area: 'Nungambakkam', address: '3 Khader Nawaz Khan Rd, Nungambakkam, Chennai', city: 'Chennai', pinCode: '600006', sports: ['bowling', 'snooker'], pricePerHour: 650, courts: 4, rating: 4.6, surface: '10-pin lanes', amenities: ['AC', 'Shoe rental', 'Cafe'] }
+];

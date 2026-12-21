@@ -33,6 +33,13 @@ jobs:
             echo "::error::backend/db/legacy-supabase/migrations is retired (expected 18 files, found $n). Add a numbered file in backend/db/migrations instead."
             exit 1
           fi
+      - name: No SQL files outside backend/db/migrations
+        run: |
+          stray=$(git ls-files '*.sql' | grep -vE '^backend/db/(migrations|legacy-supabase)/' || true)
+          if [ -n "$stray" ]; then
+            echo "::error::SQL outside backend/db/migrations (move it into the next numbered migration): $stray"
+            exit 1
+          fi
       - name: Migration files are numbered and unique
         run: |
           dupes=$(ls backend/db/migrations | grep -oE '^[0-9]{3}' | sort | uniq -d)

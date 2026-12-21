@@ -10,6 +10,7 @@
  */
 
 import { icons } from '../icons.js';
+import { isProfileLocked } from '../profile-locks.js';
 import { esc, renderCheckMark, renderProgressRing } from '../components.js';
 import { getAllSports } from '../sports.js';
 import {
@@ -173,10 +174,12 @@ function renderStepName(stepContainer, rootContainer) {
             minlength="2"
             placeholder="e.g. Arjun Reddy"
             value="${esc(userDraft.full_name || '')}"
+            ${isProfileLocked(userDraft) ? 'readonly aria-describedby="name-lock-note"' : ''}
             autocomplete="name"
             required
           />
           <span class="inline-error" id="name-error"></span>
+          ${isProfileLocked(userDraft) ? '<p class="text-muted" id="name-lock-note" style="font-size: 0.75rem;">Locked after setup so opponents always recognise you.</p>' : ''}
         </div>
 
         <button type="submit" class="btn-pill btn-block" style="margin-top: 20px;">
@@ -235,9 +238,11 @@ function renderStepAge(stepContainer, rootContainer) {
             max="120"
             placeholder="e.g. 24"
             value="${userDraft.age || ''}"
+            ${isProfileLocked(userDraft) ? 'readonly' : ''}
             required
           />
           <span class="inline-error" id="age-error"></span>
+          ${isProfileLocked(userDraft) ? '<p class="text-muted" style="font-size: 0.75rem;">Locked after setup.</p>' : ''}
         </div>
 
         <button type="submit" class="btn-pill btn-block" style="margin-top: 20px;">
@@ -288,6 +293,8 @@ function renderStepExperience(stepContainer, rootContainer) {
       years: item.years || '1-3'
     });
   });
+
+  const lockedSports = new Set(isProfileLocked(userDraft) ? existingExp.map((e) => e.sport) : []);
 
   // Arrived from "Add this sport": pre-select it
   if (focusedSport && !selectedMap.has(focusedSport)) {
@@ -380,6 +387,10 @@ function renderStepExperience(stepContainer, rootContainer) {
       row.addEventListener('click', () => {
         const parent = row.closest('.exp-sport-item');
         const sportId = parent.getAttribute('data-sport');
+        if (lockedSports.has(sportId)) {
+          errorEl.textContent = "You can't remove a sport after setup. You can still change your level.";
+          return;
+        }
         if (selectedMap.has(sportId)) {
           selectedMap.delete(sportId);
         } else {
