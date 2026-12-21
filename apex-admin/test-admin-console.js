@@ -437,7 +437,12 @@ async function confirmWithReason(page, reason = 'Automated admin test action', t
     await page.waitForSelector('.modal input[name=amount]');
     await page.waitForFunction(() => document.querySelectorAll('.modal').length === 1);
     const refundModal = page.locator('.modal').filter({ has: page.locator('input[name=amount]') });
+    // The dialog focuses its first field 30 ms after opening; filling before that can leave
+    // "600100" in the box (the old value was not cleared). Wait for the focus, then check the value.
+    await page.waitForFunction(() => document.activeElement?.name === 'amount');
     await refundModal.locator('input[name=amount]').fill('100');
+    if ((await refundModal.locator('input[name=amount]').inputValue()) !== '100') await refundModal.locator('input[name=amount]').fill('100');
+    check((await refundModal.locator('input[name=amount]').inputValue()) === '100', 'refund amount field holds exactly 100');
     await refundModal.locator('textarea[name=reason]').fill('Court lights failed for twenty minutes');
     // Submit and wait for the API's answer, not just for the dialog to go away
     const [refundRes] = await Promise.all([
