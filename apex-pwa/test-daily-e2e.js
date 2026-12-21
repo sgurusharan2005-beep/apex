@@ -263,6 +263,12 @@ async function runDailySuite() {
     // ------------------------------------------------------------------
     console.log('▶ 1. Guest Browsing & Responsive Layout');
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+    // The "you're matched" screen stays until closed (it's covered by tests/test-chat-reliability.js);
+    // close it whenever it pops up so it doesn't block the chat and result steps tested here
+    await context.addInitScript(() => {
+      new MutationObserver(() => document.getElementById('btn-close-celebration')?.click())
+        .observe(document, { childList: true, subtree: true });
+    });
     page1 = await context.newPage();
     attachErrorWatchers(page1, 'Player1');
 

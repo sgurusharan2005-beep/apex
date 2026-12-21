@@ -1,6 +1,6 @@
 /**
  * The admin console is a separate app, but a few modules must match the
- * player app exactly (Elo maths, sports list, turf catalog, Supabase client,
+ * player app exactly (Elo maths, sports list, APEX API client,
  * brand fonts). They are copied - never edited - into public/.
  *
  *   node sync-shared.js          copy from ../apex-pwa
@@ -19,8 +19,7 @@ const SHARED = {
   'js/services/elo.js': 'js/shared/elo.js',
   'js/sports.js': 'js/shared/sports.js',
   'js/icons.js': 'js/shared/icons.js', // imported by sports.js
-  'js/turf-catalog.js': 'js/shared/turf-catalog.js',
-  'js/vendor/supabase.js': 'js/vendor/supabase.js',
+  'js/api/apex-client.js': 'js/vendor/apex-client.js', // APEX API SDK (owned by the backend team)
   'fonts/space-grotesk-400.woff2': 'fonts/space-grotesk-400.woff2',
   'fonts/space-grotesk-600.woff2': 'fonts/space-grotesk-600.woff2',
   'fonts/space-grotesk-700.woff2': 'fonts/space-grotesk-700.woff2',

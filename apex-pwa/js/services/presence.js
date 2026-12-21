@@ -30,6 +30,15 @@ export function paintPresence() {
   });
 }
 
+/**
+ * The APEX API's live updates carry row changes only, not presence. Until it
+ * does, cloud mode shows no dot instead of calling methods that don't exist.
+ */
+function supportsPresence(sb) {
+  const probe = sb.channel('presence:probe');
+  return typeof probe.track === 'function' && typeof probe.presenceState === 'function';
+}
+
 async function sync() {
   const user = await getCurrentUser();
   const sb = getSupabase();
@@ -44,6 +53,7 @@ async function sync() {
   if (!userId) return paintPresence();
 
   if (sb && !isDemoMode()) {
+    if (!supportsPresence(sb)) return paintPresence();
     cloud = cloud || createCloudPresence(sb, userId, paintPresence);
     cloud.setVisible(onScreen());
     try {

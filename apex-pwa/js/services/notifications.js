@@ -11,8 +11,8 @@
  * - Realtime push & in-memory caching
  */
 
-import { queryWithRetry, mutateWithTimeout, subscribeToTable, getSupabase, clearMemoryCache } from '../db.js';
-import { getCurrentUser, isDemoMode } from '../auth.js';
+import { queryWithRetry, mutateWithTimeout, subscribeToTable, getApiClient, clearMemoryCache } from '../db.js';
+import { getCurrentUser } from '../auth.js';
 import { esc } from '../components.js';
 
 const LOCAL_NOTIFS_KEY = 'apex_local_notifications';
@@ -109,10 +109,34 @@ export async function createNotification({ userId, type, title, body, data = {} 
     created_at: new Date().toISOString()
   };
 
-  // In cloud mode notifications are created by the database (triggers and
-  // RPCs on requests, matches and bookings). Clients have no INSERT right on
-  // the notifications table, so there is nothing to send from here.
-  if (getSupabase() && !isDemoMode()) return notif;
+  // The database writes these itself, on the event, so the other player gets
+  // them on every device even if this app closes mid-way (backend migrations
+  // 005/006/015/016: RPCs, fn_notify_turf_booking, trg_requests_notify_*,
+  // trg_matches_notify_opponent). Sending them from here too would duplicate them.
+  const DB_GENERATED = [
+    'new_request', 'request_accepted', 'request_declined',
+    'result_reported', 'result_confirmed', 'result_disputed',
+    'match_cancelled', 'match_updated',
+    'booking_confirmed', 'booking_cancelled', 'booking_noshow'
+  ];
+  const sb = getApiClient();
+  if (sb && DB_GENERATED.includes(type)) return notif;
+  if (sb) {
+    // Players can't insert notifications directly (RLS). rpc_notify checks the
+    // recipient is you or someone you share a request/match with.
+    try {
+      const { error } = await mutateWithTimeout({
+        table: 'notifications',
+        mutationName: 'createNotification',
+        cacheKeyToInvalidate: `notifs:${userId}`,
+        mutateFn: (client) =>
+          client.rpc('rpc_notify', { p_user_id: userId, p_type: type, p_title: title, p_body: body || '', p_data: data || {} })
+      });
+      if (error) console.warn('[APEX Notifications] could not deliver notification:', error.message);
+    } catch (e) {
+      console.warn('[APEX Notifications] backend notify warning:', e);
+    }
+  }
 
   // Local sync
   const local = getLocalNotifications();
@@ -129,7 +153,7 @@ export async function getUserNotifications(limit = 20) {
   const user = await getCurrentUser();
   if (!user) return [];
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb) {
     const { data } = await queryWithRetry({
       table: 'notifications',
@@ -162,7 +186,7 @@ export async function markNotificationAsRead(id) {
   const user = await getCurrentUser();
   if (!user) return;
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb) {
     try {
       await mutateWithTimeout({
@@ -193,7 +217,7 @@ export async function markAllNotificationsAsRead() {
   const user = await getCurrentUser();
   if (!user) return;
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb) {
     try {
       await mutateWithTimeout({

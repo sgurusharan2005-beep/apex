@@ -134,7 +134,7 @@ async function run() {
 
   try {
     console.log('\n▶ 1. SQL Security & Schema Invariants (Phase 3)');
-    const sql = fs.readFileSync(path.join(__dirname, 'sql', 'migrations', '03_partner_portal.sql'), 'utf8');
+    const sql = fs.readFileSync(path.join(__dirname, '..', 'backend', 'db', 'migrations', '015_partner_portal.sql'), 'utf8');
     const phase3RpcNames = [
       'rpc_block_turf_slots',
       'rpc_unblock_turf_slots',

@@ -1,17 +1,18 @@
 /**
  * APEX Turf & Court Booking Service
  *
- * - Supabase production mode: queries active approved `turfs` + `turf_sports` +
- *   `turf_slot_blocks` + `turf_slot_counts` via `queryWithRetry`, and executes
+ * - Live mode (APEX backend configured): queries active approved `turfs` + `turf_sports` +
+ *   `turf_slot_blocks` + `turf_slot_counts` through the backend via `queryWithRetry`, and runs
  *   bookings/cancellations via `mutateWithTimeout` (`rpc_book_turf` / `rpc_cancel_turf_booking`).
  * - Demo mode (empty env.js): manages `apex_local_turfs`, `apex_local_turf_bookings`,
  *   and `apex_partner_slot_blocks` in localStorage so Partner Portal edits/pauses
  *   and admin console updates reflect live in the Player App on the same origin.
- * - Payment is strictly "pay at the venue"; no in-app payment processing.
+ * - Payment: "pay at the venue" by default. When the backend has online payments on,
+ *   rpc_book_turf returns a `pending_payment` hold and services/payments.js collects it.
  */
 
-import { isSupabaseConfigured } from '../config.js';
-import { getSupabase, ensureSessionReady, queryWithRetry, mutateWithTimeout, clearMemoryCache } from '../db.js';
+import { isBackendConfigured } from '../config.js';
+import { ensureSessionReady, queryWithRetry, mutateWithTimeout, clearMemoryCache } from '../db.js';
 import { getCurrentUser } from '../auth.js';
 import { assertCanPlay } from './account.js';
 import { localDateStr } from '../components.js';
@@ -267,7 +268,7 @@ function withMoreVenues(list) {
 }
 
 function readDemoTurfsCatalog() {
-  return isSupabaseConfigured() ? readSavedTurfsCatalog() : withMoreVenues(readSavedTurfsCatalog());
+  return isBackendConfigured() ? readSavedTurfsCatalog() : withMoreVenues(readSavedTurfsCatalog());
 }
 
 function readSavedTurfsCatalog() {
@@ -301,11 +302,11 @@ function saveBookings(list) {
 }
 
 /**
- * Sync the active approved venue catalog from Supabase (with 3x retry & stale fallback)
+ * Sync the active approved venue catalog from the backend (with 3x retry & stale fallback)
  * or from `apex_local_turfs` in Demo Mode.
  */
 export async function refreshTurfs({ force = false } = {}) {
-  if (!isSupabaseConfigured()) {
+  if (!isBackendConfigured()) {
     catalogCache = readDemoTurfsCatalog();
     catalogStale = false;
     catalogError = null;
@@ -328,7 +329,10 @@ export async function refreshTurfs({ force = false } = {}) {
     });
     if (res.data) {
       catalogCache = res.data
-        .filter((r) => !r.owner_partner_id || r.partners?.status === 'approved')
+        // RLS already hides unapproved partner venues from everyone except their owner.
+        // Other users can't read the partners row (it comes back null), so only drop rows
+        // whose status we can see and that aren't approved (the owner's own pending venue).
+        .filter((r) => !r.owner_partner_id || !r.partners || r.partners.status === 'approved')
         .map(normalizeTurfRecord)
         .filter(Boolean);
       catalogStale = Boolean(res.fromCache);
@@ -374,13 +378,13 @@ export function formatHourPoint(hour) {
 export const primeTurfs = refreshTurfs;
 
 function getAllActiveTurfs() {
-  const list = isSupabaseConfigured() ? catalogCache : readDemoTurfsCatalog();
+  const list = isBackendConfigured() ? catalogCache : readDemoTurfsCatalog();
   return list.filter((t) => t && t.isActive !== false && (!t._partnerStatus || t._partnerStatus === 'approved'));
 }
 
 export function getTurfs({ sport = 'all', area = 'all', price = 'all', includeInactive = false } = {}) {
   const source = includeInactive
-    ? (isSupabaseConfigured() ? catalogCache : readDemoTurfsCatalog())
+    ? (isBackendConfigured() ? catalogCache : readDemoTurfsCatalog())
     : getAllActiveTurfs();
   return source.filter(
     (t) => (sport === 'all' || t.sports.includes(sport)) && (area === 'all' || t.area === area) && matchesPriceBand(priceFor(t, sport), price)
@@ -389,7 +393,7 @@ export function getTurfs({ sport = 'all', area = 'all', price = 'all', includeIn
 
 export function getTurfById(id, { includeInactive = false } = {}) {
   const source = includeInactive
-    ? (isSupabaseConfigured() ? catalogCache : readDemoTurfsCatalog())
+    ? (isBackendConfigured() ? catalogCache : readDemoTurfsCatalog())
     : getAllActiveTurfs();
   return source.find((t) => t.id === id) || null;
 }
@@ -437,14 +441,14 @@ function getBlockedCourtsForDateHour(blocks, turfId, sport, date, hour) {
 }
 
 /**
- * Fetch live Supabase slot counts, blocks, and user's own confirmed bookings for (turfId, date, sport).
+ * Fetch live slot counts, blocks, and user's own confirmed bookings for (turfId, date, sport).
  */
 export async function primeAvailability(turfId, date, sport = null) {
   const turf = getTurfById(turfId, { includeInactive: true });
   if (!turf) return null;
   const effectiveSport = sport || turf.sports?.[0] || 'badminton';
 
-  if (!isSupabaseConfigured()) {
+  if (!isBackendConfigured()) {
     return null;
   }
 
@@ -484,7 +488,7 @@ export async function primeAvailability(turfId, date, sport = null) {
                 .eq('user_id', user.id)
                 .eq('turf_id', turfId)
                 .eq('booking_date', date)
-                .in('status', ['confirmed', 'checked_in'])
+                .in('status', ['confirmed', 'checked_in', 'pending_payment'])
           })
         : Promise.resolve({ data: [] })
     ]);
@@ -516,7 +520,7 @@ export function getAvailability(turfId, date, sport = null) {
   const openHr = Number.isFinite(turf.openHour) ? turf.openHour : OPEN_HOUR;
   const closeHr = Number.isFinite(turf.closeHour) ? turf.closeHour : CLOSE_HOUR;
 
-  if (isSupabaseConfigured()) {
+  if (isBackendConfigured()) {
     const snap = availabilityRemoteCache.get(`${turfId}|${effectiveSport}|${date}`) || {
       countsByHour: {},
       blocks: [],
@@ -625,7 +629,7 @@ export async function getVenueActivity(turfId) {
   let openPosts = [];
   let myMatches = [];
 
-  if (isSupabaseConfigured()) {
+  if (isBackendConfigured()) {
     const [bRes, pRes, mRes] = await Promise.all([
       user
         ? queryWithRetry({
@@ -750,7 +754,7 @@ export async function createBooking({ turfId, sport, date, slot }) {
 
   const hourNum = Number(String(slot).slice(0, 2));
 
-  if (isSupabaseConfigured()) {
+  if (isBackendConfigured()) {
     const { data: row, error } = await mutateWithTimeout({
       table: 'turf_bookings',
       mutationName: 'rpc_book_turf',
@@ -778,23 +782,6 @@ export async function createBooking({ turfId, sport, date, slot }) {
   if (!slotInfo) throw new Error('Please pick a valid time slot.');
   if (slotInfo.past) throw new Error('That time slot has already started.');
   if (slotInfo.left <= 0) throw new Error('That slot just got fully booked. Please pick another time.');
-
-  // Live: the database is authoritative (capacity lock, opening hours, restrictions)
-  const sb = getSupabase();
-  if (sb) {
-    const { data, error } = await sb.rpc('rpc_book_turf', { p_turf_id: turfId, p_sport: sport, p_date: date, p_hour: Number(String(slot).slice(0, 2)) });
-    if (error) throw new Error(error.message || 'Booking failed. Please try again.');
-    const booking = fromBookingRow(data, turf);
-    await primeAvailability(turfId, date, date).catch(() => {});
-    await createNotification({
-      userId: user.id,
-      type: 'booking_confirmed',
-      title: 'Turf booked ✅',
-      body: `${turf.name}, ${turf.area} · ${date} · ${formatHourSlot(slot)} · code ${booking.code}`,
-      data: { booking_id: booking.id }
-    });
-    return booking;
-  }
 
   const all = readBookings();
   const clash = all.find(
@@ -859,47 +846,13 @@ export async function createBooking({ turfId, sport, date, slot }) {
   return booking;
 }
 
-/** turf_bookings row -> the shape the views use */
-function fromBookingRow(r, turf = null) {
-  const t = turf || getTurfById(r.turf_id) || {};
-  return {
-    id: r.id,
-    code: r.code,
-    user_id: r.user_id,
-    turf_id: r.turf_id,
-    turf_name: r.turfs?.name || t.name || r.turf_id,
-    turf_area: r.turfs?.area || t.area || '',
-    sport: r.sport,
-    date: String(r.booking_date).slice(0, 10),
-    slot: `${String(r.slot_hour).padStart(2, '0')}:00`,
-    price: r.price,
-    payment: r.payment,
-    status: r.status,
-    created_at: r.created_at,
-    cancelled_at: r.cancelled_at || null
-  };
-}
-
-async function readMyBookings(userId) {
-  const sb = getSupabase();
-  if (!sb) return readBookings().filter((b) => b.user_id === userId);
-  const { data, error } = await sb
-    .from('turf_bookings')
-    .select('id, code, user_id, turf_id, sport, booking_date, slot_hour, price, payment, status, created_at, cancelled_at, turfs(name, area)')
-    .eq('user_id', userId)
-    .order('booking_date', { ascending: false })
-    .limit(200);
-  if (error) throw new Error(error.message || 'Could not load your bookings.');
-  return (data || []).map((r) => fromBookingRow(r));
-}
-
 export async function getMyBookings() {
   const user = await getCurrentUser();
   if (!user) return { upcoming: [], past: [] };
   const today = localDateStr();
   const nowHour = new Date().getHours();
   let mine = [];
-  if (isSupabaseConfigured()) {
+  if (isBackendConfigured()) {
     const { data: rows } = await queryWithRetry({
       table: 'turf_bookings',
       queryName: `myBookings_${user.id}`,
@@ -923,8 +876,10 @@ export async function getMyBookings() {
       .filter((b) => b.user_id === user.id)
       .sort((a, b) => (a.date + a.slot).localeCompare(b.date + b.slot));
   }
+  // An unpaid online-payment hold counts as upcoming until it expires (the player can still pay)
+  const liveHold = (b) => b.status === 'pending_payment' && b.hold_expires_at && new Date(b.hold_expires_at) > new Date();
   const isUpcoming = (b) =>
-    ['confirmed', 'checked_in'].includes(b.status) &&
+    (['confirmed', 'checked_in'].includes(b.status) || liveHold(b)) &&
     (b.date > today || (b.date === today && Number(b.slot.slice(0, 2)) > nowHour) || b.status === 'checked_in');
   return {
     upcoming: mine.filter(isUpcoming),
@@ -935,7 +890,7 @@ export async function getMyBookings() {
 export async function cancelBooking(bookingId) {
   const user = await getCurrentUser();
   if (!user) throw new Error('Please sign in.');
-  if (isSupabaseConfigured()) {
+  if (isBackendConfigured()) {
     const { data: row, error } = await mutateWithTimeout({
       table: 'turf_bookings',
       mutationName: 'rpc_cancel_turf_booking',

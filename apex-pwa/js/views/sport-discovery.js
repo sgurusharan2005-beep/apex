@@ -6,7 +6,7 @@
  * - Horizontal filter chips: Skill, Place, Today / This Week
  * - User's own posts show "Your post" badge with Edit and Cancel actions
  * - Guests can view freely, but get Login Sheet when tapping "Request to play" or "Post a game"
- * - Live Supabase Realtime updates without refreshing
+ * - Live realtime updates without refreshing
  * - Empty state: "No one has posted for [sport] yet" + "+ Post a game" button
  * - Loading skeleton & error state with "Try again"
  */
@@ -259,7 +259,7 @@ export async function renderSportDiscoveryView(container, sportId) {
         const sportKey = btn.getAttribute('data-sport');
         const card = btn.closest('.post-discovery-card');
 
-        // requestMatch also looks the post up in Supabase when it isn't in
+        // requestMatch also looks the post up on the backend when it isn't in
         // this phone's cache (posts made on another player's phone)
         const send = async () => {
           const post = getPostById(postId);

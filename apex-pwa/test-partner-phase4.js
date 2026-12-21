@@ -162,7 +162,7 @@ async function run() {
 
   try {
     console.log('\n▶ 1. Phase 4 SQL Invariants, Partner PWA Shell & Standalone Production Build');
-    const sql = fs.readFileSync(path.join(__dirname, 'sql', 'migrations', '03_partner_portal.sql'), 'utf8');
+    const sql = fs.readFileSync(path.join(__dirname, '..', 'backend', 'db', 'migrations', '015_partner_portal.sql'), 'utf8');
     const p4Fns = ['rpc_partner_insights', 'rpc_update_partner_business', 'rpc_delete_partner_account'];
     check(
       p4Fns.every((fn) => sql.includes(`CREATE OR REPLACE FUNCTION public.${fn}`)),
@@ -178,6 +178,7 @@ async function run() {
       manifest.scope === './' &&
       offlineHtml.includes("You're Offline") &&
       /CACHE_NAME = 'apex-partner-shell-v\d+'/.test(swText) &&
+      !swText.includes('supabase') &&
       !swText.includes('partner-demo-seed') &&
       !swText.includes('demo-adapter'),
       'Partner PWA manifest.json, offline.html & scoped sw.js verified cleanly'

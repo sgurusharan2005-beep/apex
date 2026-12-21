@@ -1,0 +1,26 @@
+name: Keep backend awake
+
+# Render's free plan sleeps the backend after 15 idle minutes, so the next visitor
+# waits for it to start. A health ping every 10 minutes keeps it awake.
+# One always-on free service fits Render's monthly free hours. Remove this
+# workflow once the backend is on a paid plan (paid services never sleep).
+# GitHub may delay scheduled runs a little at busy times.
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ping /health/ready
+        env:
+          API_URL: ${{ vars.APEX_API_URL || 'https://apex-vmqc.onrender.com' }}
+        run: |
+          code=$(curl -s -o body.txt -w '%{http_code}' --retry 3 --retry-delay 10 --max-time 60 "$API_URL/health/ready")
+          cat body.txt; echo
+          if [ "$code" != "200" ]; then echo "::warning::Backend health returned $code"; fi

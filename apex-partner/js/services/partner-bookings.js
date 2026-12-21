@@ -10,7 +10,7 @@
  */
 
 import { localDateStr } from '../../../apex-pwa/js/components.js';
-import { getSupabase, queryWithRetry, mutateWithTimeout, subscribeToTable, clearMemoryCache } from '../../../apex-pwa/js/db.js';
+import { getApiClient, queryWithRetry, mutateWithTimeout, subscribeToTable, clearMemoryCache } from '../../../apex-pwa/js/db.js';
 import { formatHourSlot } from '../../../apex-pwa/js/services/turfs.js';
 import { getCurrentPartnerUser, getPartnerRecord, isPartnerDemoMode } from '../partner-auth.js';
 
@@ -114,12 +114,13 @@ export async function fetchPartnerBookings({
   const turfId = record?.turf?.id;
   if (!turfId) return { rows: [], total: 0, stale: false, error: null };
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb && !isPartnerDemoMode()) {
     const res = await queryWithRetry({
       table: 'turf_bookings',
-      queryName: `partnerBookings_${tab}_${sport}_${date}_${offset}`,
-      cacheKey: `partner:bookings:${user.id}:${tab}:${sport}:${date}:${search}:${offset}`,
+      queryName: `partnerBookings_${tab}_${sport}_${date}_${offset}_${limit}`,
+      // limit is part of the key: "Load more" asks for more rows and must not get the cached first page back
+      cacheKey: `partner:bookings:${user.id}:${tab}:${sport}:${date}:${search}:${offset}:${limit}`,
       ttlMs: 8000,
       queryFn: (client) =>
         client.rpc('rpc_partner_bookings', {
@@ -211,7 +212,7 @@ async function mutateDemoBookingStatus(bookingId, validateAndApply) {
 }
 
 export async function checkInPartnerBooking(bookingId) {
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb && !isPartnerDemoMode()) {
     const { data, error } = await mutateWithTimeout({
       table: 'turf_bookings',
@@ -233,7 +234,7 @@ export async function checkInPartnerBooking(bookingId) {
 }
 
 export async function completePartnerBooking(bookingId) {
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb && !isPartnerDemoMode()) {
     const { data, error } = await mutateWithTimeout({
       table: 'turf_bookings',
@@ -258,7 +259,7 @@ export async function completePartnerBooking(bookingId) {
 }
 
 export async function markPartnerBookingNoShow(bookingId) {
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb && !isPartnerDemoMode()) {
     const { data, error } = await mutateWithTimeout({
       table: 'turf_bookings',
@@ -298,7 +299,7 @@ export async function fetchPartnerBlocks(sport = 'all') {
   const turfId = record?.turf?.id;
   if (!turfId) return [];
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb && !isPartnerDemoMode()) {
     const res = await queryWithRetry({
       table: 'turf_slot_blocks',
@@ -398,7 +399,7 @@ export async function blockPartnerSlots({
     throw new Error('Select at least one hour to block.');
   }
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb && !isPartnerDemoMode()) {
     const { data, error } = await mutateWithTimeout({
       table: 'turf_slot_blocks',
@@ -498,7 +499,7 @@ export async function unblockPartnerSlots(blockIds) {
   const ids = Array.isArray(blockIds) ? blockIds : [blockIds];
   if (!ids.length) return 0;
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb && !isPartnerDemoMode()) {
     const { data, error } = await mutateWithTimeout({
       table: 'turf_slot_blocks',
@@ -562,7 +563,7 @@ export async function fetchPartnerInsights() {
   const turfId = record?.turf?.id;
   if (!turfId) return null;
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb && !isPartnerDemoMode()) {
     const res = await queryWithRetry({
       table: 'turf_bookings',
@@ -657,7 +658,7 @@ export async function fetchPartnerInsights() {
 export function subscribeToPartnerBookings(turfId, onChange) {
   if (!turfId || typeof onChange !== 'function') return () => {};
 
-  if (getSupabase() && !isPartnerDemoMode()) {
+  if (getApiClient() && !isPartnerDemoMode()) {
     const unsubBookings = subscribeToTable({
       table: 'turf_bookings',
       filter: `turf_id=eq.${turfId}`,

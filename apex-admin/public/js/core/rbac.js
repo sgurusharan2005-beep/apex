@@ -20,14 +20,18 @@ export const PERMISSIONS = {
   'ratings.read': 'View ratings and leaderboards',
   'ratings.request': 'Request rating corrections',
   'ratings.approve': 'Approve rating corrections',
+  'ratings.adjust': 'Add or subtract Elo directly (Super Admin)',
   'turfs.read': 'View venues and bookings',
   'turfs.write': 'Create and edit venues',
   'bookings.write': 'Cancel bookings',
+  'partners.read': 'View venue partners and their documents',
+  'partners.review': 'Approve, reject and suspend venue partners',
   'safety.read': 'View reports and blocks',
   'safety.write': 'Handle reports, warn players',
   'comms.send': 'Send announcements',
   'analytics.view': 'View analytics',
-  'finance.read': 'View finance modules',
+  'finance.read': 'View payments and revenue',
+  'finance.refund': 'Issue refunds',
   'audit.read': 'View audit log',
   'admins.manage': 'Manage admin team',
   'settings.write': 'Change system settings'
@@ -39,7 +43,7 @@ export const ROLES = {
     name: 'Operations Admin',
     description: 'Players, matchmaking, matches',
     permissions: ['dashboard.view', 'players.read', 'players.write', 'sports.read', 'matchmaking.read', 'matchmaking.write',
-      'matches.read', 'matches.write', 'ratings.read', 'ratings.request', 'turfs.read', 'analytics.view', 'safety.read']
+      'matches.read', 'matches.write', 'ratings.read', 'ratings.request', 'turfs.read', 'partners.read', 'analytics.view', 'safety.read']
   },
   moderator: {
     name: 'Moderator',
@@ -50,12 +54,12 @@ export const ROLES = {
   turf_manager: {
     name: 'Turf Manager',
     description: 'Venues and bookings',
-    permissions: ['dashboard.view', 'turfs.read', 'turfs.write', 'bookings.write', 'players.read']
+    permissions: ['dashboard.view', 'turfs.read', 'turfs.write', 'bookings.write', 'players.read', 'partners.read', 'partners.review']
   },
   finance_admin: {
     name: 'Finance Admin',
     description: 'Payments and revenue',
-    permissions: ['dashboard.view', 'finance.read', 'analytics.view', 'turfs.read']
+    permissions: ['dashboard.view', 'finance.read', 'finance.refund', 'analytics.view', 'turfs.read']
   },
   marketing_admin: {
     name: 'Marketing Admin',
@@ -65,7 +69,7 @@ export const ROLES = {
   support_admin: {
     name: 'Support Admin',
     description: 'Tickets and player help',
-    permissions: ['dashboard.view', 'players.read', 'matches.read', 'safety.read', 'turfs.read']
+    permissions: ['dashboard.view', 'players.read', 'matches.read', 'safety.read', 'turfs.read', 'partners.read']
   }
 };
 
@@ -91,13 +95,13 @@ export const NAV = [
   { route: 'matches', label: 'Matches', icon: 'swords', perm: 'matches.read', status: 'live' },
   { route: 'ratings', label: 'Ratings & Leaderboard', icon: 'medal', perm: 'ratings.read', status: 'live' },
   { group: 'Venues' },
+  { route: 'partners', label: 'Venue Partners', icon: 'building', perm: 'partners.read', status: 'live' },
   { route: 'turfs', label: 'Turfs & Bookings', icon: 'pin', perm: 'turfs.read', status: 'live' },
-  { route: 'partners', label: 'Partners', icon: 'users', perm: 'partners.read', status: 'live' },
   { group: 'Trust & Comms' },
   { route: 'safety', label: 'Reports & Safety', icon: 'shield', perm: 'safety.read', status: 'live' },
   { route: 'communication', label: 'Announcements', icon: 'bell', perm: 'comms.send', status: 'live' },
-  { group: 'Revenue (planned)' },
-  { route: 'payments', label: 'Payments', icon: 'wallet', perm: 'finance.read', status: 'planned' },
+  { group: 'Revenue' },
+  { route: 'payments', label: 'Payments', icon: 'wallet', perm: 'finance.read', status: 'live' },
   { route: 'subscriptions', label: 'Subscriptions', icon: 'star', perm: 'finance.read', status: 'planned' },
   { route: 'tournaments', label: 'Tournaments', icon: 'flag', perm: 'dashboard.view', status: 'planned' },
   { route: 'marketing', label: 'Marketing', icon: 'megaphone', perm: 'comms.send', status: 'planned' },

@@ -8,7 +8,7 @@
  *   4. Submit for review (pending_review read-only preview) -> Demo Approve -> appears in apex-pwa #/turfs
  *   5. Same phone can act as both Player and Partner with isolated profiles
  *   6. Second partner cannot read/edit first partner's data or private proof docs
- *   7. SQL migration 03_partner_portal.sql security invariants (RLS, search_path, auth.uid, private bucket, service_role RPC)
+ *   7. SQL migration backend 015_partner_portal.sql security invariants (RLS, search_path, auth.uid, private bucket, service_role RPC)
  *   8. Offline / back-online status banner & slow-network resilience
  *   9. Responsive check & side-by-side comparison screenshots at 360px, 768px, 1440px
  *
@@ -87,16 +87,16 @@ async function run() {
   const browser = await chromium.launch({ headless: true });
 
   try {
-    console.log('\n▶ 1. SQL Security & Schema Invariants (03_partner_portal.sql)');
-    const sql = fs.readFileSync(path.join(__dirname, 'sql', 'migrations', '03_partner_portal.sql'), 'utf8');
+    console.log('\n▶ 1. SQL Security & Schema Invariants (backend 015_partner_portal.sql)');
+    const sql = fs.readFileSync(path.join(__dirname, '..', 'backend', 'db', 'migrations', '015_partner_portal.sql'), 'utf8');
     check(sql.includes('ALTER TABLE public.partners ENABLE ROW LEVEL SECURITY'), 'partners table has RLS enabled');
     check(sql.includes('ALTER TABLE public.turf_sports ENABLE ROW LEVEL SECURITY'), 'turf_sports table has RLS enabled');
-    check(sql.includes("('partner-docs', 'partner-docs', FALSE)"), 'partner-docs bucket is strictly private');
+    check(sql.includes("('partner-docs', 'partner-docs', FALSE,"), 'partner-docs bucket is strictly private');
     check(sql.includes('SET search_path = public') && sql.includes('IF auth.uid() IS NULL THEN'), 'SECURITY DEFINER RPCs enforce search_path and auth.uid()');
     check(
-      sql.includes('REVOKE ALL ON FUNCTION public.rpc_review_partner(UUID, TEXT, TEXT) FROM PUBLIC, anon, authenticated') &&
-      sql.includes('GRANT EXECUTE ON FUNCTION public.rpc_review_partner(UUID, TEXT, TEXT) TO service_role'),
-      'rpc_review_partner is restricted strictly to service_role'
+      sql.includes('DROP FUNCTION IF EXISTS public.rpc_review_partner') &&
+      /FUNCTION public\.admin_review_partner[\s\S]*?assert_admin_permission\('partners\.review'\)/.test(sql),
+      'partner review only through admin_review_partner (partners.review, audited)'
     );
 
     console.log('\n▶ 2. Guest Landing & Login Gating (360px Mobile)');

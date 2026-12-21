@@ -14,9 +14,10 @@
  * 9. Standardized, consistent error object (ApexDatabaseError)
  */
 
-import { config, isSupabaseConfigured } from './config.js';
+import { config, isBackendConfigured } from './config.js';
+import { createClient } from './api/apex-client.js';
 
-let supabaseClient = null;
+let apiClient = null;
 let sessionReadyPromise = null;
 const memoryCache = new Map();
 const activeRealtimeSubscriptions = new Set();
@@ -65,27 +66,35 @@ export class ApexDatabaseError extends Error {
 }
 
 /**
- * Get or initialize the Supabase client
+ * Get or initialize the APEX backend client (null in demo mode).
+ * The client talks only to the APEX API, never to a database vendor.
  */
-export function getSupabase() {
-  if (supabaseClient) return supabaseClient;
+export function getApiClient() {
+  if (apiClient) return apiClient;
 
-  if (typeof window !== 'undefined' && window.supabase && isSupabaseConfigured()) {
+  if (typeof window !== 'undefined' && isBackendConfigured()) {
     try {
-      supabaseClient = window.supabase.createClient(config.supabaseUrl, config.supabaseAnonKey, {
+      apiClient = createClient(config.apiUrl, {
         auth: {
+          storageKey: 'apex-auth',
           persistSession: true,
-          autoRefreshToken: true,
-          detectSessionInUrl: true
+          autoRefreshToken: true
         }
       });
-      return supabaseClient;
+      return apiClient;
     } catch (err) {
-      console.error('[APEX DB] Failed to initialize Supabase client:', err);
+      console.error('[APEX DB] Failed to initialize API client:', err);
     }
   }
   return null;
 }
+
+/**
+ * Same client under the name main's Supabase-era code uses. The APEX client has
+ * the supabase-js surface (from/rpc/auth/channel), so code merged from main runs
+ * unchanged against the backend. New code should call getApiClient().
+ */
+export const getSupabase = getApiClient;
 
 /**
  * Wait for auth.getSession() to resolve so guest/logged-in session is fully ready
@@ -95,7 +104,7 @@ export async function ensureSessionReady() {
     return sessionReadyPromise;
   }
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (!sb) {
     sessionReadyPromise = Promise.resolve(null);
     return sessionReadyPromise;
@@ -264,7 +273,7 @@ export async function queryWithRetry({
         }, effectiveTimeout);
       });
 
-      const queryPromise = Promise.resolve(queryFn(getSupabase()));
+      const queryPromise = Promise.resolve(queryFn(getApiClient()));
       const result = await Promise.race([queryPromise, timeoutPromise]);
       clearTimeout(timeoutId);
 
@@ -395,7 +404,7 @@ export async function mutateWithTimeout({
       }, effectiveTimeout);
     });
 
-    const mutatePromise = Promise.resolve(mutateFn(getSupabase()));
+    const mutatePromise = Promise.resolve(mutateFn(getApiClient()));
     const result = await Promise.race([mutatePromise, timeoutPromise]);
     clearTimeout(timeoutId);
 
@@ -552,7 +561,7 @@ export function subscribeToTable({
   onReconnect = null,
   onStatusChange = null
 }) {
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (!sb) return () => {};
 
   const channelName = `realtime:${table}:${filter ? filter.replace(/[^a-zA-Z0-9]/g, '_') : 'all'}:${Date.now()}`;

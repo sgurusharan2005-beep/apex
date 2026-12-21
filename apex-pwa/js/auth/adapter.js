@@ -1,7 +1,7 @@
 /**
  * APEX Auth Adapter Interface
  * 
- * Abstract contract for authentication providers (e.g. Supabase SMS, Twilio, Firebase, Demo).
+ * Abstract contract for authentication providers (e.g. APEX backend SMS OTP, Demo).
  * Any provider must implement these 5 core methods.
  */
 

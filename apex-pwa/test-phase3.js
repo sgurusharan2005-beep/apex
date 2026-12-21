@@ -35,7 +35,7 @@ if (!allExist) {
 }
 
 console.log('\n--- Checking SQL Schema in phase3_schema.sql ---');
-const sqlContent = fs.readFileSync(path.join(baseDir, 'sql/phase3_schema.sql'), 'utf8');
+const sqlContent = fs.readFileSync(path.join(baseDir, '..', 'backend/db/migrations/002_posts.sql'), 'utf8');
 const sqlChecks = [
   'CREATE TABLE IF NOT EXISTS public.posts',
   'REFERENCES public.profiles(id)',

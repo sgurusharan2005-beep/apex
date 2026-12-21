@@ -66,9 +66,15 @@ export async function renderPartnerBookingsView(container) {
   const t = record.turf || {};
   const sports = record.sports || [];
   let destroyed = false;
+  // Only the newest load may draw: an older, slower response must not overwrite a newer one
+  let drawSeq = 0;
+  // Lives across redraws, so a pending search can be cancelled by any other action
+  let searchTimer = null;
 
   async function loadAndDraw() {
     if (destroyed) return;
+    clearTimeout(searchTimer);
+    const seq = ++drawSeq;
     let res;
     try {
       res = await fetchPartnerBookings({
@@ -80,7 +86,7 @@ export async function renderPartnerBookingsView(container) {
         offset: 0
       });
     } catch (err) {
-      if (destroyed) return;
+      if (destroyed || seq !== drawSeq) return;
       container.innerHTML = `
         <section style="margin-top: var(--space-md);" id="partner-bookings-page">
           ${renderStatusBannerHtml(record)}
@@ -95,7 +101,7 @@ export async function renderPartnerBookingsView(container) {
       return;
     }
 
-    if (destroyed) return;
+    if (destroyed || seq !== drawSeq) return;
     const rows = res.rows || [];
     const total = Number(res.total || rows.length);
 
@@ -249,7 +255,6 @@ export async function renderPartnerBookingsView(container) {
       });
     });
 
-    let searchTimer = null;
     container.querySelector('#bookings-search-input')?.addEventListener('input', (e) => {
       searchQuery = e.target.value;
       clearTimeout(searchTimer);
@@ -333,6 +338,7 @@ export async function renderPartnerBookingsView(container) {
 
   return () => {
     destroyed = true;
+    clearTimeout(searchTimer);
     unsub();
   };
 }

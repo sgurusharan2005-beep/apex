@@ -1,6 +1,6 @@
 /**
  * Dashboard — command center. Every number is computed from live data
- * (Supabase or this browser's demo data). Nothing is fabricated.
+ * in the live database, read through the APEX API. Nothing is fabricated.
  */
 
 import { snapshot, api, can, playerName } from '../core/store.js';
@@ -69,6 +69,7 @@ export async function render(el, ctx) {
     { show: can('matches.read'), n: review.length, label: 'Match results need review', hint: 'Disputed or unconfirmed > 48h', href: '#/matches/review' },
     { show: can('safety.read'), n: openReports.length, label: 'Open safety reports', hint: 'Open or investigating', href: '#/safety' },
     { show: can('ratings.read'), n: pendingCorrections.length, label: 'Rating corrections awaiting approval', hint: 'Four-eyes rule', href: '#/ratings/corrections' },
+    { show: can('finance.read'), n: (snap.payments || []).filter((p) => p.status === 'refund_due').length, label: 'Refunds due', hint: 'Paid bookings cancelled or paid too late', href: '#/payments/refund_due' },
     { show: can('matchmaking.read'), n: stalePosts.length, label: 'Past-date posts still open', hint: 'Run the expiry sweep', href: '#/matchmaking/posts' }
   ].filter((a) => a.show);
 
@@ -85,9 +86,8 @@ export async function render(el, ctx) {
     .slice(0, 12);
 
   el.innerHTML = `
-    ${pageHeader('Overview', `Data as of ${new Date(snap.fetchedAt).toLocaleTimeString()} · ${api().mode === 'demo' ? 'demo data in this browser' : 'live Supabase data'}`,
+    ${pageHeader('Overview', `Live data as of ${new Date(snap.fetchedAt).toLocaleTimeString()}`,
       `<div class="seg" role="group" aria-label="Date range">${RANGES.map((r) => `<button class="seg-btn ${r.id === range ? 'is-active' : ''}" data-range="${r.id}" aria-pressed="${r.id === range}">${r.label}</button>`).join('')}</div>`)}
-    ${api().mode === 'demo' ? notice('Demo mode: figures reflect players and games created in <strong>this browser</strong> via the player app. Connect Supabase for platform-wide numbers.', 'warn') : ''}
     ${(snap.warnings || []).length ? notice(`Some data could not be loaded: ${esc(snap.warnings.join(' · '))}`, 'warn') : ''}
 
     <section class="kpis kpis-4" aria-label="Key metrics">
@@ -120,7 +120,7 @@ export async function render(el, ctx) {
       <article class="card">
         <header class="card-head"><h2>New registrations · last 30 days</h2></header>
         ${columns(dailySeries(players.map((p) => p.created_at), 30))}
-        ${missingJoinDates ? `<p class="muted small">${fmtNum(missingJoinDates)} demo profiles have no join date and are not plotted.</p>` : ''}
+        ${missingJoinDates ? `<p class="muted small">${fmtNum(missingJoinDates)} profiles have no join date and are not plotted.</p>` : ''}
       </article>
       <article class="card">
         <header class="card-head"><h2>Matches by sport</h2><span class="muted small">${esc(RANGES.find((r) => r.id === range).label)}</span></header>

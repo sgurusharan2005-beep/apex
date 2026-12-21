@@ -1,7 +1,7 @@
 /**
  * APEX Configuration Module
- * Loads Supabase URL, Anon Key, and runtime environment settings.
- * NEVER puts elevated admin or secret keys on the client.
+ * Loads the APEX backend API URL and runtime environment settings.
+ * The client holds no database or vendor keys: everything goes through the backend.
  */
 
 // Production default: demoAuth is strictly FALSE.
@@ -36,13 +36,9 @@ function resolveDemoAuthFlag() {
 }
 
 export const config = {
-  supabaseUrl: (typeof window !== 'undefined' ? window?.APEX_CONFIG?.supabaseUrl : '') || (typeof localStorage !== 'undefined' ? localStorage.getItem('apex_supabase_url') : '') || '',
-  supabaseAnonKey: (typeof window !== 'undefined' ? window?.APEX_CONFIG?.supabaseAnonKey : '') || (typeof localStorage !== 'undefined' ? localStorage.getItem('apex_supabase_anon_key') : '') || '',
+  // Base URL of the APEX backend, e.g. https://api.apex.app (no trailing slash)
+  apiUrl: ((typeof window !== 'undefined' ? window?.APEX_CONFIG?.apiUrl : '') || (typeof localStorage !== 'undefined' ? localStorage.getItem('apex_api_url') : '') || '').replace(/\/+$/, ''),
   
-  // 'onscreen': sign-in codes are issued by the onscreen-otp edge function and
-  // shown in the app (no SMS provider needed). 'sms': Supabase phone OTP by SMS.
-  otpMode: (typeof window !== 'undefined' && window?.APEX_CONFIG?.otpMode) || 'sms',
-
   // Demo OTP mode is OFF by default in production
   demoAuth: resolveDemoAuthFlag(),
   get testMode() { return this.demoAuth; },
@@ -54,23 +50,19 @@ export const config = {
 };
 
 /**
- * Check if Supabase keys are configured
+ * Check if the backend API URL is configured (otherwise: demo mode)
  */
-export function isSupabaseConfigured() {
-  return Boolean(config.supabaseUrl && config.supabaseAnonKey);
+export function isBackendConfigured() {
+  return Boolean(config.apiUrl);
 }
 
 /**
  * Update and persist configuration
  */
 export function updateConfig(newConfig) {
-  if (newConfig.supabaseUrl !== undefined) {
-    config.supabaseUrl = newConfig.supabaseUrl;
-    try { localStorage.setItem('apex_supabase_url', newConfig.supabaseUrl); } catch (e) {}
-  }
-  if (newConfig.supabaseAnonKey !== undefined) {
-    config.supabaseAnonKey = newConfig.supabaseAnonKey;
-    try { localStorage.setItem('apex_supabase_anon_key', newConfig.supabaseAnonKey); } catch (e) {}
+  if (newConfig.apiUrl !== undefined) {
+    config.apiUrl = String(newConfig.apiUrl || '').replace(/\/+$/, '');
+    try { localStorage.setItem('apex_api_url', config.apiUrl); } catch (e) {}
   }
   if (newConfig.demoAuth !== undefined) {
     config.demoAuth = Boolean(newConfig.demoAuth);
@@ -86,10 +78,10 @@ export function updateConfig(newConfig) {
  * Log configuration status on boot
  */
 export function checkConfigStatus() {
-  if (!isSupabaseConfigured()) {
+  if (!isBackendConfigured()) {
     console.warn(
-      '[APEX Config] Supabase URL or Anon Key not yet provided. The app runs in offline/guest preview mode. ' +
-      'Set window.APEX_CONFIG = { supabaseUrl: "...", supabaseAnonKey: "..." } or configure in settings.'
+      '[APEX Config] Backend API URL not provided: the app runs in demo mode (data stays in this browser). ' +
+      'Set window.APEX_CONFIG = { apiUrl: "https://api.example.com" } in js/env.js.'
     );
   }
   if (config.demoAuth) {

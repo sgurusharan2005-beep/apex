@@ -316,7 +316,7 @@ async function runFaultInjectionTests() {
       sport: 'badminton',
       skill_level: 'intermediate',
       place: 'Court 1',
-      scheduled_date: '2026-12-20',
+      scheduled_date: new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10), // always a future day
       time_slot: '17:00',
       status: 'open',
       poster_name: 'Other Player',

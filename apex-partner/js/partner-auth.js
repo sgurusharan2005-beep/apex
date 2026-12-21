@@ -1,18 +1,19 @@
 /**
  * APEX Partner Authentication, Registration & Completion Service
  *
- * - Reuses shared AuthAdapter, SupabaseAuthAdapter, DemoOtpAuthAdapter (isolated 'apex_partner_' keys),
+ * - Reuses shared AuthAdapter, BackendAuthAdapter, DemoOtpAuthAdapter (isolated 'apex_partner_' keys),
  *   db.js reliability primitives (queryWithRetry / mutateWithTimeout), and sports.js
  * - Computes 5-step (20% each) completion strictly from saved DB/local rows
  * - Handles venue-photos (public) and partner-docs (private) uploads
  */
 
-import { config, isSupabaseConfigured } from '../../apex-pwa/js/config.js';
-import { getSupabase, queryWithRetry, mutateWithTimeout, resetSessionReady, clearMemoryCache } from '../../apex-pwa/js/db.js';
+import { config, isBackendConfigured } from '../../apex-pwa/js/config.js';
+import { getApiClient, queryWithRetry, mutateWithTimeout, resetSessionReady, clearMemoryCache } from '../../apex-pwa/js/db.js';
 import { normalizePhoneNumber } from '../../apex-pwa/js/auth.js';
-import { SupabaseAuthAdapter } from '../../apex-pwa/js/auth/supabase-adapter.js';
+import { BackendAuthAdapter } from '../../apex-pwa/js/auth/backend-adapter.js';
 import { DemoOtpAuthAdapter, DEMO_TEST_PHONE_NUMBERS } from '../../apex-pwa/js/auth/demo-adapter.js';
 import { getSportById } from '../../apex-pwa/js/sports.js';
+import { clearLocalPushSubscriptions } from '../../apex-pwa/js/services/web-push.js';
 
 export { normalizePhoneNumber };
 export const PARTNER_TEST_PHONE_NUMBERS = DEMO_TEST_PHONE_NUMBERS;
@@ -41,10 +42,10 @@ const partnerAuthListeners = new Set();
 
 export function getPartnerAuthAdapter() {
   if (partnerAdapter) return partnerAdapter;
-  if (config.demoAuth || !isSupabaseConfigured()) {
+  if (config.demoAuth || !isBackendConfigured()) {
     partnerAdapter = new DemoOtpAuthAdapter({ storagePrefix: 'apex_partner_' });
   } else {
-    partnerAdapter = new SupabaseAuthAdapter();
+    partnerAdapter = new BackendAuthAdapter();
   }
   return partnerAdapter;
 }
@@ -107,6 +108,11 @@ export async function verifyPartnerOtp(phone, token) {
 }
 
 export async function signOutPartner() {
+  try {
+    await clearLocalPushSubscriptions();
+  } catch (e) {
+    console.warn('[APEX Partner Auth] Push subscription cleanup warning:', e.message || e);
+  }
   await getPartnerAuthAdapter().signOut();
   activePartnerUser = null;
   activePartnerRecord = null;
@@ -331,7 +337,7 @@ export async function getPartnerRecord(forceRefresh = false) {
     return null;
   }
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb && !isPartnerDemoMode()) {
     const { data: partnerData } = await queryWithRetry({
       table: 'partners',
@@ -520,7 +526,7 @@ export async function savePartnerStep(stepNumber, payload) {
     current.partner.proof_doc_size = Number(payload.proof_doc_size) || 0;
   }
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb && !isPartnerDemoMode()) {
     const rpcPayload = stepNumber === 4 ? { ...payload, prices: Object.fromEntries(current.sports.map((s) => [s.sport, s.price_per_hour])) } : payload;
     const { data, error } = await mutateWithTimeout({
@@ -570,7 +576,7 @@ export async function submitPartnerForReview(agreementAccepted) {
     throw new Error(`Cannot submit while status is ${current.partner.status}.`);
   }
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb && !isPartnerDemoMode()) {
     const { data, error } = await mutateWithTimeout({
       table: 'partners',
@@ -602,19 +608,20 @@ export async function uploadVenuePhotoBlob(blob, onProgress) {
   if (blob.size > 1024 * 1024) throw new Error('Compressed photo still exceeds 1 MB.');
 
   const filePath = `${user.id}/photo_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.jpg`;
-  const sb = getSupabase();
+  const sb = getApiClient();
 
   if (sb && !isPartnerDemoMode()) {
     if (typeof onProgress === 'function') onProgress(30);
-    const { error } = await sb.storage.from('venue-photos').upload(filePath, blob, {
+    const { data: uploaded, error } = await sb.storage.from('venue-photos').upload(filePath, blob, {
       contentType: 'image/jpeg',
       upsert: false
     });
     if (error) throw error;
     if (typeof onProgress === 'function') onProgress(85);
-    const { data } = sb.storage.from('venue-photos').getPublicUrl(filePath);
+    // Prefer the API's absolute URL: the venue check requires https?:// links
+    const url = uploaded?.publicUrl || sb.storage.from('venue-photos').getPublicUrl(filePath).data?.publicUrl;
     if (typeof onProgress === 'function') onProgress(100);
-    return data?.publicUrl || '';
+    return url || '';
   }
 
   if (typeof onProgress === 'function') onProgress(50);
@@ -646,7 +653,7 @@ export async function uploadPartnerProofDoc(file, onProgress) {
 
   const ext = file.type === 'application/pdf' ? 'pdf' : file.type.split('/')[1] || 'jpg';
   const filePath = `${user.id}/proof_${Date.now()}.${ext}`;
-  const sb = getSupabase();
+  const sb = getApiClient();
 
   if (sb && !isPartnerDemoMode()) {
     if (typeof onProgress === 'function') onProgress(35);
@@ -694,7 +701,7 @@ export async function getOwnProofDocPreview(ownerPartnerId) {
   const docPath = record?.partner?.proof_doc_path;
   if (!docPath) return null;
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb && !isPartnerDemoMode()) {
     const { data, error } = await sb.storage.from('partner-docs').createSignedUrl(docPath, 300);
     if (error) throw error;
@@ -733,7 +740,7 @@ export async function updatePartnerBusinessDetails(payload, confirmReReview = fa
     throw new Error('Changing your registered business name or GSTIN requires re-verification confirmation.');
   }
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb && !isPartnerDemoMode()) {
     const { data, error } = await mutateWithTimeout({
       table: 'partners',
@@ -779,7 +786,7 @@ export async function deletePartnerAccount() {
   const current = await getPartnerRecord(true);
   const turfId = current?.turf?.id;
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb && !isPartnerDemoMode()) {
     const { error } = await mutateWithTimeout({
       table: 'partners',

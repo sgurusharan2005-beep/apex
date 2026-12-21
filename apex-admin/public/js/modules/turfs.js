@@ -2,7 +2,7 @@
  * Turfs & courts. Routes: #/turfs/<venues|bookings|utilisation>
  */
 
-import { snapshot, can, mutate, playerName, api } from '../core/store.js';
+import { snapshot, can, mutate, playerName } from '../core/store.js';
 import { esc, fmtNum, fmtMoney, fmtDate, timeAgo, localDateStr } from '../core/format.js';
 import { pageHeader, createTable, badge, tabs, confirmAction, toast, kpi, notice, modal } from '../ui/components.js';
 import { SPORTS, sportName, sportOptions } from '../core/domain.js';
@@ -27,7 +27,6 @@ export async function render(el, ctx) {
     ${pageHeader('Turfs & bookings', `${snap.turfs.length} venues`,
       can('turfs.write') && snap.capabilities?.turfWrite ? '<button class="btn btn-primary btn-sm" data-new-venue>Add venue</button>' : '')}
     ${snap.capabilities?.turfReason ? notice(esc(snap.capabilities.turfReason), 'info') : ''}
-    ${api().mode === 'supabase' ? notice('The player app still books against its built-in catalogue in this browser. Bookings appear here once turf booking is wired to <code>rpc_book_turf</code>.', 'warn') : ''}
     <section class="kpis">
       ${kpi({ label: 'Active venues', value: fmtNum(snap.turfs.filter((t) => t.is_active).length) })}
       ${kpi({ label: 'Upcoming bookings', value: fmtNum(upcoming.length) })}

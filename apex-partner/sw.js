@@ -1,7 +1,6 @@
 // APEX Partner Portal Service Worker (scoped to ./ within Partner Portal)
 // Caches partner shell + shared design system/modules, excluding demo-only modules.
-const CACHE_NAME = 'apex-partner-shell-v2';
-
+const CACHE_NAME = 'apex-partner-shell-v4';
 const APP_SHELL = [
   './',
   './index.html',
@@ -29,17 +28,18 @@ const APP_SHELL = [
   '../apex-pwa/icons/favicon-32.png',
   '../apex-pwa/icons/icon-192.png',
   '../apex-pwa/js/env.js',
-  '../apex-pwa/js/vendor/supabase.js',
   '../apex-pwa/js/config.js',
   '../apex-pwa/js/db.js',
   '../apex-pwa/js/auth.js',
   '../apex-pwa/js/auth/adapter.js',
-  '../apex-pwa/js/auth/supabase-adapter.js',
+  '../apex-pwa/js/auth/backend-adapter.js',
+  '../apex-pwa/js/api/apex-client.js',
   '../apex-pwa/js/auth/login-sheet.js',
   '../apex-pwa/js/icons.js',
   '../apex-pwa/js/sports.js',
   '../apex-pwa/js/components.js',
   '../apex-pwa/js/services/notifications.js',
+  '../apex-pwa/js/services/web-push.js',
   '../apex-pwa/js/services/turfs.js',
   '../apex-pwa/js/views/notifications-panel.js',
   '../apex-pwa/js/views/turf-booking.js'
@@ -59,6 +59,52 @@ self.addEventListener('activate', (event) => {
       .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
+});
+
+self.addEventListener('push', (event) => {
+  event.waitUntil((async () => {
+    let payload = {};
+    try {
+      payload = event.data?.json() || {};
+    } catch {
+      payload = { body: event.data?.text() || '' };
+    }
+
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (windows.some((client) =>
+      client.url.startsWith(self.registration.scope) && client.visibilityState === 'visible'
+    )) return;
+
+    const icon = new URL('../apex-pwa/icons/icon-192.png', self.registration.scope).href;
+    await self.registration.showNotification(String(payload.title || 'APEX Partner').slice(0, 120), {
+      body: String(payload.body || '').slice(0, 300),
+      icon,
+      badge: icon,
+      tag: payload.id ? `apex-${payload.id}` : undefined,
+      data: { url: payload.url || './' }
+    });
+  })());
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const scope = new URL(self.registration.scope);
+    let target = new URL(event.notification.data?.url || './', scope);
+    if (target.origin !== scope.origin || !target.pathname.startsWith(scope.pathname)) target = new URL('./', scope);
+
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const client = windows.find((item) => item.url.startsWith(scope.href));
+    if (client && typeof client.navigate === 'function') {
+      try {
+        await client.navigate(target.href);
+      } catch {
+        // Opening a fresh window is the fallback for browsers without navigate support.
+      }
+      return client.focus();
+    }
+    return self.clients.openWindow(target.href);
+  })());
 });
 
 self.addEventListener('fetch', (event) => {

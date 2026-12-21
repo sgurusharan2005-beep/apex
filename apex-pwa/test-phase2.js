@@ -35,7 +35,7 @@ if (!allExist) {
 }
 
 console.log('\n--- Checking SQL Schema & RLS in phase2_schema.sql ---');
-const sqlContent = fs.readFileSync(path.join(baseDir, 'sql/phase2_schema.sql'), 'utf8');
+const sqlContent = fs.readFileSync(path.join(baseDir, '..', 'backend/db/migrations/001_profiles_and_avatars.sql'), 'utf8');
 const sqlChecks = [
   'CREATE TABLE IF NOT EXISTS public.profiles',
   'calculate_profile_completion',

@@ -14,8 +14,16 @@
     "test:daily": "node apex-pwa/test-daily-e2e.js",
     "test:partner": "node apex-pwa/test-partner-phase1.js && node apex-pwa/test-partner-phase2.js && node apex-pwa/test-partner-phase3.js && node apex-pwa/test-partner-phase4.js",
     "test:admin": "node apex-admin/test-admin-console.js",
+    "test:admin:insights": "node --test apex-admin/test-matchmaking-insights.mjs",
     "test:link": "node apex-admin/test-customer-link.js",
-    "build": "node apex-pwa/build-production.js"
+    "build": "node apex-pwa/build-production.js",
+    "backend": "npm --prefix backend run dev",
+    "backend:migrate": "npm --prefix backend run migrate",
+    "backend:doctor": "npm --prefix backend run doctor",
+    "test:backend": "npm --prefix backend test",
+    "test:live": "node apex-pwa/test-live-backend.js",
+    "dev:live": "node dev-live.js",
+    "test:chat": "node apex-pwa/tests/test-chat-reliability.js"
   },
   "keywords": [],
   "author": "",

@@ -9,9 +9,9 @@
 import { icons } from '../icons.js';
 import { esc, renderEmptyState } from '../components.js';
 import { getCurrentUser } from '../auth.js';
-import { getUserNotifications, markAllNotificationsAsRead, markNotificationAsRead, notificationTarget, deleteNotification, deleteAllNotifications, showToast } from '../services/notifications.js';
-import { getRequestsInbox } from '../services/matches.js';
+import { getUserNotifications, markAllNotificationsAsRead, markNotificationAsRead, notificationTarget, deleteNotification, deleteAllNotifications, showToast, showNotificationToast } from '../services/notifications.js';import { getRequestsInbox } from '../services/matches.js';
 import { getUnreadMessageCount } from '../services/chat.js';
+import { disableWebPush, enableWebPush, getWebPushState } from '../services/web-push.js';
 
 function timeAgo(iso) {
   const diff = Math.max(0, Date.now() - new Date(iso).getTime());
@@ -99,7 +99,31 @@ export async function showNotificationsPanel(options = {}) {
   const deleteOne = options.deleteOne || deleteNotification;
   const deleteAll = options.deleteAll || deleteAllNotifications;
 
-  const notifs = await fetchList();
+  const [notifs, pushState] = await Promise.all([
+    fetchList(),
+    getWebPushState().catch((error) => {
+      console.warn('[APEX Push] Could not load notification settings:', error);
+      return { visible: false };
+    })
+  ]);
+
+  let pushDescription = '';
+  if (!pushState.supported) pushDescription = 'This browser does not support background alerts.';
+  else if (!pushState.enabled) pushDescription = 'Background alerts have not been enabled on the server.';
+  else if (!pushState.signedIn) pushDescription = 'Sign in to enable background alerts.';
+  else if (pushState.permission === 'denied') pushDescription = 'Notifications are blocked in browser settings.';
+  else pushDescription = pushState.subscribed ? 'Alerts can arrive when the app is closed.' : 'Get alerts even when the app is closed.';
+  const pushControl = pushState.visible ? `
+    <div class="notif-push-control">
+      <div>
+        <strong>Background alerts</strong>
+        <small>${esc(pushDescription)}</small>
+      </div>
+      ${pushState.enabled && pushState.supported && pushState.signedIn && pushState.permission !== 'denied'
+        ? `<button class="link-btn" id="btn-notif-push" type="button" ${pushState.subscribed ? 'aria-pressed="true"' : 'aria-pressed="false"'}>${pushState.subscribed ? 'Turn off' : 'Enable'}</button>`
+        : ''}
+    </div>
+  ` : '';
 
   c.innerHTML = `
     <div class="bottom-sheet-backdrop visible" id="notif-backdrop" aria-hidden="true"></div>
@@ -116,6 +140,7 @@ export async function showNotificationsPanel(options = {}) {
           <button class="sheet-close-btn" id="btn-notif-close" aria-label="Close notifications">${icons.close}</button>
         </div>
       </div>
+      ${pushControl}
       <div class="notif-list">
         ${notifs.length === 0
           ? renderEmptyState({
@@ -145,6 +170,24 @@ export async function showNotificationsPanel(options = {}) {
 
   c.querySelector('#notif-backdrop')?.addEventListener('click', hideNotificationsPanel);
   c.querySelector('#btn-notif-close')?.addEventListener('click', hideNotificationsPanel);
+  c.querySelector('#btn-notif-push')?.addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      if (pushState.subscribed) {
+        await disableWebPush();
+        showNotificationToast({ title: 'Background alerts turned off' });
+      } else {
+        await enableWebPush(options.pushApp || 'player');
+        showNotificationToast({ title: 'Background alerts enabled', body: 'You can receive alerts when the app is closed.' });
+      }
+      showNotificationsPanel(options);
+    } catch (error) {
+      console.error('[APEX Push] Could not update background notifications:', error);
+      showNotificationToast({ title: 'Could not update background alerts', body: error.message, type: 'error' });
+      showNotificationsPanel(options);
+    }
+  });
   c.querySelector('#btn-notif-read-all')?.addEventListener('click', async () => {
     await markAllRead();
     await onRefresh();

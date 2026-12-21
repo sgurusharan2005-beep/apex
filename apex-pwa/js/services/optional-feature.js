@@ -5,7 +5,7 @@
 import { getSupabase } from '../db.js';
 import { isDemoMode } from '../auth.js';
 
-const MISSING = new Set(['PGRST202', 'PGRST205', '42P01', '42883']);
+const MISSING = new Set(['PGRST202', 'PGRST205', '42P01', '42883', 'UNKNOWN_TABLE']);
 export const isMissingSchema = (error) => Boolean(error) && MISSING.has(error.code);
 
 export const isCloud = () => Boolean(getSupabase()) && !isDemoMode();

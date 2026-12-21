@@ -1,7 +1,7 @@
 /**
  * Preferences that stay fixed after first setup (pure logic, no imports).
  * Name, age and chosen sports lock; skill level, years and photo do not.
- * The database enforces the same rule (sql/migrations/04_profile_locks.sql).
+ * The database enforces the same rule (backend/db/migrations/028_profile_locks.sql).
  */
 export function isProfileLocked(profile) {
   return Boolean(profile?.full_name && profile?.age && profile?.sports_experience?.length);

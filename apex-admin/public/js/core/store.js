@@ -4,9 +4,8 @@
  */
 
 import { hasPermission } from './rbac.js';
-import { createLocalAdapter } from '../api/local-adapter.js';
-import { createSupabaseAdapter } from '../api/supabase-adapter.js';
-import { getClient, getMode } from './session.js';
+import { createApiAdapter } from '../api/api-adapter.js';
+import { getClient } from './session.js';
 
 const CACHE_MS = 20000;
 
@@ -21,11 +20,7 @@ const state = {
 export function setAdmin(admin) {
   state.admin = admin;
   state.snapshot = null;
-  state.api = admin
-    ? getMode() === 'supabase'
-      ? createSupabaseAdapter(getClient(), (p) => hasPermission(state.admin, p))
-      : createLocalAdapter(() => state.admin)
-    : null;
+  state.api = admin ? createApiAdapter(getClient(), (p) => hasPermission(state.admin, p)) : null;
 }
 
 export const getAdmin = () => state.admin;
@@ -39,7 +34,7 @@ export async function snapshot({ force = false } = {}) {
   state.inflight = state.api
     .snapshot()
     .then((snap) => {
-      snap.profileById = Object.fromEntries(snap.profiles.map((p) => [p.id, p]));
+      snap.profileById = Object.fromEntries((snap.allProfiles || snap.profiles).map((p) => [p.id, p]));
       state.snapshot = snap;
       state.snapshotAt = Date.now();
       return snap;

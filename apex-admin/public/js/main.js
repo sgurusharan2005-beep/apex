@@ -4,8 +4,8 @@
  * hash URLs (#/players/<id>) to lazily-loaded modules.
  */
 
-import { NAV, ROLES, visibleNav, hasPermission } from './core/rbac.js';
-import { getMode, restoreSession, signInWithPassword, signInDemo, signOut, startIdleWatch } from './core/session.js';
+import { NAV, visibleNav, hasPermission } from './core/rbac.js';
+import { getMode, restoreSession, signInWithPassword, signOut, startIdleWatch, onSessionEnded } from './core/session.js';
 import { setAdmin, getAdmin, invalidate } from './core/store.js';
 import { esc } from './core/format.js';
 import { icon } from './ui/icons.js';
@@ -19,13 +19,13 @@ const MODULES = {
   matchmaking: () => import('./modules/matchmaking.js'),
   matches: () => import('./modules/matches.js'),
   ratings: () => import('./modules/ratings.js'),
+  partners: () => import('./modules/partners.js'),
   turfs: () => import('./modules/turfs.js'),
   safety: () => import('./modules/safety.js'),
-  partners: () => import('./modules/partners.js'),
   communication: () => import('./modules/communication.js'),
   audit: () => import('./modules/audit.js'),
   settings: () => import('./modules/settings.js'),
-  payments: () => import('./modules/planned.js'),
+  payments: () => import('./modules/payments.js'),
   subscriptions: () => import('./modules/planned.js'),
   tournaments: () => import('./modules/planned.js'),
   marketing: () => import('./modules/planned.js'),
@@ -43,9 +43,9 @@ function renderLogin(message = '') {
     <main class="login">
       <section class="login-card" aria-labelledby="login-title">
         <div class="brand brand-lg"><span class="brand-mark">A</span><span>APEX <em>Admin</em></span></div>
-        <h1 id="login-title">${mode === 'supabase' ? 'Sign in to the admin console' : 'Demo admin console'}</h1>
+        <h1 id="login-title">${mode === 'api' ? 'Sign in to the admin console' : 'Connect the APEX API to continue'}</h1>
         ${message ? `<p class="notice notice-warn">${esc(message)}</p>` : ''}
-        ${mode === 'supabase'
+        ${mode === 'api'
           ? `<form id="login-form" class="stack" novalidate>
               <label class="field"><span>Work email</span><input name="email" type="email" autocomplete="username" required></label>
               <label class="field"><span>Password</span><input name="password" type="password" autocomplete="current-password" required minlength="8"></label>
@@ -53,14 +53,15 @@ function renderLogin(message = '') {
               <button class="btn btn-primary btn-block" type="submit">Sign in</button>
               <p class="muted small">Admin access is granted by a Super Admin. Player OTP accounts cannot sign in here.</p>
             </form>`
-          : `<p class="muted">Supabase is not configured, so this console acts on the demo data stored in <strong>this browser</strong> by the player app. Pick a role to preview its permissions.</p>
-             <form id="demo-form" class="stack">
-               <label class="field"><span>Sign in as</span><select name="role">${Object.entries(ROLES)
-                 .map(([id, r]) => `<option value="${id}">${esc(r.name)} — ${esc(r.description)}</option>`)
-                 .join('')}</select></label>
-               <button class="btn btn-primary btn-block" type="submit">Open demo console</button>
-             </form>
-             <p class="notice notice-warn">${icon('alert', 16)}<span>Demo mode has no password. Configure Supabase keys in <code>js/env.js</code> and run <code>sql/migrations/02_admin_panel.sql</code> before going live.</span></p>`}
+          : `<div class="stack" id="setup-required">
+              <p class="muted">The admin console works only through the APEX API, against the live database. There is no demo mode.</p>
+              <ol class="steps">
+                <li>Run the API: <code>cd backend</code>, set <code>DATABASE_URL</code> (Supabase, AWS or GCP Postgres) in its <code>.env</code>, then <code>npm run migrate</code> and <code>npm start</code>.</li>
+                <li>Add this site's address to the API's <code>CORS_ORIGINS</code>.</li>
+                <li>Put the API address in <code>apex-admin/public/js/env.js</code> as <code>apiUrl</code>.</li>
+                <li>Create the first Super Admin with <code>npm run admin:create</code> in <code>backend/</code>, then reload this page.</li>
+              </ol>
+            </div>`}
       </section>
     </main>`;
 
@@ -86,11 +87,14 @@ function renderLogin(message = '') {
       btn.textContent = 'Sign in';
     }
   });
-  document.getElementById('demo-form')?.addEventListener('submit', (e) => {
-    e.preventDefault();
-    onSignedIn(signInDemo(e.target.role.value));
-  });
 }
+
+// The API ended the session (refresh token revoked/reused, account removed)
+onSessionEnded(() => {
+  if (!getAdmin()) return;
+  setAdmin(null);
+  renderLogin('Your session ended. Please sign in again.');
+});
 
 function onSignedIn(admin) {
   setAdmin(admin);
@@ -111,7 +115,6 @@ async function doSignOut() {
 // ------------------------------------------------------------------ shell
 function renderShell() {
   const admin = getAdmin();
-  const mode = getMode();
   app.innerHTML = `
     <a class="skip" href="#main">Skip to content</a>
     <div class="shell">
@@ -125,7 +128,7 @@ function renderShell() {
           )
           .join('')}</ul></nav>
         <div class="sidebar-foot">
-          <span class="mode-pill mode-${mode}">${mode === 'supabase' ? 'Live · Supabase' : 'Demo · this browser'}</span>
+          <span class="mode-pill mode-api">Live · APEX API</span>
         </div>
       </aside>
       <div class="sidebar-scrim" data-close-nav></div>
@@ -135,7 +138,7 @@ function renderShell() {
           <div class="topbar-title" id="topbar-title"></div>
           <div class="topbar-right">
             <button class="icon-btn" data-refresh title="Reload data" aria-label="Reload data">${icon('refresh')}</button>
-            <div class="who"><strong>${esc(admin.full_name || admin.email)}</strong><span>${esc(admin.role_name)}${admin.demo ? ' · demo' : ''}</span></div>
+            <div class="who"><strong>${esc(admin.full_name || admin.email)}</strong><span>${esc(admin.role_name)}</span></div>
             <button class="icon-btn" data-signout title="Sign out" aria-label="Sign out">${icon('logout')}</button>
           </div>
         </header>
@@ -204,22 +207,9 @@ async function route() {
 
 window.addEventListener('hashchange', route);
 
-// ------------------------------------------------------------------ live link to the player app
-// Demo (same origin via `npm run dev`): the player app writes apex_* keys in
-// another tab → the browser fires `storage` here → drop the cache and redraw,
-// unless the admin is mid-edit (open dialog or focused field).
-// Live: the snapshot cache is short; also drop it whenever the tab regains focus.
-let syncTimer = null;
-window.addEventListener('storage', (e) => {
-  if (!getAdmin() || getMode() !== 'demo' || !e.key || !e.key.startsWith('apex_')) return;
-  if (e.key.startsWith('apex-admin') || e.key === 'apex_admin_demo_session') return;
-  invalidate();
-  clearTimeout(syncTimer);
-  syncTimer = setTimeout(() => {
-    const busy = document.querySelector('.modal-backdrop') || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '');
-    if (!busy) route();
-  }, 400);
-});
+// ------------------------------------------------------------------ freshness
+// Players act all the time: drop the short snapshot cache whenever the admin
+// comes back to this tab, so the next screen shows current data.
 window.addEventListener('focus', () => getAdmin() && invalidate());
 
 // ------------------------------------------------------------------ boot
@@ -231,6 +221,6 @@ window.addEventListener('focus', () => getAdmin() && invalidate());
     else renderLogin();
   } catch (err) {
     console.error(err);
-    renderLogin('Could not restore your session. Please sign in again.');
+    renderLogin(err?.message && /APEX API client/.test(err.message) ? err.message : 'Could not restore your session. Please sign in again.');
   }
 })();

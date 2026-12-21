@@ -92,8 +92,8 @@ async function runTests() {
 
   // A2: Supabase URL/anon key config module validation
   const configContent = fs.readFileSync(path.join(baseDir, 'js/config.js'), 'utf8');
-  assert(configContent.includes('isSupabaseConfigured') && configContent.includes('checkConfigStatus'),
-    'A2: Supabase URL and anon key load from config; missing keys produce clear notification');
+  assert(configContent.includes('isBackendConfigured') && configContent.includes('checkConfigStatus'),
+    'A2: Backend API URL loads from config; a missing URL produces a clear notification');
 
   // A4: 5 Test numbers configured
   const authContent = fs.readFileSync(path.join(baseDir, 'js/auth.js'), 'utf8');

@@ -65,6 +65,7 @@ function bookingStatusBadge(b) {
   if (b.status === 'no_show') return 'NO-SHOW';
   if (b.status === 'completed') return `${esc(b.code)} · COMPLETED`;
   if (b.status === 'checked_in') return `${esc(b.code)} · CHECKED IN`;
+  if (b.status === 'pending_payment') return 'PAYMENT PENDING';
   return esc(b.code);
 }
 
@@ -980,11 +981,57 @@ export async function showBookingSheet({ turf, sport, onBooked = null, initialDa
       btn.disabled = true;
       try {
         const booking = await createBooking({ turfId: turf.id, sport: selectedSport, date: selectedDate, slot: selectedSlot });
+        if (booking.status === 'pending_payment') {
+          // Court is held while the player pays; only the server can confirm it
+          btn.textContent = 'Opening payment…';
+          const { payForBooking } = await import('../services/payments.js');
+          try {
+            await payForBooking(booking);
+          } catch (payErr) {
+            renderPaymentPending(booking, payErr);
+            refreshBadges();
+            return;
+          }
+          booking.status = 'confirmed';
+        }
         renderSuccess(booking);
         refreshBadges();
         if (typeof onBooked === 'function') onBooked(booking);
       } catch (err) {
         c.querySelector('#booking-error').textContent = err.message || 'Booking failed. Please try again.';
+        btn.disabled = false;
+      }
+    });
+  }
+
+  /** Payment not finished: the court stays held until hold_expires_at; the player can retry from here or Profile */
+  function renderPaymentPending(b, err) {
+    const until = b.hold_expires_at ? new Date(b.hold_expires_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+    c.querySelector('.turf-dialog').innerHTML = `
+      <div class="booking-success">
+        <span class="label-upper" style="color: var(--error);">PAYMENT NOT COMPLETED</span>
+        <h2 style="font-size: 1.3rem; margin-top: 4px;">${esc(b.turf_name)}</h2>
+        <p class="text-muted" style="margin-top: 4px;">${esc(err?.code === 'PAYMENT_CANCELLED' ? 'You closed the payment window.' : err?.message || 'The payment did not go through.')}</p>
+        <p class="text-muted" style="font-size: 0.78rem;">${until ? `We're holding this court for you until ${esc(until)}.` : ''} You can also pay later from Profile → My turf bookings.</p>
+        <span class="inline-error" id="pay-retry-error" style="display: block;"></span>
+        <div class="btn-row" style="margin-top: 16px;">
+          <button type="button" class="btn-pill btn-outline" id="btn-pay-later">Later</button>
+          <button type="button" class="btn-pill btn-accent" id="btn-pay-retry">Pay now</button>
+        </div>
+      </div>`;
+    c.querySelector('#btn-pay-later').addEventListener('click', closeSheet);
+    c.querySelector('#btn-pay-retry').addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      try {
+        const { payForBooking } = await import('../services/payments.js');
+        await payForBooking(b);
+        b.status = 'confirmed';
+        renderSuccess(b);
+        refreshBadges();
+        if (typeof onBooked === 'function') onBooked(b);
+      } catch (e2) {
+        c.querySelector('#pay-retry-error').textContent = e2.message || 'Payment failed.';
         btn.disabled = false;
       }
     });
@@ -998,7 +1045,7 @@ export async function showBookingSheet({ turf, sport, onBooked = null, initialDa
         <h2 style="font-size: 1.35rem; margin-top: 4px;">${esc(b.turf_name)}</h2>
         <p class="text-muted" style="margin-top: 4px;">${esc(sportName(b.sport))} · ${esc(formatDateLabel(b.date))} · ${esc(formatHourSlot(b.slot))}</p>
         <div class="booking-code-big" aria-label="Booking code">${esc(b.code)}</div>
-        <p class="text-muted" style="font-size: 0.78rem;">Show this code at the front desk · Pay ₹${b.price} at the venue</p>
+        <p class="text-muted" style="font-size: 0.78rem;">Show this code at the front desk · ${b.payment === 'online' ? `Paid ₹${b.price} online` : `Pay ₹${b.price} at the venue`}</p>
         <div class="btn-row" style="margin-top: 16px;">
           <button type="button" class="btn-pill btn-outline" id="btn-booking-post">Find an opponent</button>
           <button type="button" class="btn-pill" id="btn-booking-done">Done</button>
@@ -1032,11 +1079,12 @@ export async function renderMyBookings(mount) {
     <div class="booking-row ${b.status === 'cancelled' ? 'cancelled' : ''}">
       <div style="min-width: 0;">
         <a href="#/turf/${esc(b.turf_id)}" class="turf-name-link"><strong>${esc(b.turf_name)}</strong></a>
-        <div class="text-muted" style="font-size: 0.74rem;">${esc(sportName(b.sport))} · ${esc(formatDateLabel(b.date))} · ${esc(formatHourSlot(b.slot))} · Pay ₹${b.price} at venue</div>
+        <div class="text-muted" style="font-size: 0.74rem;">${esc(sportName(b.sport))} · ${esc(formatDateLabel(b.date))} · ${esc(formatHourSlot(b.slot))} · ${b.payment === 'online' ? `₹${b.price} online` : `Pay ₹${b.price} at venue`}</div>
       </div>
       <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
         <span class="booking-code">${bookingStatusBadge(b)}</span>
-        ${canCancel && b.status === 'confirmed' ? `<button type="button" class="link-btn btn-cancel-booking" data-id="${esc(b.id)}">Cancel</button>` : ''}
+        ${canCancel && b.status === 'pending_payment' ? `<button type="button" class="link-btn btn-pay-booking" data-id="${esc(b.id)}">Pay now</button>` : ''}
+        ${canCancel && ['confirmed', 'pending_payment'].includes(b.status) ? `<button type="button" class="link-btn btn-cancel-booking" data-id="${esc(b.id)}">Cancel</button>` : ''}
       </div>
     </div>
   `;
@@ -1053,6 +1101,20 @@ export async function renderMyBookings(mount) {
       ${past.slice(0, 5).map((b) => row(b, false)).join('')}
     </div>
   `;
+  mount.querySelectorAll('.btn-pay-booking').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const b = upcoming.find((x) => x.id === btn.getAttribute('data-id'));
+      btn.disabled = true;
+      try {
+        const { payForBooking } = await import('../services/payments.js');
+        await payForBooking(b);
+        showToast('Payment received. Booking confirmed!');
+      } catch (err) {
+        if (err.code !== 'PAYMENT_CANCELLED') showToast(err.message || 'Payment failed.', 'error');
+      }
+      renderMyBookings(mount);
+    });
+  });
   mount.querySelectorAll('.btn-cancel-booking').forEach((btn) => {
     btn.addEventListener('click', async () => {
       if (!confirm('Cancel this booking?')) return;

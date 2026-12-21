@@ -4,7 +4,8 @@
  */
 
 import { snapshot, can, mutate, playerName } from '../core/store.js';
-import { esc, fmtNum, fmtDate, timeAgo, localDateStr } from '../core/format.js';
+import { esc, fmtNum, fmtDate, fmtPct, timeAgo, localDateStr } from '../core/format.js';
+import { summarizeMatchmaking } from '../core/matchmaking-insights.js';
 import { pageHeader, createTable, badge, tabs, confirmAction, toast, kpi, notice } from '../ui/components.js';
 import { sportName, sportOptions, isPostExpiredButOpen, findDoubleBookings, findDuplicateRequests } from '../core/domain.js';
 
@@ -12,13 +13,19 @@ const TABS = [
   { id: 'posts', label: 'Game posts' },
   { id: 'requests', label: 'Requests' },
   { id: 'queue', label: 'Integrity queue' },
+  { id: 'insights', label: 'Insights' },
   { id: 'settings', label: 'Engine settings' }
 ];
+
+let insightDays = 30;
 
 export async function render(el, ctx) {
   const tab = ctx.params[0] || 'posts';
   const snap = await snapshot();
   const today = localDateStr();
+  const insight = tab === 'insights'
+    ? summarizeMatchmaking(snap.posts, snap.requests, { days: insightDays, today })
+    : null;
 
   const open = snap.posts.filter((p) => p.status === 'open' && !isPostExpiredButOpen(p, today));
   const stale = snap.posts.filter((p) => isPostExpiredButOpen(p, today));
@@ -59,7 +66,79 @@ export async function render(el, ctx) {
   if (tab === 'posts') postsTab(body, snap, today, ctx);
   else if (tab === 'requests') requestsTab(body, snap);
   else if (tab === 'queue') queueTab(body, snap, stale, conflicts, dupes);
+  else if (tab === 'insights') insightsTab(body, insight, insightDays, ctx);
   else settingsTab(body, snap, ctx);
+}
+
+function formatDuration(ms) {
+  if (ms === null) return '—';
+  const minutes = Math.round(ms / 60000);
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  return remainder ? `${hours}h ${remainder}m` : `${hours}h`;
+}
+
+function insightsTab(host, insight, days, ctx) {
+  host.innerHTML = `
+    ${notice('Observed outcomes for posts created in the selected period. This is historical funnel analytics; it does not rank or change player-facing matches. The admin snapshot is capped at 5,000 posts and requests.', 'info')}
+    <div class="seg" role="group" aria-label="Post cohort period" style="margin: 16px 0;">
+      ${[7, 30, 90].map((n) => `<button type="button" class="seg-btn ${n === days ? 'is-active' : ''}" data-insight-days="${n}" aria-pressed="${n === days}">Last ${n} days</button>`).join('')}
+    </div>
+    <section class="kpis kpis-4">
+      ${kpi({ label: 'Posts created', value: fmtNum(insight.postCount), hint: `Last ${days} days` })}
+      ${kpi({ label: 'Posts with requests', value: fmtPct(insight.requestRate), hint: `${fmtNum(insight.postsWithRequests)} of ${fmtNum(insight.postCount)}` })}
+      ${kpi({ label: 'Matched posts', value: fmtPct(insight.matchRate), hint: `${fmtNum(insight.matchedPosts)} of ${fmtNum(insight.postCount)}` })}
+      ${kpi({ label: 'Request acceptance', value: fmtPct(insight.acceptanceRate), hint: `${fmtNum(insight.acceptedRequestCount)} accepted of ${fmtNum(insight.decidedRequestCount)} decided` })}
+      ${kpi({ label: 'Median response time', value: formatDuration(insight.medianResponseMs), hint: 'Accepted or declined requests' })}
+      ${kpi({ label: 'Pending >24 hours', value: fmtNum(insight.pendingOver24h.length), tone: insight.pendingOver24h.length ? 'warn' : '' })}
+      ${kpi({ label: 'Open posts, no requests >48h', value: fmtNum(insight.unrequestedOpenPosts.length), tone: insight.unrequestedOpenPosts.length ? 'warn' : '' })}
+    </section>
+    <section class="card" style="margin-top: 16px;">
+      <header class="card-head"><h2>Funnel by sport</h2><span class="muted small">Post cohort outcomes</span></header>
+      <div id="mm-insights-sports"></div>
+    </section>
+    <section class="grid-2" style="margin-top: 16px;">
+      <article class="card">
+        <header class="card-head"><h2>Requests waiting over 24 hours</h2></header>
+        ${insight.pendingOver24h.length ? `<ul class="plain">${insight.pendingOver24h.slice(0, 8).map(({ post, ageHours }) => `
+          <li><b>${esc(sportName(post?.sport))}</b> · ${esc(post?.place || 'Location not set')}<br>
+            <small class="muted">Waiting ${fmtNum(ageHours)}h · game ${esc(fmtDate(post?.scheduled_date))}</small>
+          </li>`).join('')}</ul>` : '<p class="muted small">No requests have been waiting longer than 24 hours.</p>'}
+        ${insight.pendingOver24h.length > 8 ? `<a class="btn btn-sm" href="#/matchmaking/requests">Review all ${fmtNum(insight.pendingOver24h.length)} pending requests</a>` : ''}
+      </article>
+      <article class="card">
+        <header class="card-head"><h2>Open posts without requests</h2></header>
+        ${insight.unrequestedOpenPosts.length ? `<ul class="plain">${insight.unrequestedOpenPosts.slice(0, 8).map((post) => `
+          <li><b>${esc(sportName(post.sport))}</b> · ${esc(post.place || 'Location not set')}<br>
+            <small class="muted">Posted ${esc(timeAgo(post.created_at))} · game ${esc(fmtDate(post.scheduled_date))}</small>
+          </li>`).join('')}</ul>` : '<p class="muted small">No open posts are both older than 48 hours and without a request.</p>'}
+        ${insight.unrequestedOpenPosts.length > 8 ? `<a class="btn btn-sm" href="#/matchmaking/posts">Review all ${fmtNum(insight.unrequestedOpenPosts.length)} posts</a>` : ''}
+      </article>
+    </section>`;
+
+  createTable(host.querySelector('#mm-insights-sports'), {
+    id: 'matchmaking-insights',
+    rows: insight.bySport,
+    exportName: `apex-matchmaking-insights-${days}d`,
+    initialSort: { key: 'posts', dir: 'desc' },
+    emptyTitle: 'No posts in this period',
+    columns: [
+      { key: 'sport', label: 'Sport', render: (row) => esc(sportName(row.sport)) },
+      { key: 'posts', label: 'Posts', cls: 'num' },
+      { key: 'requestedPosts', label: 'With requests', cls: 'num' },
+      { key: 'matchedPosts', label: 'Matched', cls: 'num' },
+      { key: 'requests', label: 'Requests', cls: 'num' },
+      { key: 'acceptanceRate', label: 'Acceptance', cls: 'num', render: (row) => fmtPct(row.acceptanceRate) }
+    ]
+  });
+
+  host.querySelectorAll('[data-insight-days]').forEach((button) => {
+    button.addEventListener('click', () => {
+      insightDays = Number(button.dataset.insightDays);
+      ctx.rerender();
+    });
+  });
 }
 
 function postsTab(host, snap, today, ctx) {
@@ -151,7 +230,7 @@ function settingsTab(host, snap, ctx) {
   const field = (name, label, min, max, unit = '') =>
     `<label class="field"><span>${esc(label)}</span><span class="input-unit"><input type="number" name="${name}" value="${esc(s[name])}" min="${min}" max="${max}" step="1" ${editable ? '' : 'disabled'} required>${unit ? `<em>${esc(unit)}</em>` : ''}</span></label>`;
   host.innerHTML = `
-    ${notice('<b>Enforced in the player app now:</b> max open requests per player and the request expiry window (a request stops counting toward the limit after it expires). The database enforces them too. <b>Stored for later:</b> the score weights, distance, rating tolerance and minimum score. The player app is a post-and-request marketplace with no ranking engine yet, so nothing reads them.', 'info')}
+    ${notice('<b>Enforced in the player app now:</b> max open requests per player and the request expiry window (a request stops counting toward the limit after it expires). The database enforces them too. <b>Stored for later:</b> score weights, distance, rating tolerance and minimum score. Insights reports observed post/request outcomes but does not apply ranking; location coordinates and a player-facing ranking engine are still needed.', 'info')}
     <form id="mm-settings" class="settings-form" novalidate>
       <fieldset><legend>Score weights <span class="muted small">(must total 100)</span></legend>
         <div class="form-row">${field('skill_weight', 'Skill', 0, 100, '%')}${field('distance_weight', 'Distance', 0, 100, '%')}${field('schedule_weight', 'Schedule', 0, 100, '%')}</div>

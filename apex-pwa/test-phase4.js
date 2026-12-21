@@ -38,7 +38,7 @@ if (!allExist) {
 }
 
 console.log('\n--- Checking SQL Schema in phase4_schema.sql ---');
-const sqlContent = fs.readFileSync(path.join(baseDir, 'sql/phase4_schema.sql'), 'utf8');
+const sqlContent = fs.readFileSync(path.join(baseDir, '..', 'backend/db/migrations/003_requests_matches_chat.sql'), 'utf8');
 const sqlChecks = [
   'CREATE TABLE IF NOT EXISTS public.requests',
   'CREATE TABLE IF NOT EXISTS public.matches',

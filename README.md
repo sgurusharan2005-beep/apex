@@ -13,18 +13,25 @@ npm start              # → http://localhost:8080/apex-pwa/ & http://localhost:
 
 No build step. Plain HTML/CSS/ES modules in `apex-pwa/` (Player App) and `apex-partner/` (Partner Portal).
 
+`npm start` runs the player and partner apps in demo mode by default. `npm run dev` serves Player, Partner, and Admin on one origin in demo mode. To connect all three to the same API and database, configure `backend/.env`, apply migrations, then run `npm run dev:live`:
+
+- Player: `http://localhost:8080/`
+- Partner: `http://localhost:8080/apex-partner/`
+- Admin: `http://localhost:8080/admin/`
+
 ## APEX Partner Portal (`apex-partner/`)
 
 Sports venue owners register, verify ownership, manage courts/pricing/photos, check players in by `APX-XXXXX` code (Pay at the venue), and block court availability in sync with the Player App:
 
 - **URL (local):** `http://localhost:8080/apex-partner/`
 - **Demo Mode:** Uses OTP `123456` with isolated `apex_partner_` session keys (the same phone number can act as both Player and Partner without overwriting either profile). Use **"Demo: Approve me"** to test post-approval venue management, bookings check-in, recurring court blocks, and 8-week insights.
-- **Database Migration:** Apply `apex-pwa/sql/migrations/03_partner_portal.sql` after existing migrations when running against live Supabase (adds `partners`, `turf_sports`, `turf_slot_blocks`, `turf_slot_counts`, `venue-photos` + private `partner-docs` buckets, and RLS-hardened RPCs).
+- **Backend:** Like the player app and admin console, the portal talks only to the APEX API (`apiUrl` in `apex-pwa/js/env.js`): sign-in, registration RPCs, photo/proof uploads and live booking updates. The schema is `backend/db/migrations/015_partner_portal.sql` (run `npm run migrate` in `backend/`): `partners`, `turf_sports`, `turf_slot_blocks`, `turf_slot_counts`, the public `venue-photos` and private `partner-docs` buckets, and RLS-hardened RPCs.
+- **Verification:** Admins review submissions in the admin console under **Venue Partners** (`#/partners`): they open the private proof document via a short-lived signed link and approve, reject or suspend with a reason. The partner is notified, the venue goes live or is hidden, and the decision is audited. Turf Managers can review; Operations and Support admins can view.
 - **Production Build:** `npm run build` compiles standalone `apex-pwa/dist/` and `apex-partner/dist/` bundles, stripping all demo auth adapters, demo seeds, dev approval buttons, OTP `123456`, and test numbers.
 
 ## Demo mode (current)
 
-When `apex-pwa/js/env.js` has **empty** Supabase keys, the app runs in demo mode:
+When `apex-pwa/js/env.js` has an **empty** `apiUrl`, the app runs in demo mode:
 
 - Sign in with **any 10-digit number**, OTP **123456** (no real SMS).
 - All data (players, posts, matches, chats) is stored in **this browser** (localStorage).
@@ -92,7 +99,29 @@ Any static host works. Configs included:
 
 ## Going live (real OTP + cloud data)
 
-1. Create a Supabase project, run `apex-pwa/sql/phase2_schema.sql`, `phase3_schema.sql`, `phase4_schema.sql`, `migrations/`, then `phase6_turf_bookings.sql`.
-2. Enable Phone auth with an SMS provider (Twilio / MSG91) in Supabase.
-3. Put the project URL + **anon** key in `apex-pwa/js/env.js` (never the secret/service-role key).
+Everything server-side lives in [`backend/`](backend/README.md): a Node.js API in front of PostgreSQL, with pluggable SMS and file storage. The frontends only know the API URL. **Moving between Supabase, AWS and GCP means changing the backend's environment variables, never the app code.**
+
+1. Start the backend: `cd backend && npm install && cp .env.example .env`, point `DATABASE_URL` at any Postgres 14+ (Supabase, RDS, Cloud SQL or local), then `npm run migrate` and `npm run dev`.
+2. Pick an SMS provider (`SMS_PROVIDER=twilio | msg91 | sns`) and a storage driver (`STORAGE_DRIVER=s3` works for AWS S3, GCS, R2 and Supabase Storage).
+3. Keep the committed `apex-pwa/js/env.js` and `apex-admin/public/js/env.js` at `apiUrl: ''`. The production build writes the live API URL in (`APEX_API_URL`, default the Render backend). No keys or secrets ever go in the frontend.
 4. `npm run build` → deploy `apex-pwa/dist/` (demo login and test numbers are stripped and verified).
+
+```bash
+npm run backend            # API on :4000 (backend/.env)
+npm run backend:migrate    # apply backend/db/migrations
+npm run test:backend       # API tests against a real Postgres (TEST_DATABASE_URL)
+npm run test:live          # real player app ↔ API ↔ Postgres in Chromium (TEST_DATABASE_URL)
+```
+
+## How changes reach live
+
+| Part | Hosted on | Deploys from |
+|---|---|---|
+| Backend API (`backend/`) | Render (`https://apex-vmqc.onrender.com`) | `main` |
+| Player app + partner portal | GitHub Pages (`.github/workflows/deploy-pages.yml`) | `main` |
+| Database schema | Supabase Postgres | `backend/db/migrations` via `npm run migrate` |
+
+1. **Branch from `main`, open a pull request.** The `CI` workflow runs the backend tests and the admin, player, chat and partner browser tests against a real Postgres. Merge only when it is green. Keep feature branches short-lived.
+2. **Merging to `main` deploys both** the backend (Render) and the apps (Pages), so they never drift apart.
+3. **Database changes:** add the next numbered file in `backend/db/migrations/`, then after merging run `cd backend && npm run migrate` against the live database. Never change the live schema any other way (no Supabase SQL editor, no `supabase db push`); the old Supabase migrations are retired in `backend/db/legacy-supabase/`.
+4. **`Keep backend awake`** pings the backend every 10 minutes so Render's free plan does not sleep it. Delete that workflow once the backend is on a paid plan.

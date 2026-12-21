@@ -1,13 +1,13 @@
 /**
  * APEX Partner Venue Management Service (Phase 2)
  *
- * - Supabase production mode: calls `rpc_update_partner_venue` and
+ * - Backend production mode: calls `rpc_update_partner_venue` and
  *   `rpc_toggle_venue_active` via `mutateWithTimeout` (no blind write retries).
  * - Demo mode: persists to `apex_partner_record_*` and syncs live into
  *   `apex_local_turfs` so Player App updates immediately on the same origin.
  */
 
-import { getSupabase, mutateWithTimeout } from '../../../apex-pwa/js/db.js';
+import { getApiClient, mutateWithTimeout } from '../../../apex-pwa/js/db.js';
 import { getSportById } from '../../../apex-pwa/js/sports.js';
 import { normalizeTurfRecord } from '../../../apex-pwa/js/services/turfs.js';
 import {
@@ -105,7 +105,7 @@ export async function updatePartnerVenue(payload) {
 
   validateVenuePayload(payload);
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb && !isPartnerDemoMode()) {
     const { data, error } = await mutateWithTimeout({
       table: 'turfs',
@@ -165,7 +165,7 @@ export async function toggleVenueActive(isActive) {
   const user = await getCurrentPartnerUser();
   if (!user) throw new Error('Please sign in first.');
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb && !isPartnerDemoMode()) {
     const { data, error } = await mutateWithTimeout({
       table: 'turfs',

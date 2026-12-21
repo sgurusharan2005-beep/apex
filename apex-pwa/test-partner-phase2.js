@@ -132,11 +132,11 @@ async function run() {
 
   try {
     console.log('\n▶ 1. SQL Security & Schema Invariants (Phase 2)');
-    const sql = fs.readFileSync(path.join(__dirname, 'sql', 'migrations', '03_partner_portal.sql'), 'utf8');
+    const sql = fs.readFileSync(path.join(__dirname, '..', 'backend', 'db', 'migrations', '015_partner_portal.sql'), 'utf8');
     check(sql.includes('ALTER TABLE public.turf_slot_blocks ENABLE ROW LEVEL SECURITY'), 'turf_slot_blocks has RLS enabled');
     check(
-      sql.includes('CREATE OR REPLACE VIEW public.turf_slot_counts AS') &&
-      !sql.slice(sql.indexOf('CREATE OR REPLACE VIEW public.turf_slot_counts')).split(';')[0].includes('user_id'),
+      /CREATE (OR REPLACE )?VIEW public\.turf_slot_counts AS/.test(sql) &&
+      !sql.slice(sql.search(/CREATE (OR REPLACE )?VIEW public\.turf_slot_counts/)).split(';')[0].includes('user_id'),
       'turf_slot_counts view exposes zero player PII'
     );
     check(sql.includes('DROP POLICY IF EXISTS "Users cancel own bookings" ON public.turf_bookings'), 'Direct client UPDATE policy dropped on turf_bookings');

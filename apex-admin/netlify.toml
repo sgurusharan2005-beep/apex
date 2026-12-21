@@ -2,7 +2,7 @@
 # In Netlify set "Base directory" to apex-admin.
 [build]
   publish = "public"
-  command = ""
+  command = "node write-env.js"
 
 [[headers]]
   for = "/*"

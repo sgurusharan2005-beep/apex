@@ -1,10 +1,10 @@
 /**
  * APEX Partner Notifications Service
- * Uses shared db.js (queryWithRetry, mutateWithTimeout, subscribeToTable) in Supabase mode
+ * Uses shared db.js (queryWithRetry, mutateWithTimeout, subscribeToTable) in backend mode
  * and isolated apex_partner_notifications in Demo Mode.
  */
 
-import { queryWithRetry, mutateWithTimeout, subscribeToTable, getSupabase, clearMemoryCache } from '../../../apex-pwa/js/db.js';
+import { queryWithRetry, mutateWithTimeout, subscribeToTable, getApiClient, clearMemoryCache } from '../../../apex-pwa/js/db.js';
 import { showNotificationToast } from '../../../apex-pwa/js/services/notifications.js';
 import { getCurrentPartnerUser, isPartnerDemoMode } from '../partner-auth.js';
 
@@ -46,7 +46,7 @@ export async function getPartnerNotifications(limit = 30) {
   const user = await getCurrentPartnerUser();
   if (!user) return [];
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb && !isPartnerDemoMode()) {
     const { data } = await queryWithRetry({
       table: 'notifications',
@@ -71,7 +71,7 @@ export async function markPartnerNotificationRead(id) {
   const user = await getCurrentPartnerUser();
   if (!user) return;
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb && !isPartnerDemoMode()) {
     await mutateWithTimeout({
       table: 'notifications',
@@ -95,7 +95,7 @@ export async function markAllPartnerNotificationsRead() {
   const user = await getCurrentPartnerUser();
   if (!user) return;
 
-  const sb = getSupabase();
+  const sb = getApiClient();
   if (sb && !isPartnerDemoMode()) {
     await mutateWithTimeout({
       table: 'notifications',
@@ -162,7 +162,7 @@ export function resolvePartnerNotifHash(n) {
 }
 
 export function subscribeToPartnerNotifications(userId, onNotif) {
-  if (getSupabase() && !isPartnerDemoMode()) {
+  if (getApiClient() && !isPartnerDemoMode()) {
     return subscribeToTable({
       table: 'notifications',
       filter: `user_id=eq.${userId}`,

@@ -187,10 +187,6 @@ function initCrossTabSync() {
           );
         } catch (err) {}
       }
-      // Admin console (same origin in dev) changed this player's account or the rules
-      if (keys.some((k) => k === 'apex_admin_profile_meta' || k === 'apex_admin_matching_settings')) {
-        renderAccountBanner({ force: true });
-      }
       lastNotifIds = await currentNotifIds();
       refreshBadges();
 
@@ -506,6 +502,17 @@ async function initApp() {
   ensureSessionReady().then(async () => {
     try {
       await syncLiveNotifications({ toastNew: false });
+      const user = await getCurrentUser();
+      // Back from a hosted payment page (Stripe / Cashfree)? Verify with the server.
+      if (user && /[?&]payment_id=/.test(window.location.href)) {
+        const { handlePaymentReturn } = await import('./services/payments.js');
+        const r = await handlePaymentReturn();
+        if (r?.payment?.status === 'paid') showNotificationToast({ title: 'Payment received', body: 'Your court booking is confirmed.', actionHash: '#/profile' });
+        else if (r?.cancelled) showNotificationToast({ title: 'Payment cancelled', body: 'Your court is held for a few minutes. Pay from Profile.', actionHash: '#/profile' });
+        else if (r?.payment) showNotificationToast({ title: 'Payment processing', body: "We'll confirm the booking as soon as the bank does.", actionHash: '#/profile' });
+        else if (r?.error) showNotificationToast({ title: 'Could not confirm payment', body: r.error, type: 'error' });
+        refreshBadges();
+      }
       checkAndShowMatchCelebration();
     } catch (e) {
       console.warn('[APEX] Session check non-blocking error:', e);
