@@ -170,7 +170,7 @@ const schema = z
     REALTIME_HEARTBEAT_SECONDS: int(25)
   })
   .superRefine((c, ctx) => {
-    const fail = (path, message) => ctx.addIssue({ code: z.ZodIssueCode.custom, path: [path], message });
+    const fail = (path, message) => ctx.addIssue({ code: 'custom', path: [path], message });
     if (c.CORS_ORIGINS.includes(null)) {
       fail('CORS_ORIGINS', 'each entry must be an origin like https://apex-app.vercel.app (no path)');
     }

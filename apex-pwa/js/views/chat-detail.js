@@ -237,7 +237,7 @@ export async function renderChatDetailView(container, matchId) {
           <div class="result-box pending">
             <div>
               <strong style="font-size: 0.86rem; display: block;">Result submitted: ${winnerLabel}</strong>
-              <span style="font-size: 0.75rem; color: var(--muted);">Waiting for ${esc(opponentName)} to confirm. Elo updates the moment they do.</span>
+              <span style="font-size: 0.75rem; color: var(--muted);">Waiting for ${esc(opponentName)} to confirm. Elo updates the moment they do, or automatically after 48 hours.</span>
             </div>
           </div>
         `;
@@ -251,7 +251,7 @@ export async function renderChatDetailView(container, matchId) {
             <strong style="font-size: 0.88rem;">Confirm match result</strong>
           </div>
           <p style="font-size: 0.8rem; color: var(--muted); margin-bottom: 10px;">
-            ${esc(opponentName)} reported: <strong style="color: var(--text);">${theyWon ? `${esc(opponentName)} won` : 'You won'}</strong>. Is that right?
+            ${esc(opponentName)} reported: <strong style="color: var(--text);">${theyWon ? `${esc(opponentName)} won` : 'You won'}</strong>. Is that right? If you don't answer within 48 hours, it is confirmed automatically.
           </p>
           <div class="btn-row">
             <button id="btn-dispute-result" class="btn-pill btn-outline btn-sm" type="button">No, dispute</button>

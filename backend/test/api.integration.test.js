@@ -1328,3 +1328,80 @@ test('dates are India time: no function or view uses the server date (CURRENT_DA
   );
   assert.deepEqual(rows.map((r) => r.name), [], 'use public.apex_today() instead of CURRENT_DATE');
 });
+
+test('matches close by themselves (032): unanswered results confirm after 48 h, unfinished matches close', { skip }, async () => {
+  const { runJobsOnce } = await import('../src/modules/jobs/runner.js');
+  const [A, B, C, D] = [await signIn(), await signIn(), await signIn(), await signIn()];
+  await completeProfile(A, 'Auto A');
+  await completeProfile(B, 'Auto B');
+  await completeProfile(C, 'Auto C');
+  await completeProfile(D, 'Auto D');
+  const mk = async (p1, p2, date) => (await c.db.query(
+    `INSERT INTO public.matches (player1_id, player2_id, sport, scheduled_date, time_slot) VALUES ($1, $2, 'badminton', $3, 'evening') RETURNING id`,
+    [p1.user.id, p2.user.id, date])).rows[0].id;
+  const report = async (who, match, winner) => {
+    const r = await rpc(who.access_token, 'rpc_report_match_result', { p_match_id: match, p_winner_id: winner.user.id });
+    assert.equal(r.status, 200, r.text);
+  };
+  const age = (match, hours) => c.db.query(`UPDATE public.matches SET result_reported_at = NOW() - make_interval(hours => $2) WHERE id = $1`, [match, hours]);
+  const row = async (match) => (await c.db.query('SELECT status, result_status, confirmed_by_id, result_reported_at FROM public.matches WHERE id = $1', [match])).rows[0];
+  const rating = async (p) => Number((await c.db.query("SELECT sports_ratings->>'badminton' AS r FROM public.profiles WHERE id = $1", [p.user.id])).rows[0].r ?? 1000);
+
+  // 1. A reported a win 49 h ago and B never answered → confirmed, Elo applied
+  const m1 = await mk(A, B, istDate());
+  await report(A, m1, A);
+  assert.ok((await row(m1)).result_reported_at, 'report time stamped');
+  await age(m1, 49);
+  const [a0, b0] = [await rating(A), await rating(B)];
+  // 2. Reported 2 h ago → still waiting
+  const m2 = await mk(A, C, istDate());
+  await report(C, m2, C);
+  await age(m2, 2);
+  // 3. Disputed → left for an admin
+  const m3 = await mk(A, D, istDate());
+  await report(D, m3, D);
+  assert.equal((await rpc(A.access_token, 'rpc_dispute_match_result', { p_match_id: m3 })).status, 200);
+  await age(m3, 100);
+  // 4. Played 8 days ago, no result → closed; 5. 6 days ago → still open
+  const m4 = await mk(B, C, istDate(-8));
+  const m5 = await mk(B, D, istDate(-6));
+  // 6. The reporter is banned → not confirmed in their favour
+  const m6 = await mk(C, D, istDate());
+  await report(C, m6, C);
+  await age(m6, 72);
+  await c.db.query("UPDATE public.profiles SET account_status = 'banned' WHERE id = $1", [C.user.id]);
+
+  const out = await runJobsOnce(c.db, c.logger);
+  assert.ok(out.matches.results_auto_confirmed >= 1, JSON.stringify(out.matches));
+  assert.ok(out.matches.matches_closed >= 1, JSON.stringify(out.matches));
+
+  const r1 = await row(m1);
+  assert.equal(r1.status, 'completed');
+  assert.equal(r1.result_status, 'confirmed');
+  assert.equal(r1.confirmed_by_id, null, 'confirmed by the server, not a player');
+  assert.ok((await rating(A)) > a0 && (await rating(B)) < b0, 'Elo applied');
+  assert.equal((await c.db.query('SELECT count(*)::int n FROM public.rating_history WHERE match_id = $1', [m1])).rows[0].n, 2);
+  assert.equal((await c.db.query("SELECT count(*)::int n FROM public.notifications WHERE type = 'result_confirmed' AND (data->>'match_id')::uuid = $1", [m1])).rows[0].n, 2, 'both players told');
+
+  assert.equal((await row(m2)).result_status, 'pending_confirmation', 'fresh report waits');
+  assert.equal((await row(m3)).result_status, 'disputed', 'disputes are for admins');
+  assert.equal((await row(m4)).status, 'cancelled', 'unfinished match closed');
+  const told = (await c.db.query("SELECT user_id FROM public.notifications WHERE type = 'match_cancelled' AND (data->>'match_id')::uuid = $1 AND data->>'reason' = 'no_result'", [m4])).rows.map((r) => r.user_id).sort();
+  assert.deepEqual(told, [B.user.id, C.user.id].sort(), 'both players told why');
+  assert.equal((await row(m5)).status, 'active', 'not yet a week');
+  assert.equal((await row(m6)).result_status, 'pending_confirmation', 'banned reporter: waits for an admin');
+
+  // Restarting the claim restarts the clock
+  const m7 = await mk(A, B, istDate());
+  await report(A, m7, A);
+  await age(m7, 47);
+  await report(A, m7, B);
+  const fresh = (await row(m7)).result_reported_at;
+  assert.ok(Date.now() - new Date(fresh).getTime() < 60_000, 'changing the winner restarts the 48 h');
+
+  // Players can't run it; running again changes nothing
+  assert.ok((await rpc(A.access_token, 'apex_close_stale_matches', {})).status >= 400);
+  await runJobsOnce(c.db, c.logger);
+  assert.equal((await row(m1)).status, 'completed');
+  assert.equal((await row(m2)).result_status, 'pending_confirmation');
+});

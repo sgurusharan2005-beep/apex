@@ -69,7 +69,7 @@ function show(match, userId) {
           <h2 id="result-prompt-title" style="font-size: 1.25rem; margin-top: 2px;">How did your match with ${esc(name)} go?</h2>
           <p class="text-muted" style="font-size: 0.85rem; margin-top: 4px;">
             ${esc(sport)} · ${esc(formatDateLabel(match.scheduled_date))} · ${esc(match.venue)}
-            ${pending ? `<br>${esc(name)} says <strong>${esc(claim)}</strong>. Is that right?` : ''}
+            ${pending ? `<br>${esc(name)} says <strong>${esc(claim)}</strong>. Is that right? If you don't answer within 48 hours, it is confirmed automatically.` : ''}
           </p>
         </div>
         <button type="button" class="sheet-close-btn" data-later aria-label="Ask me later">${icons.close}</button>
