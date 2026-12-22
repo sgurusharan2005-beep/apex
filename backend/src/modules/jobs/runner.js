@@ -22,6 +22,9 @@ export async function runJobsOnce(db, logger) {
       out.maintenance = (await client.query('SELECT public.apex_run_maintenance() AS r')).rows[0].r;
       const hasPayments = (await client.query("SELECT to_regprocedure('public.apex_expire_payment_holds()') IS NOT NULL AS ok")).rows[0].ok;
       if (hasPayments) out.payments = (await client.query('SELECT public.apex_expire_payment_holds() AS r')).rows[0].r;
+      // Migration 032: confirm unanswered results after 48 h, close matches nobody finished
+      const hasMatchClose = (await client.query("SELECT to_regprocedure('public.apex_close_stale_matches(interval, integer)') IS NOT NULL AS ok")).rows[0].ok;
+      if (hasMatchClose) out.matches = (await client.query('SELECT public.apex_close_stale_matches() AS r')).rows[0].r;
       const touched = Object.values(out).some((r) => r && Object.entries(r).some(([k, v]) => k !== 'ran_at' && Number(v) > 0));
       (touched ? logger.info : logger.debug)('jobs ran', out);
       return out;
